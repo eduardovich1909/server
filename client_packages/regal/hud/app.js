@@ -5,6 +5,7 @@
   const label=node('character-name'), online=node('online'), onlineValue=node('online-value');
   const vitals=node('hud-vitals'), location=node('location'), street=node('street'), district=node('district');
   const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
+  const welcome=node('welcome-prompt');
   const gear=node('gear'), gearValue=node('gear-value');
   const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), mic=node('mic');
   const indicators=['health','armour'].map(key=>({
@@ -86,6 +87,7 @@
     try { value=decode(raw)||{}; } catch (_) { value={}; }
     paused=value.paused===true;
     radarHidden=value.radarHidden===true;
+    welcome.hidden=value.welcome!==true;
     text(street,shortLabel(value.street));text(district,shortLabel(value.district));
     location.hidden=street.hidden&&district.hidden;
     const micLabel=({muted:'Микрофон выключен',speaking:'Голос передаётся',ready:'Голосовой чат готов'})[value.mic];

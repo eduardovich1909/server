@@ -4,6 +4,7 @@ require('./regal/auth-client.js')(mp);
 require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'));
 require('./regal/inventory-client.js')(mp);
+const nearWelcome=require('./regal/welcome-client.js')(mp);
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {
   const P='regal:characters:', U='regal:ui:';
@@ -15,7 +16,8 @@ require('./regal/inventory-client.js')(mp);
   function drawContext() {
     if (!hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
-      const current=JSON.stringify(sampleLocal());
+      const current=JSON.stringify({...sampleLocal(),
+        welcome:typeof nearWelcome==='function' && nearWelcome() || undefined});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
         lastContext=current;
