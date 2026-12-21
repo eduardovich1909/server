@@ -4,6 +4,14 @@
   const scene=node('hud'), panel=node('identity'), ground=node('ground'), id=node('session-id');
   const label=node('character-name'), online=node('online'), onlineValue=node('online-value');
   const vitals=node('hud-vitals'), location=node('location'), street=node('street'), district=node('district');
+  const pin=node('location-pin'), world=node('world-info'), clock=node('game-clock');
+  const weatherBadge=node('game-weather'), weatherLabel=node('game-weather-label'), weatherIcon=node('game-weather-icon');
+  const weather=new Map([
+    ['clear',['Ясно','sun']],['cloudy',['Облачно','cloud']],['overcast',['Пасмурно','cloud']],
+    ['rain',['Дождь','rain']],['clearing',['Проясняется','cloud']],['storm',['Гроза','storm']],
+    ['haze',['Дымка','fog']],['fog',['Туман','fog']],['snow',['Снег','snow']],
+    ['blizzard',['Метель','snow']],['changing',['Смена погоды','cloud']]
+  ]);
   const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
   const welcome=node('welcome-prompt');
   const gear=node('gear'), gearValue=node('gear-value');
@@ -62,6 +70,22 @@
     signals.hidden=engine.hidden&&lights.hidden&&lock.hidden;
   }
   const shortLabel=v=>typeof v==='string'&&v.length<=72?v:undefined;
+  function renderLocation(value) {
+    text(street,shortLabel(value.street));text(district,shortLabel(value.district));
+    const time=typeof value.clock==='string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value.clock)?value.clock:undefined;
+    text(clock,time);
+    const kind=weather.get(value.weather);
+    text(weatherLabel,kind?.[0]);
+    weatherBadge.hidden=!kind;
+    if(kind){
+      const hour=time?Number(time.slice(0,2)):null;
+      const shape=kind[1]==='sun' && hour!==null && (hour<6 || hour>=20)?'moon':kind[1];
+      weatherIcon.setAttribute('href','#weather-'+shape);
+    }
+    world.hidden=clock.hidden&&weatherBadge.hidden;
+    pin.hidden=street.hidden&&district.hidden;
+    location.hidden=pin.hidden&&world.hidden;
+  }
   const decode=raw=>typeof raw==='string'&&raw.length<=1024?JSON.parse(raw):null;
   if (typeof mp==='undefined' || !mp.events) return;
   mp.events.add('regal:hud:draw',raw=>{
@@ -72,7 +96,7 @@
         (value.name!==undefined && (typeof value.name!=='string' || !value.name.length || value.name.length>49))) throw Error();
     } catch (_) {
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
-      renderVitals({});renderCar();text(street);text(district);location.hidden=true;mic.hidden=true;groundVisibility();show();return;
+      renderVitals({});renderCar();renderLocation({});mic.hidden=true;groundVisibility();show();return;
     }
     id.textContent=String(value.sessionId);
     text(label,value.name);
@@ -88,8 +112,7 @@
     paused=value.paused===true;
     radarHidden=value.radarHidden===true;
     welcome.hidden=value.welcome!==true;
-    text(street,shortLabel(value.street));text(district,shortLabel(value.district));
-    location.hidden=street.hidden&&district.hidden;
+    renderLocation(value);
     const micLabel=({muted:'Микрофон выключен',speaking:'Голос передаётся',ready:'Голосовой чат готов'})[value.mic];
     mic.hidden=typeof micLabel!=='string';
     if (!mic.hidden) { mic.setAttribute('aria-label',micLabel);mic.className='mic '+value.mic; }
