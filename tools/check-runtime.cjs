@@ -1,0 +1,98 @@
+'use strict';
+// Developer-only static preflight. Does not launch/download a server or change files.
+const fs = require('node:fs');
+const path = require('node:path');
+const project = path.resolve(__dirname, '..');
+const { createRequire } = require('node:module');
+const binaryName = () => process.platform === 'win32' ? 'ragemp-server.exe' : 'ragemp-server';
+const ignored = /^(?:node_modules|\.git|\.env(?:\..*)?|conf\.json)$/i;
+const localConfig = { bind: '127.0.0.1', port: 22005, announce: false, 'enable-nodejs': true };
+
+function inspect(root) {
+  const issues = [];
+  const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!['win32', 'linux'].includes(process.platform)) {
+    return ['Проверка рассчитана на Windows или Linux.'];
+  }
+  if (!stat(root)?.isDirectory()) return ['Папка локального сервера не найдена.'];
+  const binary = binaryName();
+  const exe = path.join(root, binary);
+  try {
+    const info = stat(exe);
+    if (!info?.isFile() || !info.size) throw new Error();
+    fs.accessSync(exe, process.platform === 'win32' ? fs.constants.R_OK : fs.constants.X_OK);
+  } catch {
+    issues.push(binary + ': ожидается штатный исполняемый файл для этой ОС.');
+  }
+
+  try {
+    const configPath = path.join(root, 'conf.json');
+    if (!stat(configPath)?.isFile()) throw new Error();
+    const conf = JSON.parse(fs.readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+    for (const [key, expected] of Object.entries(localConfig)) {
+      if (conf?.[key] !== expected) issues.push('conf.json: ' + key + ' не совпадает с локальным шаблоном.');
+    }
+  } catch {
+    issues.push('conf.json: требуется читаемый файл в формате JSON.');
+  }
+
+  // Match the source tree staged by stage-runtime; do not read local dependencies or secrets.
+  function compare(rel) {
+    const src = path.join(project, rel), dest = path.join(root, rel);
+    const expected = stat(src), actual = stat(dest);
+    if (expected?.isDirectory() && actual?.isDirectory()) {
+      for (const child of fs.readdirSync(src)) {
+        if (!ignored.test(child)) compare(path.join(rel, child));
+      }
+    } else if (!expected?.isFile() || !actual?.isFile() || expected.size !== actual.size ||
+               !fs.readFileSync(src).equals(fs.readFileSync(dest))) {
+      issues.push(rel + ': отсутствует или отличается от рабочей копии.');
+    }
+  }
+  if (!stat(path.join(root, 'packages'))?.isDirectory()) issues.push('packages: требуется обычная папка.');
+  else compare(path.join('packages', 'rp'));
+  if (stat(path.join(project, 'client_packages'))) compare('client_packages');
+  if (stat(path.join(root, 'packages', 'freeroam')) && !stat(path.join(project, 'packages', 'freeroam'))) {
+    issues.push('packages/freeroam: исключите демопакет из изолированной тестовой установки.');
+  }
+  if (process.env.REGAL_TEST_DATABASE_URL) {
+    try {
+      const url = new URL(process.env.REGAL_TEST_DATABASE_URL);
+      if (!['postgres:', 'postgresql:'].includes(url.protocol) ||
+          url.hostname !== '127.0.0.1' ||
+          url.pathname !== '/regal_test' || url.search || url.hash) throw new Error();
+    } catch {
+      issues.push('REGAL_TEST_DATABASE_URL: требуется PostgreSQL на 127.0.0.1, база regal_test, без параметров.');
+    }
+    try {
+      const entry = path.join(root, 'packages', 'rp', 'index.js');
+      const resolved = fs.realpathSync(createRequire(entry).resolve('pg'));
+      const relative = path.relative(fs.realpathSync(root), resolved);
+      if (!relative || relative.startsWith('..' + path.sep) || relative === '..' || path.isAbsolute(relative)) throw new Error();
+    } catch {
+      issues.push('pg: драйвер должен разрешаться из packages/rp внутри тестовой установки.');
+    }
+  }
+  return issues;
+}
+
+function readTarget(args, tool) {
+  const usage = 'Использование: node tools/' + tool + ' "папка серверных файлов RAGE:MP"';
+  if (args.length === 1 && args[0] === '--help') { console.log(usage); return { status: 0 }; }
+  if (args.length !== 1 || !args[0] || args[0].startsWith('-')) { console.error(usage); return { status: 2 }; }
+  try {
+    const root = path.resolve(args[0]);
+    const issues = inspect(root);
+    for (const issue of issues) console.error(issue);
+    return issues.length ? { status: 1 } : { root };
+  } catch {
+    console.error('Не удалось прочитать файлы проекта или установки. Проверьте путь и права чтения.');
+    return { status: 1 };
+  }
+}
+if (require.main === module) {
+  const target = readTarget(process.argv.slice(2), 'check-runtime.cjs');
+  if (target.root) console.log('Локальные файлы и конфигурация 127.0.0.1:22005 прошли статическую проверку. Запуск и вход в GTA не проверялись.');
+  process.exitCode = target.status ?? 0;
+}
+module.exports = { readTarget, binaryName };

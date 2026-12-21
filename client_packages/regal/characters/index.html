@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Regal RP · Персонажи</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+</head><body>
+<main class="sheet" aria-label="Регистрационная палата Regal">
+  <header><span class="wordmark"><svg width="35" height="32" viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M4 3h22l10 9-7 9 10 12H27L15 17h8l3-4-4-3h-9L5 33H0z"/></svg> REGAL<span class="rp">RP</span></span><span class="edition">LOS SANTOS <i></i> CHARACTER REGISTRY</span></header>
+  <div class="columns">
+    <aside class="art" aria-hidden="true">
+      <div class="art-top"><span class="redline"></span> АРХИВ ГОРОДА</div>
+      <div class="city"><small>ШТАТ САН-АНДРЕАС</small><strong>Лос-Сантос<span>.</span></strong><div class="city-rule"></div><span class="city-caption">Город, в котором у тебя есть имя.</span></div>
+      <img class="map" src="district.svg" alt="">
+      <div class="coordinates">REGAL MUNICIPAL ARCHIVE <span>LS / SA</span></div>
+    </aside>
+    <section class="workspace" aria-labelledby="heading">
+      <div class="kicker"><span class="redline"></span><span id="eyebrow">ЛИЧНОЕ ДЕЛО</span></div>
+      <h1 id="heading" tabindex="-1">Персонажи</h1>
+      <p class="lead" id="lead">Выберите, кем войти в город.</p>
+      <div class="status" id="status" role="status" aria-live="polite">Загрузка персонажей…</div>
+      <div id="list" aria-label="Слоты персонажей"></div>
+      <form id="form" autocomplete="off" hidden>
+        <label for="first">Имя</label><input id="first" name="firstName" required minlength="2" maxlength="24" placeholder="Например, Артём" aria-describedby="hint">
+        <label for="last">Фамилия</label><input id="last" name="lastName" required minlength="2" maxlength="24" placeholder="Например, Хейз" aria-describedby="hint">
+        <p id="hint" class="hint">От 2 до 24 букв в каждом поле. Кириллица или латиница, допустим дефис внутри имени.</p>
+        <div class="actions"><button id="submit" class="primary" type="submit">Создать персонажа <span aria-hidden="true">→</span></button><button type="button" class="secondary" id="back">Назад</button></div>
+      </form>
+      <button id="play" class="primary full" type="button" hidden>Начать игру <span aria-hidden="true">→</span></button>
+      <button id="retry" class="secondary" type="button" hidden>Обновить список</button>
+    </section>
+  </div>
+  <footer><span><b>R</b> REGAL ROLEPLAY</span><span>РЕЕСТР ПЕРСОНАЖЕЙ <i></i> LS</span></footer>
+</main></body></html>

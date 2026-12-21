@@ -1,0 +1,119 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const project = path.resolve(__dirname, '..');
+const cli = path.join(project, 'tools', 'check-runtime.cjs');
+const binary = process.platform === 'win32' ? 'ragemp-server.exe' : 'ragemp-server';
+const baseEnv = { ...process.env };
+delete baseEnv.REGAL_TEST_DATABASE_URL;
+const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: baseEnv, timeout: 15000 });
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'regal-preflight-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(root, binary), 'not a real executable', { mode: 0o700 });
+  fs.copyFileSync(path.join(project, 'conf.example.json'), path.join(root, 'conf.json'));
+  for (const dir of ['packages', 'client_packages']) {
+    if (fs.existsSync(path.join(project, dir))) {
+      fs.cpSync(path.join(project, dir), path.join(root, dir), { recursive: true,
+        filter: file => !/^(?:node_modules|\\.git|\\.env(?:\\..*)?|conf\\.json)$/i.test(path.basename(file)) });
+    }
+  }
+  return root;
+}
+
+test('explicit runtime argument is required; --help works without a runtime', () => {
+  assert.equal(run().status, 2);
+  assert.equal(run('--help').status, 0);
+});
+
+test('matching isolated installation passes static checks without executing the binary', t => {
+  const root = fixture(t);
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /127\.0\.0\.1:22005/);
+});
+
+test('template mismatch, public announce, wrong bind or port all block local readiness', t => {
+  const root = fixture(t), configPath = path.join(root, 'conf.json');
+  const template = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  for (const patch of [{ announce: true }, { bind: '0.0.0.0' }, { port: 22006 }, { 'enable-nodejs': false }]) {
+    fs.writeFileSync(configPath, JSON.stringify({ ...template, ...patch }));
+    const r = run(root);
+    assert.equal(r.status, 1, JSON.stringify(patch));
+    assert.match(r.stderr, /conf\.json/);
+  }
+  fs.writeFileSync(configPath, 'malformed-private-value');
+  const r = run(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /conf\.json/);
+  assert.doesNotMatch(r.stderr, /malformed-private-value/);
+});
+
+test('missing config and host binary are reported without creating either file', t => {
+  const root = fixture(t);
+  for (const rel of [binary, 'conf.json']) fs.unlinkSync(path.join(root, rel));
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /ragemp-server/);
+  assert.match(result.stderr, /conf\.json/);
+  assert.equal(fs.existsSync(path.join(root, 'conf.json')), false);
+});
+
+test('stale or absent project code and active freeroam block the smoke-test setup', t => {
+  const root = fixture(t), entry = path.join(root, 'packages', 'rp', 'index.js');
+  fs.mkdirSync(path.join(root, 'packages', 'freeroam'));
+  fs.appendFileSync(entry, '\n// stale\n');
+  const r = run(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /freeroam/);
+  assert.match(r.stderr, /index\.js/);
+  fs.rmSync(entry);
+  assert.match(run(root).stderr, /index\.js/);
+});
+
+const starter = path.join(project, 'tools', 'start-runtime.cjs');
+const start = (root, env = baseEnv) => spawnSync(process.execPath, [starter, root],
+  { encoding: 'utf8', env, timeout: 15000 });
+
+test('launcher refuses invalid config before process execution', t => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'conf.json'), '{}');
+  const r = start(root);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /conf\.json/);
+  assert.doesNotMatch(r.stderr, /ENOEXEC|exec format/i);
+});
+
+test('launcher runs explicit fake process in runtime cwd, inherits environment and preserves exit code',
+  { skip: process.platform !== 'linux' }, t => {
+    const root = fixture(t);
+    fs.writeFileSync(path.join(root, binary), '#!/bin/sh\ntest -f ./conf.json || exit 85\ntest "$REGAL_TEST_PROBE" = "local-probe" || exit 86\nexit 17\n');
+    const r = start(root, { ...baseEnv, REGAL_TEST_PROBE: 'local-probe' });
+    assert.equal(r.status, 17, r.stderr);
+  });
+
+test('optional DB mode requires a local test DB and pg in the runtime; values stay private', t => {
+  const root = fixture(t);
+  const probe = url => spawnSync(process.execPath, [cli, root], {
+    encoding: 'utf8', timeout: 15000, env: { ...baseEnv, REGAL_TEST_DATABASE_URL: url }
+  });
+  const dir = path.join(root, 'node_modules', 'pg');
+  const local = 'postgresql://test:private-value@127.0.0.1:5432/regal_test';
+  const missing = probe(local);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /pg/);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'index.js'), 'throw Error("must not be loaded")');
+  assert.equal(probe(local).status, 0);
+  for (const bad of [local.replace('127.0.0.1', 'invalid.example'), local.replace('regal_test', 'regal_prod'),
+    local.replace('127.0.0.1', 'localhost'), local.replace('127.0.0.1', '[::1]'), local + '?host=invalid.example']) {
+    const r = probe(bad);
+    assert.equal(r.status, 1);
+    assert.doesNotMatch(r.stderr, /private-value|invalid\.example/);
+  }
+});
