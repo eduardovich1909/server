@@ -7,15 +7,18 @@ const test = require('node:test');
 const src = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const HUD='regal:hud:identity', FRAME='regal:hud:draw';
 function bootstrap(withDb) {
-  const events={}, order=[], players=[], store={select:async(owner,id)=>owner==='6062'&&id==='5'?{id,firstName:'Анна',lastName:'Север',owner_id:'private'}:Promise.reject(Error())};
+  const timers=new Map();let nextTimer=0;
+  const events={}, order=[], store={select:async(owner,id)=>owner==='6062'&&id==='5'?{id,firstName:'Анна',lastName:'Север',owner_id:'private'}:Promise.reject(Error())};
   const mp={events:{add:(k,f)=>events[k]=f,addCommand(){}},joaat:()=>1,Vector3:class{}};
   const modules={'./characters/spawns': require('../packages/rp/characters/spawns'), './characters/session': require('../packages/rp/characters/session'), './characters/database':{connect:()=>({store:async()=>store})}};
-  vm.runInNewContext(src('packages/rp/index.js'),{mp,console,process:{env:withDb?{REGAL_TEST_DATABASE_URL:'stub'}:{}},require:k=>modules[k]});
+  vm.runInNewContext(src('packages/rp/index.js'),{mp,console,process:{env:withDb?{REGAL_TEST_DATABASE_URL:'stub'}:{}},require:k=>modules[k],
+    setInterval(f,ms){timers.set(++nextTimer,{f,ms});return nextTimer;},clearInterval(id){timers.delete(id);}
+  });
   function player(id) {
     const p={id,rgscId:'6062',name:'Not a character',spawn:()=>order.push('spawn'),outputChatBox(){},calls:[],call(k,args){this.calls.push([k,...args]);order.push(k);}};
-    players.push(p);return p;
+    return p;
   }
-  return {events,order,player};
+  return {events,order,player,timers,tick(){for(const t of timers.values())t.f();}};
 }
 test('bootstrap sends only the spawned player their real session ID; no account or nickname',()=>{
   const {events,order,player}=bootstrap(false), one=player(0),other=player(9);
@@ -73,4 +76,36 @@ test('CEF initially hidden, then shows ID zero and optional name, clears omitted
   handlers[FRAME](snap);assert.equal(nodes['session-id'].textContent,'0');assert.equal(nodes['character-name'].textContent,'Анна Север');assert.equal(nodes.identity.hidden,false);
   handlers[FRAME]('{"v":1,"sessionId":2}');assert.equal(nodes['character-name'].hidden,true);assert.equal(nodes['character-name'].textContent,'');
   handlers[FRAME]('bad');assert.equal(nodes.identity.hidden,true);
+});
+
+test('server samples only spawned players, sends changes and stops its shared timer after last quit',()=>{
+  const a=bootstrap(false), one=a.player(0), two=a.player(2), waiting=a.player(4);
+  Object.assign(one,{health:94,armour:23});Object.assign(two,{health:62,armour:0});
+  a.events.playerReady(one);a.events.playerReady(two);
+  assert.deepEqual(JSON.parse(one.calls[0][1]),{v:1,sessionId:0,health:94,armour:23});
+  assert.deepEqual(JSON.parse(two.calls[0][1]),{v:1,sessionId:2,health:62,armour:0});
+  assert.equal(a.timers.size,1);assert.equal([...a.timers.values()][0].ms,500);
+  a.tick();assert.equal(one.calls.length,1);assert.equal(two.calls.length,1);
+  one.health=0; one.armour=NaN;a.tick();
+  assert.deepEqual(JSON.parse(one.calls[1][1]),{v:1,sessionId:0,health:0});assert.equal(two.calls.length,1);
+  a.events.playerQuit(one);one.health=100;a.tick();assert.equal(one.calls.length,2);
+  a.events.playerQuit(two);assert.equal(a.timers.size,0);assert.deepEqual(waiting.calls,[]);
+});
+test('client preserves only valid finite vitals and forwards the latest values when CEF loads',()=>{
+  const a=client();
+  a.fire(HUD,JSON.stringify({v:1,sessionId:0,health:50,armour:23}));
+  a.fire(HUD,JSON.stringify({v:1,sessionId:0,health:0,armour:101,injected:true}));
+  const b=a.browsers[0];a.fire('browserDomReady',b);
+  assert.deepEqual(b.calls,[[FRAME,'{"v":1,"sessionId":0,"health":0}']]);
+});
+test('CEF shows actual zero values separately from unavailable stats and clears stale bars',()=>{
+  const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:'',value:0};}};
+  vm.runInNewContext(src('client_packages/regal/hud/app.js'),{document,mp:{events:{add:(k,f)=>handlers[k]=f}}});
+  handlers[FRAME]('{"v":1,"sessionId":2,"health":0,"armour":37}');
+  assert.equal(nodes['hud-vitals'].hidden,false);
+  assert.equal(nodes['health-row'].hidden,false);assert.equal(nodes['health-value'].textContent,'0');assert.equal(nodes['health-bar'].value,0);
+  assert.equal(nodes['armour-row'].hidden,false);assert.equal(nodes['armour-value'].textContent,'37');assert.equal(nodes['armour-bar'].value,37);
+  handlers[FRAME]('{"v":1,"sessionId":2,"armour":"bad"}');assert.equal(nodes['hud-vitals'].hidden,true);
+  assert.equal(nodes['armour-value'].textContent,'');assert.equal(nodes['health-value'].textContent,'');
+  handlers[FRAME]('{"v":1,"sessionId":2,"health":10}');handlers[FRAME]('bad');assert.equal(nodes['hud-vitals'].hidden,true);
 });
