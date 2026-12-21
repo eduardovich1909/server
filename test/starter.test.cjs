@@ -31,8 +31,11 @@ test('help responds to the requesting player', () => {
   const { commands } = loadServer();
   const messages = [];
   commands.get('help')({ outputChatBox: (m) => messages.push(m) });
-  assert.equal(messages.length, 1);
-  assert.match(messages[0], /\/help/);
+  assert.equal(messages.length, 4);
+  assert.match(messages[0], /Место входа: аэропорт/);
+  assert.match(messages[1], /\/inv:.*нужен режим персонажей/);
+  assert.match(messages[2], /\/style:.*нужен режим персонажей/);
+  assert.match(messages[3], /Пункт прибытия: выключен/);
 });
 test('sample config binds to local machine and disables public listing', () => {
   const config = JSON.parse(fs.readFileSync(path.join(root, 'conf.example.json'), 'utf8'));

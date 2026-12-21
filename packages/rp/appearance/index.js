@@ -21,7 +21,9 @@ function install(mp,getStore,options={}) {
     finally {s.busy=false;}
   }
   mp.events.addCommand('style',async p=>{
-    const s=sessions.get(p); if(!s || s.busy || now()-s.last<1000) return;
+    const s=sessions.get(p);
+    if(!s){if(options.onNotSelected)options.onNotSelected(p);return;}
+    if(s.busy || now()-s.last<1000) return;
     s.last=now(); s.busy=true;
     try {
       if(!supported(p)){notify(p,'Regal: для этой модели редактор пока недоступен.');return;}
