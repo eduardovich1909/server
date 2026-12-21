@@ -1,9 +1,35 @@
 'use strict';
 // RAGE resolves client requires from the client_packages root.
-require('./regal/auth-client.js')(mp);
+// One lock per modal. Defer release until render so consecutive screens share focus.
+const modals=new Set();
+let locked=false, hudVisibility=()=>{};
+function focusMenu(name,open) {
+  if(!open){modals.delete(name);return;}
+  modals.add(name);
+  if(locked)return;
+  locked=true;
+  mp.gui.chat.activate?.(false);
+  mp.gui.chat.show?.(false);
+  hudVisibility(false);
+}
+mp.events.add('render',()=>{
+  if(!locked)return;
+  if(!modals.size){
+    locked=false;
+    mp.gui.chat.show?.(true);
+    mp.gui.chat.activate?.(true);
+    hudVisibility(true);
+    return;
+  }
+  const game=mp.game;
+  game?.ui?.hideHudAndRadarThisFrame?.();
+  game?.controls?.disableAllControlActions?.(0);
+  game?.controls?.disableAllControlActions?.(2);
+});
+require('./regal/auth-client.js')(mp,focusMenu);
 require('./regal/appearance-client.js')(mp,
-  require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'));
-require('./regal/inventory-client.js')(mp);
+  require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
+require('./regal/inventory-client.js')(mp,focusMenu);
 const nearWelcome=require('./regal/welcome-client.js')(mp);
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {
@@ -12,6 +38,10 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
   const sampleLocal = require('./regal/hud-telemetry.js')(mp);
+  hudVisibility=visible=>{
+    if(hud)hud.active=visible;
+    else if(visible && snapshot!==null)drawHud();
+  };
   let contextTimer=null, lastContext=null;
   function drawContext() {
     if (!hud || !hudReady || typeof sampleLocal!=='function') return;
@@ -35,7 +65,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
     try { if (b) b.destroy(); } catch (_) { /* browser already disposed */ }
   }
   function drawHud() {
-    if (browser || snapshot===null) return;
+    if (modals.size || browser || snapshot===null) return;
     try {
       if (!hud) {
         hud=mp.browsers.new('http://package/regal/hud/index.html');
@@ -74,7 +104,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
     if (loadTimer!==null) clearTimeout(loadTimer);
     loadTimer=null;
     try { if (b) b.destroy(); }
-    finally { if (ownsCursor) mp.gui.cursor.show(false,false); ownsCursor=false; }
+    finally { focusMenu('characters',false); if (ownsCursor) mp.gui.cursor.show(false,false); ownsCursor=false; }
   }
   function failed() {
     close();
@@ -87,6 +117,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
     if (browser) return;
     resetHud();
     try {
+      focusMenu('characters',true);
       browser=mp.browsers.new('http://package/regal/characters/index.html');
       if (!mp.gui.cursor.visible) { mp.gui.cursor.show(true,true); ownsCursor=true; }
       // A broken CEF page must not leave the player captured indefinitely.

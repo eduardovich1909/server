@@ -1,5 +1,5 @@
 'use strict';
-module.exports=function installStyleClient(mp,makeCamera,makePreview){
+module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=()=>{}){
   const n='regal:style:', ui='regal:styleUI:';
   let page=null,payload=null,ready=false,own=false,timer=null;
   const camera=makeCamera(mp);
@@ -13,7 +13,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview){
     const wasOpen=!!page || !!payload; const old=page;
     page=null;payload=null;ready=false;
     if(timer!==null)clearTimeout(timer); timer=null;
-    try{if(old)old.destroy();}finally{if(own){own=false;mp.gui.cursor.show(false,false);}}
+    try{if(old)old.destroy();}finally { focusMenu('appearance',false); if(own){own=false;mp.gui.cursor.show(false,false);}}
     if(notify && wasOpen)mp.events.callRemote(n+'cancel');
   }
   function failed(){close(true);mp.gui.chat.push('Regal: экран внешности недоступен. Повторите /style.');}
@@ -23,6 +23,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview){
     if(mp.gui.cursor.visible){mp.events.callRemote(n+'cancel');return;}
     payload=raw;
     try{
+      focusMenu('appearance',true);
       page=mp.browsers.new('http://package/regal/appearance/index.html');
       mp.gui.cursor.show(true,true); own=true;
       timer=setTimeout(()=>{if(!ready&&page)failed();},12000);

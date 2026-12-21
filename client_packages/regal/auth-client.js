@@ -1,6 +1,6 @@
 'use strict';
 // Install before the character modal. RAGE-side server events, not this UI, grant access.
-module.exports = function installAuth(mp) {
+module.exports = function installAuth(mp,focusMenu=()=>{}) {
   const A = 'regal:auth:', U = 'regal:authUi:';
   let browser = null, ready = false, pending = false, ownCursor = false, greeted = false, loadTimer = null;
   function close() {
@@ -8,7 +8,7 @@ module.exports = function installAuth(mp) {
     browser = null; ready = false; pending = false;
     clearTimeout(loadTimer); loadTimer = null;
     try { if (active) active.destroy(); }
-    finally { if (ownCursor) mp.gui.cursor.show(false, false); ownCursor = false; }
+    finally { focusMenu('auth',false);  if (ownCursor) mp.gui.cursor.show(false, false); ownCursor = false; }
   }
   function failed() {
     close(); mp.gui.chat.push('Regal: экран входа не загрузился. Переподключитесь к серверу.');
@@ -20,6 +20,7 @@ module.exports = function installAuth(mp) {
   mp.events.add(A + 'open', () => {
     if (browser) return;
     try {
+      focusMenu('auth',true);
       browser = mp.browsers.new('http://package/regal/auth/index.html');
       if (!mp.gui.cursor.visible) { mp.gui.cursor.show(true, true); ownCursor = true; }
       loadTimer = setTimeout(() => { if (browser && !ready) failed(); }, 15000);
