@@ -76,3 +76,50 @@ test('spawn refresh does not block entry; latest owned snapshot wins and quit cl
   const respawn=a.refresh(p,'4');await Promise.resolve();resolve(frame('11',true));await respawn;
   assert.deepEqual(p.clothes,pack());assert.equal(p.calls.length,2);
 });
+
+test('saved outfit runs before reconciling the cached bag; outfit operations do not change inventory',async()=>{
+  const {install}=require('../packages/rp/appearance');
+  const p=player(), handlers={}, commands={};
+  let active=ctx;
+  let reset={drawable:0,texture:0,palette:0};
+  p.setHeadBlend=()=>{p.clothes={...reset};};
+  p.setHairColor=()=>{};
+  p.call=()=>{};
+  const nativeSet=p.setClothes;
+  p.setClothes=function(slot,...params){if(slot===BAG_COMPONENT)nativeSet.call(this,slot,...params);};
+  const bag=createBackpackVisual({getContext:()=>active,read:async()=>null,modelHash:MALE});
+  const look={face:'01',hair:'01',tone:'01',kit:'01'};
+  const wardrobe={read:async()=>({rev:1,look}),save:async()=>({rev:2,look})};
+  const style=install({joaat:()=>MALE,events:{add:(k,f)=>handlers[k]=f,addCommand:(k,f)=>commands[k]=f}},null,{
+    getWardrobe:async()=>wardrobe,onApplied:(p,id)=>bag.reconcile(p,id)
+  });
+  bag.observe(p,'4',frame('1',true));
+  await style.selected(p,{id:'4'},ctx.owner);
+  assert.deepEqual(p.clothes,pack());
+  reset={drawable:32,texture:1,palette:0};
+  await commands.style(p);
+  await handlers['regal:style:save'](p,1,JSON.stringify(look));
+  assert.deepEqual(p.clothes,reset);
+  assert.equal(p.calls.length,2);
+  bag.observe(p,'4',frame('2',false));
+  assert.deepEqual(p.clothes,reset);
+  active={...ctx,characterId:'8'};
+  p.clothes={drawable:0,texture:0,palette:0};
+  bag.reconcile(p,'4');
+  assert.equal(p.clothes.drawable,0);
+});
+
+test('known empty drawable works without native texture metadata but unknown or owned slots are untouched',()=>{
+  const p=player();
+  const bag=createBackpackVisual({getContext:()=>ctx,read:async()=>null,modelHash:MALE});
+  for(const native of [null,{drawable:-1},{drawable:32}]) {
+    p.clothes=native;bag.observe(p,'4',frame('1',true));
+    assert.deepEqual(p.clothes,native);
+  }
+  p.clothes={drawable:0,texture:-1,palette:undefined};
+  bag.observe(p,'4',frame('1',true));
+  assert.deepEqual(p.clothes,pack());
+  bag.observe(p,'4',frame('2',false));
+  assert.deepEqual(p.clothes,{drawable:0,texture:0,palette:0});
+  assert.equal(p.calls.length,2);
+});

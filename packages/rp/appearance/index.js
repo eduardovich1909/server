@@ -10,13 +10,22 @@ function install(mp,getStore,options={}) {
   const supported=p=>(p.model>>>0)===(mp.joaat('mp_m_freemode_01')>>>0);
   function emit(p,s,action,data) { if(current(p,s)) p.call(ns+action,[JSON.stringify(data)]); }
   const notify=(p,text)=>{if(typeof p.outputChatBox==='function')p.outputChatBox(text);};
+  function applyOutfit(p,s,look) {
+    try { apply(p,look); }
+    finally {
+      // Some native updates can reset equipment even if a later visual call fails.
+      if(current(p,s)) {
+        try { options.onApplied?.(p,s.id); } catch (_) { /* Equipment is presentation only. */ }
+      }
+    }
+  }
   async function selected(p,character,owner) {
     if(!character || typeof owner!=='string') return;
     const s={owner,id:character.id,opened:false,busy:true,last:-Infinity}; sessions.set(p,s);
     try {
       const row=await (await get()).read(owner,s.id);
       if(!current(p,s)) return;
-      if(row.rev && supported(p)) apply(p,row.look);
+      if(row.rev && supported(p)) applyOutfit(p,s,row.look);
     } catch { if(current(p,s)) notify(p,'Regal: образ временно не применён. Для повтора откройте /style.'); }
     finally {s.busy=false;}
   }
@@ -45,7 +54,7 @@ function install(mp,getStore,options={}) {
       const db=await get(); if(!current(p,s)||!s.opened)return;
       const row=await db.save(s.owner,s.id,rev,look);
       if(!current(p,s))return;
-      try{if(!supported(p))throw Error();apply(p,row.look);}
+      try{if(!supported(p))throw Error();applyOutfit(p,s,row.look);}
       catch {s.opened=false;emit(p,s,'close',{});notify(p,'Regal: образ сохранён, но не применён к модели. Переподключитесь.');return;}
       s.opened=false;emit(p,s,'close',{}); notify(p,'Regal: образ сохранён.');
     } catch(e) {emit(p,s,'error',{code:['STALE','INPUT'].includes(e.message)?e.message:'UNAVAILABLE'});}

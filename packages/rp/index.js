@@ -89,7 +89,8 @@ const accountsEnabled=Boolean(testUrl) && authFlag==='1';
 const inventoryEnabled=accountsEnabled && process.env.REGAL_INVENTORY_ENABLED==='1';
 const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED==='1';
 const backpackEnabled=inventoryEnabled && process.env.REGAL_BACKPACK_ENABLED==='1';
-const backpackVisualEnabled=backpackEnabled && process.env.REGAL_BACKPACK_VISUAL_ENABLED==='1';
+const backpackVisualFlag=backpackEnabled?process.env.REGAL_BACKPACK_VISUAL_ENABLED:undefined;
+const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined || backpackVisualFlag==='1');
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
 const chatReplies=new WeakMap();
@@ -119,7 +120,10 @@ if(testUrl) {
     if(!db) db=require('./characters/database').connect(testUrl,undefined,Boolean(qaUrl));
     return db.store();
   };
-  if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{onNotSelected:p=>reply(p,'style',selectFirst)});
+  if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{
+    onNotSelected:p=>reply(p,'style',selectFirst),
+    onApplied:(p,id)=>backpackLook?.reconcile(p,id)
+  });
   const {install}=require('./characters/session');
   if(authFlag==='1') {
     // Character commands only see an initialized session after server-side authentication.

@@ -27,7 +27,7 @@ test('new account drafts appearance before persistence and chooses a spawn after
   const fromServer=k=>k==='./characters/database'?{connect:()=>({store:async()=>store})}:require('../packages/rp/'+k);
   vm.runInNewContext(source('packages/rp/index.js'),{mp:serverMp,require:fromServer,console,process:{env:{
     REGAL_TEST_DATABASE_URL:'loopback-fixture',REGAL_AUTH_ENABLED:'1',REGAL_SPAWN_SELECTION:'1',
-    REGAL_APPEARANCE_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1'
+    REGAL_APPEARANCE_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_BACKPACK_ENABLED:'1'
   }}});
   const mp={keys:{bind:(k,down,f)=>keys.set(k,f)},players:{local:{isTypingInTextChat:false}},
     game:{ui:{isPauseMenuActive:()=>false}},events:{

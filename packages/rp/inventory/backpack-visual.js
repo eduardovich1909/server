@@ -7,8 +7,11 @@ const within=(n,max)=>Number.isInteger(n) && n>=0 && n<=max;
 function readSlot(player) {
   try {
     const value=player.getClothes(BAG_COMPONENT);
-    if(!value || !within(value.drawable,65535) || !within(value.texture,255) || !within(value.palette,3))return null;
-    return {drawable:value.drawable,texture:value.texture,palette:value.palette};
+    if(!value || !within(value.drawable,65535))return null;
+    const {drawable,texture,palette}=value;
+    if(within(texture,255) && within(palette,3))return {drawable,texture,palette};
+    // Drawable 0 is the empty bag component; unset texture metadata isn't an accessory.
+    return drawable===0?{drawable:0,texture:0,palette:0}:null;
   } catch (_) { return null; }
 }
 function createBackpackVisual({getContext,read,modelHash}) {
@@ -68,6 +71,12 @@ function createBackpackVisual({getContext,read,modelHash}) {
     } catch (_) { /* Leave the native outfit intact if storage is not ready. */ }
     finally {s.loading=false;}
   }
-  return {observe,refresh,drop:player=>states.delete(player)};
+  function reconcile(player,id) {
+    if(!states.has(player))return;
+    const s=owned(player,id);
+    if(!s || s.revision<0n)return;
+    try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
+  }
+  return {observe,refresh,reconcile,drop:player=>states.delete(player)};
 }
 module.exports={BAG_COMPONENT,APPEARANCE,createBackpackVisual};
