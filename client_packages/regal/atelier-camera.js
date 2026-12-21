@@ -1,15 +1,24 @@
 'use strict';
 // Own exactly one camera. Never clear another script's camera, alter the player's position or send remote events.
 module.exports=function makeCamera(mp){
- let cam=null,target=null,angle=0,zoom=45;
- function move(degrees,pct){
-  if(!cam || !Number.isInteger(degrees)||degrees<0||degrees>360||!Number.isInteger(pct)||pct<0||pct>100)return false;
-  const player=mp.players.local,pos=(target&&target.position)||player.position;
+ let cam=null,target=null,angle=0,zoom=45,area='body';
+ function move(degrees,pct,focus=area){
+  if(!cam || !Number.isInteger(degrees)||degrees<0||degrees>360||!Number.isInteger(pct)||pct<0||pct>100||!['head','body'].includes(focus))return false;
+  const player=mp.players.local,subject=target||player,pos=subject.position;
   if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))return false;
-  angle=degrees;zoom=pct;
-  const head=target&&typeof target.getHeading==='function' ? target.getHeading() : (typeof player.getHeading==='function'?player.getHeading():0);
-  const a=(degrees+head)*Math.PI/180,dist=2.65-pct*.0195,z=pos.z+.08+pct*.006;
-  cam.setCoord(pos.x-Math.sin(a)*dist,pos.y+Math.cos(a)*dist,z+.05);cam.pointAtCoord(pos.x,pos.y,z);return true;
+  angle=degrees;zoom=pct;area=focus;
+  const heading=typeof subject.getHeading==='function' ? subject.getHeading() : 0;
+  let joint;
+  try {
+   if(typeof subject.getBoneCoords==='function')joint=subject.getBoneCoords(area==='head'?31086:24818,0,0,0);
+   else if(subject.handle && mp.game.ped && typeof mp.game.ped.getBoneCoords==='function')joint=mp.game.ped.getBoneCoords(subject.handle,area==='head'?31086:24818,0,0,0);
+  } catch {}
+  if(!joint||![joint.x,joint.y,joint.z].every(Number.isFinite)||Math.hypot(joint.x-pos.x,joint.y-pos.y,joint.z-pos.z)>1.8)
+   joint={x:pos.x,y:pos.y,z:pos.z+(area==='head'?.71:.02)};
+  const a=(degrees+(Number.isFinite(heading)?heading:0))*Math.PI/180;
+  const distance=area==='head'?2.15-pct*.0145:3.85-pct*.023;
+  cam.setCoord(joint.x-Math.sin(a)*distance,joint.y+Math.cos(a)*distance,joint.z+.05);
+  cam.pointAtCoord(joint.x,joint.y,joint.z);return true;
  }
  function stop(){
   const old=cam;cam=null;target=null;if(!old)return;
@@ -23,7 +32,7 @@ module.exports=function makeCamera(mp){
    if(typeof native.getRendering!=='function'||!native.isGameplayRendering())return false;
    target=entity||null;const pos=(target||mp.players.local).position;
    cam=mp.cameras.new('default',new mp.Vector3(pos.x,pos.y,pos.z+1),new mp.Vector3(0,0,0),38);
-   if(!move(0,45))throw Error();
+   if(!move(0,45,'body'))throw Error();
    cam.setActive(true);native.renderScriptCams(true,false,0,true,false);return true;
   }catch{stop();return false;}
  }

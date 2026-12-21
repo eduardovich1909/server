@@ -10,11 +10,26 @@ require('./regal/inventory-client.js')(mp);
   let browser=null, ready=false, ownsCursor=false, loadTimer=null;
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
+  const sampleLocal = require('./regal/hud-telemetry.js')(mp);
+  let contextTimer=null, lastContext=null;
+  function drawContext() {
+    if (!hud || !hudReady || typeof sampleLocal!=='function') return;
+    try {
+      const current=JSON.stringify(sampleLocal());
+      if (current!==lastContext) {
+        hud.call('regal:hud:context',current);
+        lastContext=current;
+      }
+    } catch (_) { resetHud(); }
+  }
+
   function resetHud() {
     const b=hud;
     hud=null; hudReady=false; snapshot=null;
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
+    if (contextTimer!==null) clearInterval(contextTimer);
+    contextTimer=null;lastContext=null;
     try { if (b) b.destroy(); } catch (_) { /* browser already disposed */ }
   }
   function drawHud() {
@@ -39,14 +54,17 @@ require('./regal/inventory-client.js')(mp);
           (s.name!==undefined && (typeof s.name!=='string' || !s.name.length || s.name.length>49))) throw Error();
     } catch (_) { resetHud(); return; }
     // Forward only the explicitly public fields; never pass account metadata through to CEF.
-    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour)});
+    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour),online:Number.isSafeInteger(s.online)&&s.online>=0?s.online:undefined});
     if (normalized===snapshot) return;
     snapshot=normalized; drawHud();
   });
   mp.events.add('browserDomReady',b=>{
     if (!hud || b!==hud) return;
     if (hudTimer!==null) clearTimeout(hudTimer);
-    hudTimer=null; hudReady=true; drawHud();
+    hudTimer=null; hudReady=true; drawHud(); drawContext();
+    if (hud && contextTimer===null && typeof setInterval==='function' && typeof sampleLocal==='function') {
+      contextTimer=setInterval(drawContext,100);
+    }
   });
   function close() {
     const b=browser;

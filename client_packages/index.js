@@ -98,7 +98,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview){
   mp.events.add(ui+'preview',raw=>{if(!page||!ready||typeof raw!=='string'||raw.length>1024)return;
     try{preview.update(JSON.parse(raw));}catch{}
   });
-  mp.events.add(ui+'camera',(angle,zoom)=>{if(page&&ready&&flags.camera)camera.move(angle,zoom);});
+  mp.events.add(ui+'camera',(angle,zoom,area)=>{if(page&&ready&&flags.camera)camera.move(angle,zoom,area);});
   mp.events.add(ui+'save',(rev,raw)=>{
     if(page&&ready&&Number.isInteger(rev)&&rev>=0&&typeof raw==='string'&&raw.length<=1024)mp.events.callRemote(n+'save',rev,raw);
   });
@@ -112,15 +112,24 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview){
 'use strict';
 // Own exactly one camera. Never clear another script's camera, alter the player's position or send remote events.
 module.exports=function makeCamera(mp){
- let cam=null,target=null,angle=0,zoom=45;
- function move(degrees,pct){
-  if(!cam || !Number.isInteger(degrees)||degrees<0||degrees>360||!Number.isInteger(pct)||pct<0||pct>100)return false;
-  const player=mp.players.local,pos=(target&&target.position)||player.position;
+ let cam=null,target=null,angle=0,zoom=45,area='body';
+ function move(degrees,pct,focus=area){
+  if(!cam || !Number.isInteger(degrees)||degrees<0||degrees>360||!Number.isInteger(pct)||pct<0||pct>100||!['head','body'].includes(focus))return false;
+  const player=mp.players.local,subject=target||player,pos=subject.position;
   if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))return false;
-  angle=degrees;zoom=pct;
-  const head=target&&typeof target.getHeading==='function' ? target.getHeading() : (typeof player.getHeading==='function'?player.getHeading():0);
-  const a=(degrees+head)*Math.PI/180,dist=2.65-pct*.0195,z=pos.z+.08+pct*.006;
-  cam.setCoord(pos.x-Math.sin(a)*dist,pos.y+Math.cos(a)*dist,z+.05);cam.pointAtCoord(pos.x,pos.y,z);return true;
+  angle=degrees;zoom=pct;area=focus;
+  const heading=typeof subject.getHeading==='function' ? subject.getHeading() : 0;
+  let joint;
+  try {
+   if(typeof subject.getBoneCoords==='function')joint=subject.getBoneCoords(area==='head'?31086:24818,0,0,0);
+   else if(subject.handle && mp.game.ped && typeof mp.game.ped.getBoneCoords==='function')joint=mp.game.ped.getBoneCoords(subject.handle,area==='head'?31086:24818,0,0,0);
+  } catch {}
+  if(!joint||![joint.x,joint.y,joint.z].every(Number.isFinite)||Math.hypot(joint.x-pos.x,joint.y-pos.y,joint.z-pos.z)>1.8)
+   joint={x:pos.x,y:pos.y,z:pos.z+(area==='head'?.71:.02)};
+  const a=(degrees+(Number.isFinite(heading)?heading:0))*Math.PI/180;
+  const distance=area==='head'?2.15-pct*.0145:3.85-pct*.023;
+  cam.setCoord(joint.x-Math.sin(a)*distance,joint.y+Math.cos(a)*distance,joint.z+.05);
+  cam.pointAtCoord(joint.x,joint.y,joint.z);return true;
  }
  function stop(){
   const old=cam;cam=null;target=null;if(!old)return;
@@ -134,7 +143,7 @@ module.exports=function makeCamera(mp){
    if(typeof native.getRendering!=='function'||!native.isGameplayRendering())return false;
    target=entity||null;const pos=(target||mp.players.local).position;
    cam=mp.cameras.new('default',new mp.Vector3(pos.x,pos.y,pos.z+1),new mp.Vector3(0,0,0),38);
-   if(!move(0,45))throw Error();
+   if(!move(0,45,'body'))throw Error();
    cam.setActive(true);native.renderScriptCams(true,false,0,true,false);return true;
   }catch{stop();return false;}
  }
@@ -229,6 +238,65 @@ module.exports = function installInventory(mp) {
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
 };
   };
+  factories["./regal/hud-telemetry.js"]=function(module,exports,require){
+'use strict';
+
+// Display-only GTA natives. No events leave the client for these values.
+const safely = f => { try { return f(); } catch (_) { return undefined; } };
+const asBool = v => v === true || v === 1 ? true : v === false || v === 0 ? false : undefined;
+function label(v) {
+  if (typeof v !== 'string') return undefined;
+  const s=v.replace(/~[^~]{1,24}~/g,'').trim();
+  return s && s.length<=72 && !/^(?:null|undefined|invalid)$/i.test(s) ? s : undefined;
+}
+function readCar(game, local) {
+  const car=safely(()=>local.vehicle);
+  if (!car || !Number.isInteger(car.handle) || car.handle===0 || !Number.isInteger(local.handle) || local.handle===0) return;
+  const kind=safely(()=>car.getClass());
+  if (!Number.isInteger(kind) || !(kind>=0 && kind<=12 || kind>=17 && kind<=20 || kind===22)) return;
+  // Do not call getPedInSeat on unseatable models (the native is unsafe on trailers).
+  const seats=safely(()=>game.vehicle.getVehicleModelNumberOfSeats(car.model));
+  if (!Number.isInteger(seats) || seats<1 || safely(()=>car.getPedInSeat(-1))!==local.handle) return;
+  const rawSpeed=safely(()=>car.getSpeed());
+  if (!Number.isFinite(rawSpeed) || rawSpeed<0 || rawSpeed>320) return;
+  const gear=safely(()=>car.gear), engine=safely(()=>car.getIsEngineRunning()), rpm=safely(()=>car.rpm);
+  const lock=safely(()=>car.getDoorLockStatus()), lights=safely(()=>car.getLightsState(0,0));
+  const low=asBool(lights&&lights.lightsOn), high=asBool(lights&&lights.highbeamsOn);
+  return {speed:Math.round(rawSpeed*3.6),gear:Number.isInteger(gear)&&gear>0&&gear<=16?gear:undefined,
+    rpm:Number.isFinite(rpm)&&rpm>=0&&rpm<=1?Math.round(rpm*100):undefined,
+    engine:typeof engine==='boolean'?engine:undefined,locked:lock===2?true:lock===1?false:undefined,
+    lights:high===true?'high':low===true?'low':high===false&&low===false?'off':undefined};
+}
+function readLocation(game, local) {
+  const pos=safely(()=>local.position);
+  if (!pos || ![pos.x,pos.y,pos.z].every(Number.isFinite)) return {};
+  const {x,y,z}=pos, hashes=safely(()=>game.pathfind.getStreetNameAtCoord(x,y,z,0,0));
+  const street=hashes&&hashes.streetName?label(safely(()=>game.ui.getStreetNameFromHashKey(hashes.streetName))):undefined;
+  const zone=safely(()=>game.zone.getNameOfZone(x,y,z));
+  const district=typeof zone==='string'&&zone?label(safely(()=>game.gxt.get(zone))):undefined;
+  return {street,district:district!==street?district:undefined};
+}
+module.exports=function createHudTelemetry(mp, now=Date.now) {
+  let location={}, nextLocation=-Infinity, wasPaused=false;
+  return function sample() {
+    const local=safely(()=>mp.players.local), game=mp.game;
+    const paused=safely(()=>game.ui.isPauseMenuActive())===true ||
+      safely(()=>mp.gui.cursor.visible)===true;
+    if (paused || !local || !game) {
+      nextLocation=-Infinity;location={};wasPaused=paused;
+      return {paused};
+    }
+    const t=now();
+    if (wasPaused || t>=nextLocation) { location=readLocation(game,local);nextLocation=t+1000; }
+    wasPaused=false;
+    const voice=safely(()=>mp.voiceChat.isAllowed)===true;
+    const muted=voice?safely(()=>mp.voiceChat.muted):undefined;
+    const talking=muted===false?safely(()=>local.isVoiceActive):undefined;
+    const mic=muted===true?'muted':talking===true?'speaking':talking===false?'ready':undefined;
+    return {vehicle:readCar(game,local),...location,...(mic?{mic}:{}),paused:false};
+  };
+};
+  };
   function load(id){
     if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);
     if(cache[id])return cache[id].exports;
@@ -250,11 +318,26 @@ require('./regal/inventory-client.js')(mp);
   let browser=null, ready=false, ownsCursor=false, loadTimer=null;
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
+  const sampleLocal = require('./regal/hud-telemetry.js')(mp);
+  let contextTimer=null, lastContext=null;
+  function drawContext() {
+    if (!hud || !hudReady || typeof sampleLocal!=='function') return;
+    try {
+      const current=JSON.stringify(sampleLocal());
+      if (current!==lastContext) {
+        hud.call('regal:hud:context',current);
+        lastContext=current;
+      }
+    } catch (_) { resetHud(); }
+  }
+
   function resetHud() {
     const b=hud;
     hud=null; hudReady=false; snapshot=null;
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
+    if (contextTimer!==null) clearInterval(contextTimer);
+    contextTimer=null;lastContext=null;
     try { if (b) b.destroy(); } catch (_) { /* browser already disposed */ }
   }
   function drawHud() {
@@ -279,14 +362,17 @@ require('./regal/inventory-client.js')(mp);
           (s.name!==undefined && (typeof s.name!=='string' || !s.name.length || s.name.length>49))) throw Error();
     } catch (_) { resetHud(); return; }
     // Forward only the explicitly public fields; never pass account metadata through to CEF.
-    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour)});
+    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour),online:Number.isSafeInteger(s.online)&&s.online>=0?s.online:undefined});
     if (normalized===snapshot) return;
     snapshot=normalized; drawHud();
   });
   mp.events.add('browserDomReady',b=>{
     if (!hud || b!==hud) return;
     if (hudTimer!==null) clearTimeout(hudTimer);
-    hudTimer=null; hudReady=true; drawHud();
+    hudTimer=null; hudReady=true; drawHud(); drawContext();
+    if (hud && contextTimer===null && typeof setInterval==='function' && typeof sampleLocal==='function') {
+      contextTimer=setInterval(drawContext,100);
+    }
   });
   function close() {
     const b=browser;

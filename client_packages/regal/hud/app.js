@@ -1,36 +1,93 @@
 'use strict';
 (function () {
-  const panel=document.getElementById('identity'), id=document.getElementById('session-id');
-  const label=document.getElementById('character-name');
-  const vitals=document.getElementById('hud-vitals');
+  const node=id=>document.getElementById(id);
+  const scene=node('hud'), panel=node('identity'), ground=node('ground'), id=node('session-id');
+  const label=node('character-name'), online=node('online'), onlineValue=node('online-value');
+  const vitals=node('hud-vitals'), location=node('location'), street=node('street'), district=node('district');
+  const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
+  const gear=node('gear'), gearValue=node('gear-value');
+  const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), mic=node('mic');
   const indicators=['health','armour'].map(key=>({
-    key,row:document.getElementById(key+'-row'),
-    bar:document.getElementById(key+'-bar'),number:document.getElementById(key+'-value')
+    key,row:node(key+'-row'),bar:node(key+'-bar'),number:node(key+'-value')
   }));
+  let hasIdentity=false, paused=false;
+  const integer=(n,max,min=0)=>Number.isInteger(n)&&n>=min&&n<=max;
+  function show() { scene.hidden=!hasIdentity||paused; }
+  function text(el,value) {
+    const s=typeof value==='string'?value:'';
+    if (el.textContent!==s) el.textContent=s;
+    el.hidden=!s;
+  }
+  function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden&&mic.hidden; }
   function renderVitals(snapshot) {
     let count=0;
     for (const {key,row,bar,number} of indicators) {
-      const n=snapshot[key], available=Number.isInteger(n) && n>=0 && n<=100;
+      const n=snapshot[key], available=integer(n,100);
       row.hidden=!available;
-      bar.value=available?n:0;
-      number.textContent=available?String(n):'';
+      if (bar.value!==(available?n:0)) bar.value=available?n:0;
+      if(number.textContent!==(available?String(n):'')) number.textContent=available?String(n):'';
       if (available) count++;
     }
     vitals.hidden=count===0;
+    groundVisibility();
   }
+  function setSignal(el,state,words) {
+    el.hidden=state===undefined;
+    el.setAttribute('aria-label',words||'');
+    el.className='signal'+(state===false||state==='off'?'':' active')+(state==='high'?' high':'');
+  }
+  function renderCar(car) {
+    if (!car || !integer(car.speed,1152)) { instrument.hidden=true;return; }
+    instrument.hidden=false;
+    const displayed=String(car.speed);
+    if (speed.textContent!==displayed) {
+      speed.textContent=displayed;
+
+    }
+    if (integer(car.rpm,100)) {
+      rpmGauge.removeAttribute('hidden');
+      arc.setAttribute('stroke-dashoffset',String(100-car.rpm));
+    } else rpmGauge.setAttribute('hidden','');
+    const drivingGear=integer(car.gear,16,1);
+    gear.hidden=!drivingGear;gearValue.textContent=drivingGear?String(car.gear):'';
+    const isEngine=typeof car.engine==='boolean'?car.engine:undefined;
+    const isLocked=typeof car.locked==='boolean'?car.locked:undefined;
+    const beams=['off','low','high'].includes(car.lights)?car.lights:undefined;
+    setSignal(engine,isEngine,isEngine?'Двигатель работает':'Двигатель выключен');
+    setSignal(lights,beams,({off:'Фары выключены',low:'Ближний свет',high:'Дальний свет'})[beams]);
+    setSignal(lock,isLocked,isLocked?'Двери заперты':'Двери открыты');
+    signals.hidden=engine.hidden&&lights.hidden&&lock.hidden;
+  }
+  const shortLabel=v=>typeof v==='string'&&v.length<=72?v:undefined;
+  const decode=raw=>typeof raw==='string'&&raw.length<=1024?JSON.parse(raw):null;
   if (typeof mp==='undefined' || !mp.events) return;
   mp.events.add('regal:hud:draw',raw=>{
     let value;
     try {
-      if(typeof raw!=='string' || raw.length>512) throw Error();
-      value=JSON.parse(raw);
+      value=decode(raw);
       if(!value || value.v!==1 || !Number.isSafeInteger(value.sessionId) || value.sessionId<0 ||
         (value.name!==undefined && (typeof value.name!=='string' || !value.name.length || value.name.length>49))) throw Error();
-    } catch (_) {panel.hidden=true;id.textContent='';label.textContent='';label.hidden=true;renderVitals({});return;}
+    } catch (_) {
+      hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
+      renderVitals({});renderCar();text(street);text(district);location.hidden=true;mic.hidden=true;groundVisibility();show();return;
+    }
     id.textContent=String(value.sessionId);
-    label.textContent=value.name || '';
-    label.hidden=!value.name;
+    text(label,value.name);
+    const count=Number.isSafeInteger(value.online)&&value.online>=0;
+    text(onlineValue,count?new Intl.NumberFormat('ru-RU').format(value.online):undefined);
+    online.hidden=!count;
     renderVitals(value);
-    panel.hidden=false;
+    hasIdentity=true;panel.hidden=false;show();
+  });
+  mp.events.add('regal:hud:context',raw=>{
+    let value;
+    try { value=decode(raw)||{}; } catch (_) { value={}; }
+    paused=value.paused===true;
+    text(street,shortLabel(value.street));text(district,shortLabel(value.district));
+    location.hidden=street.hidden&&district.hidden;
+    const micLabel=({muted:'Микрофон выключен',speaking:'Голос передаётся',ready:'Голосовой чат готов'})[value.mic];
+    mic.hidden=typeof micLabel!=='string';
+    if (!mic.hidden) { mic.setAttribute('aria-label',micLabel);mic.className='mic '+value.mic; }
+    groundVisibility();renderCar(value.vehicle);show();
   });
 }());

@@ -9,13 +9,19 @@ function readVital(player, key) {
     return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) : undefined;
   } catch (_) { return undefined; }
 }
-function sampleHud(player, previous) {
+function readOnline() {
+  try {
+    const n=mp.players.length;
+    return Number.isSafeInteger(n)&&n>=0?n:undefined;
+  } catch (_) { return undefined; }
+}
+function sampleHud(player, previous, online) {
   const health = readVital(player, 'health'), armour = readVital(player, 'armour');
-  if (previous.sent && health === previous.health && armour === previous.armour) return;
-  const snapshot = { v: 1, sessionId: previous.sessionId, name: previous.name, health, armour };
+  if (previous.sent && health === previous.health && armour === previous.armour && online === previous.online) return;
+  const snapshot = { v: 1, sessionId: previous.sessionId, name: previous.name, health, armour, online };
   try { player.call('regal:hud:identity', [JSON.stringify(snapshot)]); }
   catch (_) { return; } // A telemetry failure cannot unlock a second spawn.
-  previous.sent = true; previous.health = health; previous.armour = armour;
+  previous.sent = true; previous.health = health; previous.armour = armour; previous.online = online;
 }
 function showIdentity(player, character) {
   if (!Number.isSafeInteger(player.id) || player.id < 0 || typeof player.call !== 'function') return;
@@ -24,10 +30,11 @@ function showIdentity(player, character) {
     state.name = character.firstName + ' ' + character.lastName;
   }
   hudPlayers.set(player, state);
-  sampleHud(player, state);
+  sampleHud(player, state, readOnline());
   if (hudTimer === null && typeof setInterval === 'function') {
     hudTimer = setInterval(() => {
-      for (const [current, previous] of hudPlayers) sampleHud(current, previous);
+      const online = readOnline();
+      for (const [current, previous] of hudPlayers) sampleHud(current, previous, online);
     }, 500);
   }
 }

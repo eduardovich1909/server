@@ -2,24 +2,66 @@
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Regal RP · Сессия</title>
-<link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script>
+<title>Regal RP · Игровой интерфейс</title>
+<link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script>
 </head><body>
-<aside id="identity" aria-label="Игровая сессия Regal RP" hidden>
-  <div class="sig"><svg viewBox="0 0 42 36" width="30" height="26" aria-hidden="true"><path fill="currentColor" d="M4 3h22l10 9-7 9 10 12H27L15 17h8l3-4-4-3h-9L5 33H0z"/></svg>
-    <div class="brand">REGAL<span>RP</span></div>
-    <div class="number" aria-label="ID сессии"><span>ID</span><strong id="session-id"></strong></div>
-  </div>
-  <div id="character-name" hidden></div>
-  <div id="hud-vitals" hidden>
-    <div class="vital" id="health-row" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.3-7-9a4 4 0 0 1 7-2.7A4 4 0 0 1 19 11c0 4.7-7 9-7 9Z"/></svg>
-      <progress id="health-bar" max="100" aria-label="Здоровье"></progress><span class="vital-number" id="health-value" aria-hidden="true"></span>
+<svg class="symbol-bank" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol viewBox="0 0 24 24" id="heart"><path d="M12 20s-7-4.3-7-9a4 4 0 0 1 7-2.7A4 4 0 0 1 19 11c0 4.7-7 9-7 9Z"/></symbol>
+  <symbol viewBox="0 0 24 24" id="shield"><path d="M12 21c-3-1.6-6-4.8-6-8V7l6-3 6 3v6c0 3.2-3 6.4-6 8Z"/></symbol>
+  <symbol viewBox="0 0 24 24" id="pin"><path d="M19 10c0 4-7 9.5-7 9.5S5 14 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/></symbol>
+  <symbol viewBox="0 0 24 24" id="microphone"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3m-3 0h6"/></symbol>
+  <symbol viewBox="0 0 24 24" id="engine"><path d="M2 9v7m2-3h3m0-4h3l2-2h6v3h3v7h-3l-2 2H9l-2-2V9Zm5-5h6m-3 0v3"/></symbol>
+  <symbol viewBox="0 0 24 24" id="headlight"><path d="M11 7c5 0 8 2 8 5s-3 5-8 5V7ZM7 8l-4 2m4 2-4 2m4 2-4 2"/></symbol>
+  <symbol viewBox="0 0 24 24" id="lock"><path d="M8 11V8a4 4 0 1 1 8 0v3M5 11h14v9H5zM12 14v3"/></symbol>
+</svg>
+<main id="hud" hidden>
+  <aside class="signature" id="identity" aria-label="Игровая сессия Regal RP" hidden>
+    <div class="wordmark" aria-label="Regal RP">
+      <svg viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M5 2h34l-5 18-10 5 10 10H23L13 23l-9 13H0l6-20h20l2-6H12z"/></svg>
+      <span>REGAL<sup>RP</sup></span>
     </div>
-    <div class="vital" id="armour-row" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-3-1.6-6-4.8-6-8V7l6-3 6 3v6c0 3.2-3 6.4-6 8Z"/></svg>
-      <progress id="armour-bar" max="100" aria-label="Броня"></progress><span class="vital-number" id="armour-value" aria-hidden="true"></span>
+    <div class="session">
+      <span class="session-id">ID <strong id="session-id"></strong></span>
+      <span id="online" aria-label="Игроков онлайн" hidden><span class="live-dot"></span><strong id="online-value"></strong></span>
     </div>
-  </div>
-</aside>
+    <div id="character-name" hidden></div>
+  </aside>
+
+  <aside class="ground" id="ground" aria-label="Состояние и местоположение" hidden>
+    <div id="hud-vitals" class="vitals" hidden>
+      <div class="vital" id="health-row" hidden>
+        <div class="vital-value"><svg class="icon" aria-hidden="true"><use href="#heart"/></svg><span class="vital-number" id="health-value" aria-hidden="true"></span></div>
+        <progress id="health-bar" max="100" aria-label="Здоровье"></progress>
+      </div>
+      <div class="vital" id="armour-row" hidden>
+        <div class="vital-value"><svg class="icon" aria-hidden="true"><use href="#shield"/></svg><span class="vital-number" id="armour-value" aria-hidden="true"></span></div>
+        <progress id="armour-bar" max="100" aria-label="Броня"></progress>
+      </div>
+    </div>
+    <div class="location" id="location" hidden><svg class="icon" aria-hidden="true"><use href="#pin"/></svg><div>
+      <strong id="street" hidden></strong><span id="district" hidden></span>
+    </div></div>
+    <span class="mic" id="mic" hidden><svg class="icon" aria-hidden="true"><use href="#microphone"/></svg></span>
+  </aside>
+
+  <aside class="instrument" id="instrument" aria-label="Спидометр" hidden>
+    <div class="dial">
+      <svg class="dial-svg" id="rpm-gauge" viewBox="0 0 280 180" role="img" aria-label="Шкала оборотов двигателя" hidden>
+        <defs>
+          <linearGradient id="tach-inactive"><stop offset=".63" stop-color="#65666e"/><stop offset=".64" stop-color="#73414e"/></linearGradient>
+          <linearGradient id="tach-fill"><stop offset=".63" stop-color="#fff"/><stop offset=".64" stop-color="#ff304f"/></linearGradient>
+          <mask id="tach-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="280" height="180"><path id="gauge-arc" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" d="M14 163Q32 17 157 12Q258 6 266 163"/></mask>
+        </defs>
+        <path class="ring-base" pathLength="100" d="M14 163Q32 17 157 12Q258 6 266 163"/>
+        <path class="ring-active" pathLength="100" mask="url(#tach-mask)" d="M14 163Q32 17 157 12Q258 6 266 163"/>
+      </svg>
+      <div class="dial-reading"><strong id="vehicle-speed"></strong><div><span>км/ч</span><div class="gear" id="gear" aria-label="Передача" hidden><span id="gear-value"></span></div></div></div>
+    </div>
+    <div class="signals" id="signals" hidden>
+      <span class="signal" id="engine-state" hidden><svg class="icon" aria-hidden="true"><use href="#engine"/></svg></span>
+      <span class="signal" id="light-state" hidden><svg class="icon" aria-hidden="true"><use href="#headlight"/></svg></span>
+      <span class="signal" id="lock-state" hidden><svg class="icon" aria-hidden="true"><use href="#lock"/></svg></span>
+    </div>
+  </aside>
+</main>
 </body></html>
