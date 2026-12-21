@@ -12,6 +12,21 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    services:
+      # Empty fixture owned by this runner. No GitHub secrets or live game connection.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: regal_ci
+          POSTGRES_PASSWORD: local-workflow-fixture
+          POSTGRES_DB: regal_test
+        ports:
+          - 127.0.0.1:35432:5432
+        options: >-
+          --health-cmd "pg_isready -U regal_ci -d regal_test"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 12
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -29,6 +44,10 @@ jobs:
         run: node tools/build-client.cjs --check
       - name: Run unit and preflight tests
         run: npm test
+      - name: Check real PostgreSQL ground transactions
+        env:
+          REGAL_DISPOSABLE_GROUND_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
+        run: node --test test/inventory-ground-postgres.test.cjs
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
@@ -36,4 +55,6 @@ jobs:
           node-version: '14.10.1'
           package-manager-cache: false
       - name: Check embedded RAGE runtime compatibility (no GTA)
+        env:
+          REGAL_ENGINE_DISPOSABLE_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
         run: node tools/check-engine.cjs
