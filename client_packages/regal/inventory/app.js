@@ -167,8 +167,13 @@
     e.preventDefault();
     if(towards>=1 && towards<=slotLimit(newContainer))cellsIn(newContainer)[towards-1]?.focus();
   }
-  function makeCell(n,container=personal) {
-    const {writable,version}=current,slots=itemsIn(container),item=slots.get(n),cell=document.createElement('button');
+  function slotMode(container,item){
+    if(!(current.writable || current.equipped || current.groundRows))return 'fixed';
+    if(!item)return 'target';
+    return canSelect(container,item) || (current.groundRows && container===personal)?'source':'fixed';
+  }
+  function makeCell(n,container,item,mode) {
+    const cell=document.createElement('button');
     cell.type='button';cell.tabIndex=n===(container===bag?bagFocus:focusSlot)?0:-1;
     cell.className=item?'slot used':'slot';
     const prefix=container===bag?'Рюкзак, ячейка ':'Ячейка ';
@@ -184,32 +189,30 @@
     cell.addEventListener('pointerenter',()=>{if(drinkSlot===null && wearSlot===null)detail(n,false,container);});
     cell.addEventListener('click',()=>activate(n,container));
     cell.addEventListener('keydown',e=>navigate(e,n,container));
-    if(writable || current.equipped || current.groundRows) {
-      if(item && (canSelect(container,item) || (current.groundRows && container===personal))){
-        cell.setAttribute('aria-pressed','false');cell.draggable=true;
-        cell.addEventListener('dragstart',e=>{
-          if(pending){e.preventDefault();return;}
-          drag={from:n,container,version};if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(n));}
-        });
-        cell.addEventListener('dragend',()=>{
-          drag=null;for(const entry of [...cells,...bagCells])entry.classList.remove('drop-target');
-        });
-      } else if(!item) {
-        cell.addEventListener('dragover',e=>{
-          if(!pending && drag && drag.version===current?.version && (drag.container===ground?container===personal:validTransfer(drag.container,drag.from,container,n))){
-            e.preventDefault();cell.classList.add('drop-target');
-          }
-        });
-        cell.addEventListener('dragleave',()=>cell.classList.remove('drop-target'));
-        cell.addEventListener('drop',e=>{
-          e.preventDefault();cell.classList.remove('drop-target');
-          if(!pending && drag && drag.version===current?.version){
-            if(drag.container===ground){if(container===personal)groundMove('groundPick',n,drag.dropId);}
-            else move(drag.container,drag.from,container,n);
-          }
-          drag=null;
-        });
-      }
+    if(mode==='source'){
+      cell.setAttribute('aria-pressed','false');cell.draggable=true;
+      cell.addEventListener('dragstart',e=>{
+        if(pending){e.preventDefault();return;}
+        drag={from:n,container,version:current.version};if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(n));}
+      });
+      cell.addEventListener('dragend',()=>{
+        drag=null;for(const entry of [...cells,...bagCells])entry.classList.remove('drop-target');
+      });
+    } else if(mode==='target'){
+      cell.addEventListener('dragover',e=>{
+        if(!pending && drag && drag.version===current?.version && (drag.container===ground?container===personal:validTransfer(drag.container,drag.from,container,n))){
+          e.preventDefault();cell.classList.add('drop-target');
+        }
+      });
+      cell.addEventListener('dragleave',()=>cell.classList.remove('drop-target'));
+      cell.addEventListener('drop',e=>{
+        e.preventDefault();cell.classList.remove('drop-target');
+        if(!pending && drag && drag.version===current?.version){
+          if(drag.container===ground){if(container===personal)groundMove('groundPick',n,drag.dropId);}
+          else move(drag.container,drag.from,container,n);
+        }
+        drag=null;
+      });
     }
     return cell;
   }
@@ -236,8 +239,8 @@
     }
     return m.items;
   }
-  function groundCell(n){
-    const row=current.groundRows[n-1],cell=document.createElement('button');
+  function groundCell(n,row){
+    const cell=document.createElement('button');
     cell.type='button';cell.tabIndex=n===groundFocus?0:-1;cell.className=row?'slot used':'slot';
     cell.setAttribute('aria-label',row?row.label+', '+row.quantity:'Окружение, пусто');
     cell.addEventListener('keydown',e=>navigate(e,n,ground));
@@ -258,6 +261,28 @@
       drag=null;for(const entry of cells)entry.classList.remove('drop-target');
     });
     return cell;
+  }
+  const renderKeys=new WeakMap();
+  function updateGrid(grid,old,container,length){
+    const sameLength=length===old.length,next=[];
+    for(let i=0;i<length;i++){
+      const n=i+1,row=container===ground?current.groundRows[i]:itemsIn(container).get(n);
+      const mode=container===ground?'ground':slotMode(container,row);
+      // The key describes the rendered item and handlers, not the snapshot revision.
+      // Drag callbacks read the current revision when the player starts the action.
+      const key=row?JSON.stringify([mode,row.label,row.quantity,row.item,row.dropId]):mode;
+      const previous=old[i];
+      let cell=previous;
+      if(!sameLength || renderKeys.get(previous)!==key){
+        cell=container===ground?groundCell(n,row):makeCell(n,container,row,mode);
+        renderKeys.set(cell,key);
+        if(sameLength)grid.replaceChild(cell,previous);
+      }else cell.classList.remove('drop-target');
+      if(container===ground && row)cell.setAttribute('aria-pressed',String(row.dropId===selectedDrop));
+      next.push(cell);
+    }
+    if(!sameLength)grid.replaceChildren(...next);
+    return next;
   }
   function state(raw){
     let m;try{m=JSON.parse(raw);}catch{error();return;}
@@ -282,13 +307,12 @@
       claimAvailable:canBackpack && m.backpack.claimAvailable===true,
       canDrink:m.canDrink===true && versioned && thirst!==null,thirst};
     drinkFocus=false;
-    pending=false;source=null;drag=null;
-    cells=Array.from({length:size},(_,i)=>makeCell(i+1));
-    bagCells=current.equipped?Array.from({length:bagSize},(_,i)=>makeCell(i+1,bag)):[];
-    groundCells=groundRows?Array.from({length:groundSize},(_,i)=>groundCell(i+1)):[];
-    groundGrid.replaceChildren(...groundCells);
-    bagGrid.replaceChildren(...bagCells);bagGrid.setAttribute('aria-busy','false');
-    grid.replaceChildren(...cells);grid.hidden=false;grid.setAttribute('aria-busy','false');retry.hidden=true;count.textContent=slots.size+' / '+size;
+    pending=false;clearSource();drag=null;
+    cells=updateGrid(grid,cells,personal,size);
+    bagCells=updateGrid(bagGrid,bagCells,bag,current.equipped?bagSize:0);
+    groundCells=updateGrid(groundGrid,groundCells,ground,groundRows?groundSize:0);
+    bagGrid.setAttribute('aria-busy','false');
+    grid.hidden=false;grid.setAttribute('aria-busy','false');retry.hidden=true;count.textContent=slots.size+' / '+size;
     const notes={stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':'Сейчас нельзя выпить воду.',
       not_backpack:'В этой ячейке нет рюкзака.',already_equipped:'Рюкзак уже надет.',
       not_equipped:'Рюкзак не надет.',not_empty:'Сначала освободите рюкзак.',
@@ -303,8 +327,12 @@
     detail(restoreDrink && previousDrinkSlot!==null?previousDrinkSlot:
       slots.has(focusSlot)?focusSlot:slots.keys().next().value);
     if(restoreGround){if(groundRows)groundCells[groundFocus-1]?.focus();else close.focus();}
-    else if(restoreFocus)cells[focusSlot-1]?.focus();
-    else if(restoreBag && current.equipped)bagCells[bagFocus-1]?.focus();
+    else if(restoreFocus){
+      detail(focusSlot);cells[focusSlot-1]?.focus();
+    }
+    else if(restoreBag && current.equipped){
+      detail(bagFocus,true,bag);bagCells[bagFocus-1]?.focus();
+    }
     else if(previousBagAction && (before===document.body || before===previousBagAction.button)){
       if(current.equipped && previousBagAction.button===wearButton)bagCells[0]?.focus();
       else if(previousBagAction.button && !previousBagAction.button.hidden && !previousBagAction.button.disabled)previousBagAction.button.focus();

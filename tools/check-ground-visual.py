@@ -43,5 +43,23 @@ with sync_playwright() as pw:
   p.keyboard.press('Escape')
   assert p.evaluate('sent.at(-1)')==['regal:inventoryUI:close']
   assert not errors,errors
+  if width==1920:
+   # Direct children only: previous renderer replaced 100 cells on every response.
+   update=p.evaluate('''img=>{
+    const state=handlers["regal:inventoryUI:state"], apply=m=>state(JSON.stringify(m));
+    apply(img);
+    const grid=document.querySelector("#slots"), steady=grid.children[6];
+    grid.children[0].focus();steady.focus({preventScroll:true});
+    grid.scrollTop=180;
+    const scroll=grid.scrollTop, observer=new MutationObserver(()=>{});
+    observer.observe(grid,{childList:true});
+    const items=img.items.map(row=>row.slot===1?{...row,slot:3}:row);
+    apply({...img,items,version:"3"});
+    const dirty=observer.takeRecords().reduce((n,m)=>n+m.removedNodes.length,0);
+    observer.disconnect();
+    return {dirty,focus:document.activeElement===steady,scroll:grid.scrollTop===scroll};
+   }''',snapshot)
+   print("Confirmed move: personal cells replaced",update)
+   assert update==dict(dirty=2,focus=True,scroll=True),update
   p.close()
  br.close()

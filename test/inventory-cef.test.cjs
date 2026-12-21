@@ -5,8 +5,8 @@ function page() {
   const nodes={},handlers={},events={},sent=[];
   const document={getElementById:id=>nodes[id]??=el(),createElement:el,createElementNS:el,addEventListener:(k,f)=>events[k]=f};
   function el(){return {textContent:'',className:'',hidden:false,children:[],dataset:{},attrs:{},classList:{add(){},remove(){}},
-    append(...a){this.children.push(...a);},replaceChildren(...a){this.children=a;},setAttribute(k,v){this.attrs[k]=v;},
-    addEventListener(k,f){(this.events??={})[k]=f;},focus(){document.activeElement=this;}};}
+    append(...a){this.children.push(...a);},replaceChildren(...a){this.children=a;},replaceChild(next,prev){this.children[this.children.indexOf(prev)]=next;},setAttribute(k,v){this.attrs[k]=v;},
+    addEventListener(k,f){(this.events??={})[k]=f;},focus(){if(document.activeElement!==this){document.activeElement=this;this.events?.focus?.();}}};}
   const mp={events:{add:(k,f)=>handlers[k]=f},trigger:(...a)=>sent.push(a)};
   vm.runInNewContext(fs.readFileSync(path.join(dir,'app.js'),'utf8'),{document,window:{mp}});
   return {nodes,events,sent,document,state:v=>handlers['regal:inventoryUI:state'](JSON.stringify(v))};
@@ -85,4 +85,33 @@ test('ground drag and keyboard activation use the same confirmed revision and de
   ready(p,[water],{ground:{status:'ready',items:[...rows.items,...rows.items]}});
   assert.equal(p.nodes['ground-panel'].hidden,true);
   assert.equal(p.nodes.slots.hidden,false);
+});
+test('confirmed movement updates only two personal cells and keeps drag revision live',()=>{
+  const p=page(),tools={slot:6,item:'toolkit',label:'Инструменты',quantity:1};
+  ready(p,[water,tools]);const old=[...p.nodes.slots.children];
+  old[5].focus();action(p,6,'click');
+  ready(p,[{...water,slot:2},tools],{version:'11'});
+  const next=p.nodes.slots.children;
+  assert.notEqual(next[0],old[0]);assert.notEqual(next[1],old[1]);
+  assert.equal(next.filter((node,i)=>node===old[i]).length,98);
+  assert.equal(p.document.activeElement,next[5]);
+  assert.equal(next[5].attrs['aria-pressed'],'false');
+  action(p,6,'dragstart');action(p,7,'drop');
+  assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:move','11',6,7]);
+});
+test('confirmed ground and backpack state replace only changed cells or controls with changed capabilities',()=>{
+  const p=page(), ground={status:'ready',items:[{dropId:'7',item:'toolkit',label:'Инструменты',quantity:1}]};
+  const bag={equipped:true,items:[{...water,slot:3}]};
+  ready(p,[water],{ground,canBackpack:true,backpack:bag});
+  const first=[...p.nodes['ground-slots'].children], pack=[...p.nodes['bag-slots'].children];
+  ready(p,[water],{version:'3',ground:{...ground,items:[{...ground.items[0],quantity:2}]},canBackpack:true,backpack:bag});
+  assert.notEqual(p.nodes['ground-slots'].children[0],first[0]);
+  assert.equal(p.nodes['ground-slots'].children[1],first[1]);
+  assert.equal(p.nodes['bag-slots'].children[2],pack[2]);
+  assert.match(p.nodes['ground-slots'].children[0].attrs['aria-label'],/2$/);
+  ready(p,[water],{canMove:false});
+  assert.equal(p.nodes['ground-slots'].children.length,0);
+  assert.equal(p.nodes['bag-slots'].children.length,0);
+  assert.equal(p.nodes.slots.children[0].draggable,undefined);
+  assert.equal(p.nodes.slots.children[1].events.drop,undefined);
 });
