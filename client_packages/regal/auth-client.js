@@ -22,6 +22,7 @@ module.exports = function installAuth(mp,focusMenu=()=>{}) {
     try {
       focusMenu('auth',true);
       browser = mp.browsers.new('http://package/regal/auth/index.html');
+      browser.inputEnabled=true; browser.mouseInputEnabled=true;
       if (!mp.gui.cursor.visible) { mp.gui.cursor.show(true, true); ownCursor = true; }
       loadTimer = setTimeout(() => { if (browser && !ready) failed(); }, 15000);
     } catch (_) { failed(); }

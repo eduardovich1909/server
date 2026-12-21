@@ -27,6 +27,7 @@ module.exports = function installAuth(mp,focusMenu=()=>{}) {
     try {
       focusMenu('auth',true);
       browser = mp.browsers.new('http://package/regal/auth/index.html');
+      browser.inputEnabled=true; browser.mouseInputEnabled=true;
       if (!mp.gui.cursor.visible) { mp.gui.cursor.show(true, true); ownCursor = true; }
       loadTimer = setTimeout(() => { if (browser && !ready) failed(); }, 15000);
     } catch (_) { failed(); }
@@ -87,6 +88,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
     try{
       focusMenu('appearance',true);
       page=mp.browsers.new('http://package/regal/appearance/index.html');
+      page.inputEnabled=true; page.mouseInputEnabled=true;
       mp.gui.cursor.show(true,true); own=true;
       timer=setTimeout(()=>{if(!ready&&page)failed();},12000);
     }catch{failed();}
@@ -223,6 +225,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{}) {
     try {
       focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
+      browser.inputEnabled=true; browser.mouseInputEnabled=true;
       mp.gui.cursor.show(true,true); ownsCursor=true;
       timer=setTimeout(()=>{if(!ready) close();},10000);
     } catch { close(); }
@@ -306,25 +309,43 @@ function readLocation(game, local) {
   const district=typeof zone==='string'&&zone?label(safely(()=>game.gxt.get(zone))):undefined;
   return {street,district:district!==street?district:undefined};
 }
+// Public GTA weather IDs. The native may return a signed or unsigned 32-bit hash.
+const weatherByHash=new Map([
+  [0x36A83D84,'clear'],[0x97AA0A79,'clear'],[0x30FDAF5C,'cloudy'],[0xBB898D2D,'overcast'],
+  [0x54A69840,'rain'],[0x6DB1A50D,'clearing'],[0xB677829F,'storm'],[0x10DCF4B5,'haze'],
+  [0xAE737644,'fog'],[0xAAC9C895,'snow'],[0xEFB6EFF6,'snow'],[0x23FB812B,'snow'],
+  [0x27EA2814,'blizzard'],[0x16FDB812,'rain'],[0x7FCCC459,'snow']
+]);
+const hash32=n=>Number.isInteger(n) && n>=-2147483648 && n<=4294967295 ? n>>>0 : undefined;
+function readWorld(game) {
+  const hours=safely(()=>game.clock.getHours())??safely(()=>game.time.getClockHours());
+  const minutes=safely(()=>game.clock.getMinutes())??safely(()=>game.time.getClockMinutes());
+  const clock=Number.isInteger(hours)&&hours>=0&&hours<24&&Number.isInteger(minutes)&&minutes>=0&&minutes<60
+    ?String(hours).padStart(2,'0')+':'+String(minutes).padStart(2,'0'):undefined;
+  const previous=hash32(safely(()=>game.gameplay.getPrevWeatherTypeHashName()));
+  const next=hash32(safely(()=>game.gameplay.getNextWeatherTypeHashName()));
+  const current=weatherByHash.get(previous), target=weatherByHash.get(next);
+  const weather=current && target && current!==target?'changing':current;
+  return {...(clock?{clock}:{}),...(weather?{weather}:{})};
+}
 module.exports=function createHudTelemetry(mp, now=Date.now) {
-  let location={}, nextLocation=-Infinity, wasPaused=false;
+  let context={}, nextContext=-Infinity;
   return function sample() {
     const local=safely(()=>mp.players.local), game=mp.game;
     const paused=safely(()=>game.ui.isPauseMenuActive())===true ||
       safely(()=>mp.gui.cursor.visible)===true;
     if (paused || !local || !game) {
-      nextLocation=-Infinity;location={};wasPaused=paused;
+      nextContext=-Infinity;context={};
       return {paused};
     }
     const t=now();
-    if (wasPaused || t>=nextLocation) { location=readLocation(game,local);nextLocation=t+1000; }
-    wasPaused=false;
+    if (t>=nextContext) { context={...readLocation(game,local),...readWorld(game)};nextContext=t+1000; }
     const voice=safely(()=>mp.voiceChat.isAllowed)===true;
     const muted=voice?safely(()=>mp.voiceChat.muted):undefined;
     const talking=muted===false?safely(()=>local.isVoiceActive):undefined;
     const mic=muted===true?'muted':talking===true?'speaking':talking===false?'ready':undefined;
     const radarHidden=safely(()=>game.ui.isRadarHidden());
-    return {vehicle:readCar(game,local),...location,...(mic?{mic}:{}),
+    return {vehicle:readCar(game,local),...context,...(mic?{mic}:{}),
       ...(typeof radarHidden==='boolean'?{radarHidden}:{}),paused:false};
   };
 };
@@ -380,11 +401,11 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
   const sampleLocal = require('./regal/hud-telemetry.js')(mp);
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
-    else if(visible && snapshot!==null)drawHud();
+    if(visible){drawHud();drawContext();}
   };
   let contextTimer=null, lastContext=null;
   function drawContext() {
-    if (!hud || !hudReady || typeof sampleLocal!=='function') return;
+    if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
       const current=JSON.stringify({...sampleLocal(),
         welcome:typeof nearWelcome==='function' && nearWelcome() || undefined});
@@ -459,6 +480,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
     try {
       focusMenu('characters',true);
       browser=mp.browsers.new('http://package/regal/characters/index.html');
+      browser.inputEnabled=true; browser.mouseInputEnabled=true;
       if (!mp.gui.cursor.visible) { mp.gui.cursor.show(true,true); ownsCursor=true; }
       // A broken CEF page must not leave the player captured indefinitely.
       loadTimer=setTimeout(()=>{if (browser && !ready) failed();},15000);

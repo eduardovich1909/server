@@ -28,6 +28,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{}) {
     try {
       focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
+      browser.inputEnabled=true; browser.mouseInputEnabled=true;
       mp.gui.cursor.show(true,true); ownsCursor=true;
       timer=setTimeout(()=>{if(!ready) close();},10000);
     } catch { close(); }

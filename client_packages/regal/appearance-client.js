@@ -25,6 +25,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
     try{
       focusMenu('appearance',true);
       page=mp.browsers.new('http://package/regal/appearance/index.html');
+      page.inputEnabled=true; page.mouseInputEnabled=true;
       mp.gui.cursor.show(true,true); own=true;
       timer=setTimeout(()=>{if(!ready&&page)failed();},12000);
     }catch{failed();}

@@ -40,11 +40,11 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
   const sampleLocal = require('./regal/hud-telemetry.js')(mp);
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
-    else if(visible && snapshot!==null)drawHud();
+    if(visible){drawHud();drawContext();}
   };
   let contextTimer=null, lastContext=null;
   function drawContext() {
-    if (!hud || !hudReady || typeof sampleLocal!=='function') return;
+    if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
       const current=JSON.stringify({...sampleLocal(),
         welcome:typeof nearWelcome==='function' && nearWelcome() || undefined});
@@ -119,6 +119,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
     try {
       focusMenu('characters',true);
       browser=mp.browsers.new('http://package/regal/characters/index.html');
+      browser.inputEnabled=true; browser.mouseInputEnabled=true;
       if (!mp.gui.cursor.visible) { mp.gui.cursor.show(true,true); ownsCursor=true; }
       // A broken CEF page must not leave the player captured indefinitely.
       loadTimer=setTimeout(()=>{if (browser && !ready) failed();},15000);

@@ -25,6 +25,7 @@ test('packaged RAGE client starts without CommonJS and installs working auth, re
   assert.ok(remote.some(a=>a[0]==='regal:auth:hello'));
   assert.ok(remote.some(a=>a[0]==='regal:characters:hello'));
   emit('regal:auth:open');assert.match(browsers[0].url,/auth\/index/);assert.equal(cursor,true);
+  assert.equal(browsers[0].inputEnabled,true);assert.equal(browsers[0].mouseInputEnabled,true);
   emit('regal:authUi:ready');
   emit('regal:auth:state',JSON.stringify({status:'authenticated'}));
   assert.equal(browsers[0].destroyed,true);
@@ -45,7 +46,7 @@ test('chat stays locked across login and selection and recovers after failure or
       chat:{activate:v=>chat.push(['active',v]),show:v=>chat.push(['visible',v]),push(){}}},
     game:{ui:{hideHudAndRadarThisFrame:()=>frame.push('hud')},controls:{disableAllControlActions:i=>frame.push(i)}},
     events:{add(k,f){(handlers[k]??=[]).push(f);},callRemote(){}},
-    browsers:{new(){const b={call(){},destroy(){}};pages.push(b);return b;}}
+    browsers:{new(){const b={calls:[],call(...a){this.calls.push(a);},destroy(){}};pages.push(b);return b;}}
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../client_packages/index.js'),'utf8'),
     {mp,setTimeout:()=>1,clearTimeout(){}});
@@ -59,8 +60,12 @@ test('chat stays locked across login and selection and recovers after failure or
   assert.deepEqual(chat.slice(-2),[['visible',true],['active',true]]);
   emit('regal:hud:identity','{"v":1,"sessionId":42}');
   const hud=pages.at(-1);
+  emit('browserDomReady',hud);
   emit('regal:inventory:open');assert.equal(hud.active,false);
+  emit('regal:hud:identity','{"v":1,"sessionId":42,"health":62}');
+  assert.equal(hud.calls.filter(([k])=>k==='regal:hud:draw').length,1);
   emit('regal:inventoryUI:close');emit('render');assert.equal(hud.active,true);
+  assert.equal(JSON.parse(hud.calls.filter(([k])=>k==='regal:hud:draw').at(-1)[1]).health,62);
   emit('regal:auth:open');emit('browserLoadingFailed',pages.at(-1));emit('render');
   assert.equal(visible,false);assert.deepEqual(chat.at(-1),['active',true]);
   assert.equal(chat.length,12);

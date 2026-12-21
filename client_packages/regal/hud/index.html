@@ -13,6 +13,13 @@
   <symbol viewBox="0 0 24 24" id="engine"><path d="M2 9v7m2-3h3m0-4h3l2-2h6v3h3v7h-3l-2 2H9l-2-2V9Zm5-5h6m-3 0v3"/></symbol>
   <symbol viewBox="0 0 24 24" id="headlight"><path d="M11 7c5 0 8 2 8 5s-3 5-8 5V7ZM7 8l-4 2m4 2-4 2m4 2-4 2"/></symbol>
   <symbol viewBox="0 0 24 24" id="lock"><path d="M8 11V8a4 4 0 1 1 8 0v3M5 11h14v9H5zM12 14v3"/></symbol>
+  <symbol viewBox="0 0 24 24" id="weather-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol viewBox="0 0 24 24" id="weather-moon"><path d="M20 15.5a8.6 8.6 0 0 1-11.5-11.5 8.8 8.8 0 1 0 11.5 11.5Z"/></symbol>
+  <symbol viewBox="0 0 24 24" id="weather-cloud"><path d="M6 17a4 4 0 1 1 .8-7.9 5.5 5.5 0 0 1 10.3.8 3.6 3.6 0 1 1 1.4 7.1Z"/></symbol>
+  <symbol viewBox="0 0 24 24" id="weather-rain"><path d="M6 14a3 3 0 1 1 .7-5.9 5.2 5.2 0 0 1 10 1.1 2.5 2.5 0 1 1 1.3 4.8ZM8 17l-1 3m6-3-1 3m6-3-1 3"/></symbol>
+  <symbol viewBox="0 0 24 24" id="weather-storm"><path d="M6 14a3 3 0 1 1 .7-5.9 5.2 5.2 0 0 1 10 1.1 2.5 2.5 0 1 1 1.3 4.8M12 14l-2 4h3l-2 4"/></symbol>
+  <symbol viewBox="0 0 24 24" id="weather-fog"><path d="M5 10a3 3 0 0 1 3-3 4.6 4.6 0 0 1 8.7 1.3H18a3 3 0 0 1 2 0.8M3 13h18M5 17h14m-11 4h8"/></symbol>
+  <symbol viewBox="0 0 24 24" id="weather-snow"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9 5l3 2 3-2m-6 14 3-2 3 2"/></symbol>
 </svg>
 <main id="hud" hidden>
   <aside class="signature" id="identity" aria-label="Игровая сессия Regal RP" hidden>
@@ -38,7 +45,11 @@
         <progress id="armour-bar" max="100" aria-label="Броня"></progress>
       </div>
     </div>
-    <div class="location" id="location" hidden><svg class="icon" aria-hidden="true"><use href="#pin"/></svg><div>
+    <div class="location" id="location" hidden><span id="location-pin" aria-hidden="true"><svg class="icon" focusable="false"><use href="#pin"/></svg></span><div class="location-copy">
+      <div class="world-info" id="world-info" hidden>
+        <time id="game-clock" title="Игровое время" hidden></time>
+        <span class="game-weather" id="game-weather" hidden><svg class="weather-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use id="game-weather-icon"/></svg><span id="game-weather-label"></span></span>
+      </div>
       <strong id="street" hidden></strong><span id="district" hidden></span>
     </div></div>
     <span class="mic" id="mic" hidden><svg class="icon" aria-hidden="true"><use href="#microphone"/></svg></span>

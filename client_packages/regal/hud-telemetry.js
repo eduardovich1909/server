@@ -35,25 +35,43 @@ function readLocation(game, local) {
   const district=typeof zone==='string'&&zone?label(safely(()=>game.gxt.get(zone))):undefined;
   return {street,district:district!==street?district:undefined};
 }
+// Public GTA weather IDs. The native may return a signed or unsigned 32-bit hash.
+const weatherByHash=new Map([
+  [0x36A83D84,'clear'],[0x97AA0A79,'clear'],[0x30FDAF5C,'cloudy'],[0xBB898D2D,'overcast'],
+  [0x54A69840,'rain'],[0x6DB1A50D,'clearing'],[0xB677829F,'storm'],[0x10DCF4B5,'haze'],
+  [0xAE737644,'fog'],[0xAAC9C895,'snow'],[0xEFB6EFF6,'snow'],[0x23FB812B,'snow'],
+  [0x27EA2814,'blizzard'],[0x16FDB812,'rain'],[0x7FCCC459,'snow']
+]);
+const hash32=n=>Number.isInteger(n) && n>=-2147483648 && n<=4294967295 ? n>>>0 : undefined;
+function readWorld(game) {
+  const hours=safely(()=>game.clock.getHours())??safely(()=>game.time.getClockHours());
+  const minutes=safely(()=>game.clock.getMinutes())??safely(()=>game.time.getClockMinutes());
+  const clock=Number.isInteger(hours)&&hours>=0&&hours<24&&Number.isInteger(minutes)&&minutes>=0&&minutes<60
+    ?String(hours).padStart(2,'0')+':'+String(minutes).padStart(2,'0'):undefined;
+  const previous=hash32(safely(()=>game.gameplay.getPrevWeatherTypeHashName()));
+  const next=hash32(safely(()=>game.gameplay.getNextWeatherTypeHashName()));
+  const current=weatherByHash.get(previous), target=weatherByHash.get(next);
+  const weather=current && target && current!==target?'changing':current;
+  return {...(clock?{clock}:{}),...(weather?{weather}:{})};
+}
 module.exports=function createHudTelemetry(mp, now=Date.now) {
-  let location={}, nextLocation=-Infinity, wasPaused=false;
+  let context={}, nextContext=-Infinity;
   return function sample() {
     const local=safely(()=>mp.players.local), game=mp.game;
     const paused=safely(()=>game.ui.isPauseMenuActive())===true ||
       safely(()=>mp.gui.cursor.visible)===true;
     if (paused || !local || !game) {
-      nextLocation=-Infinity;location={};wasPaused=paused;
+      nextContext=-Infinity;context={};
       return {paused};
     }
     const t=now();
-    if (wasPaused || t>=nextLocation) { location=readLocation(game,local);nextLocation=t+1000; }
-    wasPaused=false;
+    if (t>=nextContext) { context={...readLocation(game,local),...readWorld(game)};nextContext=t+1000; }
     const voice=safely(()=>mp.voiceChat.isAllowed)===true;
     const muted=voice?safely(()=>mp.voiceChat.muted):undefined;
     const talking=muted===false?safely(()=>local.isVoiceActive):undefined;
     const mic=muted===true?'muted':talking===true?'speaking':talking===false?'ready':undefined;
     const radarHidden=safely(()=>game.ui.isRadarHidden());
-    return {vehicle:readCar(game,local),...location,...(mic?{mic}:{}),
+    return {vehicle:readCar(game,local),...context,...(mic?{mic}:{}),
       ...(typeof radarHidden==='boolean'?{radarHidden}:{}),paused:false};
   };
 };
