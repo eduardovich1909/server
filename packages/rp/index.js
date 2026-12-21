@@ -65,13 +65,39 @@ const spawnSelection=spawnFlag===undefined || spawnFlag==='' || spawnFlag==='1';
 const authFlag=typeof process!=='undefined' && process.env.REGAL_AUTH_ENABLED;
 if(authFlag && authFlag!=='0' && authFlag!=='1') throw new Error('REGAL_AUTH_ENABLED must be 0 or 1.');
 if(authFlag==='1' && !testUrl) throw new Error('REGAL_AUTH_ENABLED requires REGAL_TEST_DATABASE_URL.');
+
+const accountsEnabled=Boolean(testUrl) && authFlag==='1';
+const inventoryEnabled=accountsEnabled && process.env.REGAL_INVENTORY_ENABLED==='1';
+const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED==='1';
+const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
+const chatReplies=new WeakMap();
+let selectedContext=()=>null;
+function reply(player,command,...lines) {
+  if(typeof player.outputChatBox!=='function')return;
+  let previous=chatReplies.get(player);
+  if(!previous){previous=Object.create(null);chatReplies.set(player,previous);}
+  const now=Date.now();
+  if(previous[command]!==undefined && now-previous[command]<1000)return;
+  previous[command]=now;
+  try { for(const line of lines)player.outputChatBox(line); } catch (_) { /* Player disconnected. */ }
+}
+const selectFirst='Сначала выберите персонажа.';
+function unavailable(command) {
+  const title=command==='inv'?'Инвентарь':'Ателье';
+  if(!testUrl)return title+': нужен режим персонажей.';
+  if(!accountsEnabled)return title+': доступ только в режиме с входом по паролю.';
+  return title+(command==='inv'?': не включён на этом сервере.':': не включено на этом сервере.');
+}
+function commandHint(command,enabled,p,action) {
+  return `/${command}: ${!enabled?unavailable(command):selectedContext(p)?action:selectFirst}`;
+}
 if(testUrl) {
   let db;
   const getStore=()=>{
     if(!db) db=require('./characters/database').connect(testUrl);
     return db.store();
   };
-  if(process.env.REGAL_APPEARANCE_ENABLED==='1' && authFlag==='1') appearance=require('./appearance').install(mp,getStore);
+  if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{onNotSelected:p=>reply(p,'style',selectFirst)});
   const {install}=require('./characters/session');
   if(authFlag==='1') {
     // Character commands only see an initialized session after server-side authentication.
@@ -79,10 +105,12 @@ if(testUrl) {
     const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
-    if(process.env.REGAL_INVENTORY_ENABLED==='1') {
-      const inventoryOptions={getStore,getContext:player=>flow.selectedContext(player)};
-      require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1'});
-      if(process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1') welcome=require('./inventory/welcome').install(mp,inventoryOptions);
+    selectedContext=flow.selectedContext;
+    if(inventoryEnabled) {
+      const inventoryOptions={getStore,getContext:selectedContext};
+      require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
+        onNotSelected:p=>reply(p,'inv',selectFirst)});
+      if(welcomeEnabled) welcome=require('./inventory/welcome').install(mp,inventoryOptions);
     }
     mp.events.add('playerReady',auth.ready);
   } else {
@@ -92,4 +120,13 @@ if(testUrl) {
 } else {
   mp.events.add('playerReady',spawn);
 }
-mp.events.addCommand('help',player=>player.outputChatBox('/help — список команд тестового сервера.'));
+if(!inventoryEnabled)mp.events.addCommand('inv',p=>reply(p,'inv',unavailable('inv')));
+if(!appearanceEnabled)mp.events.addCommand('style',p=>reply(p,'style',unavailable('style')));
+mp.events.addCommand('help',p=>reply(p,'help',
+  testUrl && spawnSelection?'Место входа: аэропорт Лос-Сантоса или площадь Легиона в меню персонажа.':'Место входа: аэропорт Лос-Сантоса.',
+  commandHint('inv',inventoryEnabled,p,'Открыть личный инвентарь.'),
+  commandHint('style',appearanceEnabled,p,'Открыть редактор внешности.'),
+  welcomeEnabled
+    ?(selectedContext(p)?'Пункт прибытия: клавиша E у места спавна в аэропорту, пешком. Награда один раз на персонажа.':'Пункт прибытия: сначала выберите персонажа.')
+    :'Пункт прибытия: выключен на этом сервере.'
+));

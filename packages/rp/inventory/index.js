@@ -39,7 +39,7 @@ async function forStore(getStore,allowMove) {
   }
   return byMode.get(allowMove);
 }
-function install(mp, {getContext, getStore, allowMove=false, getInventory = () => forStore(getStore,allowMove), now = Date.now}) {
+function install(mp, {getContext, getStore, allowMove=false, getInventory = () => forStore(getStore,allowMove), now = Date.now, onNotSelected = () => {}}) {
   const sessions = new Map();
   function valid(player) {
     const c = getContext(player);
@@ -47,7 +47,7 @@ function install(mp, {getContext, getStore, allowMove=false, getInventory = () =
       typeof c.characterId === 'string' && /^[1-9][0-9]{0,9}$/.test(c.characterId) ? c : null;
   }
   mp.events.addCommand('inv', player => {
-    const c=valid(player); if (!c) return;
+    const c=valid(player); if (!c) { onNotSelected(player); return; }
     const prev=sessions.get(player);
     if(prev && (prev.busy || now()-prev.opened < 700)) return;
     sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,busy:false});

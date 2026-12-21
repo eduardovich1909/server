@@ -1,0 +1,68 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const entry=fs.readFileSync(path.join(__dirname,'../packages/rp/index.js'),'utf8');
+function launch(env) {
+  const commands=new Map(),event=new Map(),chat=[],transport=[];
+  const player={id:5,rgscId:'70101',spawn(){},outputChatBox:s=>chat.push(s),call:(name,args)=>transport.push([name,args])};
+  let time=0;
+  const store={select:async(owner,id)=>({id,firstName:'Анна',lastName:'Север'})};
+  const mocks={
+    './characters/database':{connect:()=>({store:async()=>store})},
+    './accounts/store':{loader:()=>({})},
+    './accounts/session':{installAuth:(mp,accounts,verified)=>({ready:verified,owner:()=>'account:1'})}
+  };
+  const mp={events:{
+    add(k,f){event.set(k,[...(event.get(k)||[]),f]);},
+    addCommand(k,f){assert.equal(commands.has(k),false,'one command handler per command');commands.set(k,f);}
+  },joaat:()=>1,Vector3:class {}};
+  vm.runInNewContext(entry,{mp,console,process:{env},Date:{now:()=>time},
+    require:k=>mocks[k]??require('../packages/rp/'+k)});
+  return {commands,chat,transport,tick(ms){time+=ms;},
+    command:k=>commands.get(k)(player),
+    emit:async(k,...args)=>Promise.all((event.get(k)||[]).map(f=>f(player,...args)))};
+}
+test('legacy character mode explains unavailable commands with no account, inventory or reward enabled',async()=>{
+  const a=launch({REGAL_TEST_DATABASE_URL:'never-print-this-value'});
+  await a.emit('playerReady');
+  await a.command('help');
+  const help=a.chat.join('\n');
+  assert.match(help,/аэропорт.+площадь Легиона/i);
+  assert.match(help,/\/inv.+входом по паролю/i);
+  assert.match(help,/Пункт прибытия: выключен/i);
+  assert.doesNotMatch(help,/never-print-this-value|REGAL_/);
+  a.chat.length=0;
+  await a.command('inv');await a.command('inv');await a.command('style');
+  assert.equal(a.chat.length,2);
+  assert.match(a.chat[0],/входом по паролю/i);
+  a.tick(1100);await a.command('inv');
+  assert.equal(a.chat.length,3);
+  assert.equal(a.transport.some(([k])=>k==='regal:inventory:open'||k==='regal:style:open'),false);
+});
+test('selecting a character unlocks guidance and real inventory only when configured',async()=>{
+  const a=launch({REGAL_TEST_DATABASE_URL:'fixture',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',
+    REGAL_WELCOME_SUPPLY_ENABLED:'1',REGAL_SPAWN_SELECTION:'0'});
+  await a.emit('playerReady');
+  await a.command('inv');
+  assert.match(a.chat.at(-1),/Сначала выберите персонажа/i);
+  assert.equal(a.transport.some(([k])=>k==='regal:inventory:open'),false);
+  await a.emit('regal:characters:select','char','5');
+  await a.command('help');
+  const help=a.chat.join('\n');
+  assert.match(help,/\/inv.+Открыть личный инвентарь/i);
+  assert.match(help,/Пункт прибытия.+клавиша E/i);
+  await a.command('inv');
+  assert.ok(a.transport.some(([k])=>k==='regal:inventory:open'));
+  await a.command('style');
+  assert.match(a.chat.at(-1),/не включено/i);
+});
+test('enabled atelier before spawn reports that a character must be chosen',async()=>{
+  const a=launch({REGAL_TEST_DATABASE_URL:'fixture',REGAL_AUTH_ENABLED:'1',REGAL_APPEARANCE_ENABLED:'1'});
+  await a.emit('playerReady');
+  await a.command('style');
+  assert.match(a.chat.at(-1),/Сначала выберите персонажа/i);
+  assert.equal(a.transport.some(([k])=>k==='regal:style:open'),false);
+});
