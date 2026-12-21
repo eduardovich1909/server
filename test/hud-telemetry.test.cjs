@@ -60,3 +60,22 @@ test('radar visibility uses only the native Boolean and does not change radar se
   ui.isRadarHidden=()=>1;
   assert.equal(sample().radarHidden,undefined);
 });
+
+test('world display uses native GTA clock and whitelisted current weather, never extrapolates',()=>{
+  const make=require('../client_packages/regal/hud-telemetry');
+  let hours=23, minutes=59, from=0x36A83D84, to=from, now=0, reads=0;
+  let pause=false;
+  const game={clock:{getHours:()=>hours,getMinutes:()=>{reads++;return minutes;}},
+    gameplay:{getPrevWeatherTypeHashName:()=>from,getNextWeatherTypeHashName:()=>to},
+    ui:{isPauseMenuActive:()=>pause}};
+  const sample=make({players:{local:{}},game},()=>now);
+  assert.equal(sample().clock,'23:59');assert.equal(sample().weather,'clear');
+  now=100;hours=0;minutes=0;to=0x54A69840;
+  assert.equal(sample().clock,'23:59');assert.equal(reads,1);
+  now=1100;assert.equal(sample().clock,'00:00');assert.equal(sample().weather,'changing');
+  now=2200;from=to;assert.equal(sample().weather,'rain');
+  now=3300;from=to=0xBB898D2D|0;assert.equal(sample().weather,'overcast');
+  pause=true;assert.deepEqual(sample(),{paused:true});pause=false;
+  hours=25;from=to=987;const changed=sample();
+  assert.equal(changed.clock,undefined);assert.equal(changed.weather,undefined);
+});

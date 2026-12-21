@@ -142,3 +142,29 @@ test('CEF shows actual zero values separately from unavailable stats and clears 
   assert.equal(nodes['armour-value'].textContent,'');assert.equal(nodes['health-value'].textContent,'');
   handlers[FRAME]('{"v":1,"sessionId":2,"health":10}');handlers[FRAME]('bad');assert.equal(nodes['hud-vitals'].hidden,true);
 });
+
+test('HUD displays clock and localized weather separately; hides unknown or malformed world data',()=>{
+  const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:'',value:0,attributes:{},
+    setAttribute(k,v){this.attributes[k]=v;}};}};
+  vm.runInNewContext(src('client_packages/regal/hud/app.js'),{document,mp:{events:{add:(k,f)=>handlers[k]=f}}});
+  handlers[FRAME](snap);
+  const c=data=>handlers['regal:hud:context'](JSON.stringify(data));
+  c({clock:'06:07',weather:'rain'});
+  assert.equal(nodes['game-clock'].textContent,'06:07');
+  assert.equal(nodes['game-weather-label'].textContent,'Дождь');
+  assert.equal(nodes['game-weather-icon'].attributes.href,'#weather-rain');
+  assert.equal(nodes['world-info'].hidden,false);
+  assert.equal(nodes.location.hidden,false);
+  assert.equal(nodes['location-pin'].hidden,true);
+  c({clock:'26:03',weather:'constructor',district:'Аэропорт'});
+  assert.equal(nodes['world-info'].hidden,true);
+  assert.equal(nodes['game-clock'].textContent,'');
+  assert.equal(nodes['game-weather-label'].textContent,'');
+  assert.equal(nodes['location-pin'].hidden,false);
+  assert.equal(nodes.district.textContent,'Аэропорт');
+  c({clock:'00:00',weather:'clear'});
+  assert.equal(nodes['game-weather-icon'].attributes.href,'#weather-moon');
+  handlers[FRAME]('bad');
+  assert.equal(nodes['world-info'].hidden,true);
+  assert.equal(nodes.hud.hidden,true);
+});
