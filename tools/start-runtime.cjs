@@ -10,7 +10,7 @@ if (!target.root) {
   process.exitCode = target.status;
 } else {
   const child = spawn(path.join(target.root, binaryName()), [], {
-    cwd: target.root, env: process.env, shell: false, stdio: 'inherit'
+    cwd: target.root, env: target.env, shell: false, stdio: 'inherit'
   });
   const forward = signal => {
     if (child.exitCode === null && child.signalCode === null) {

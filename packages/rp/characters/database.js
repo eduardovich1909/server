@@ -4,8 +4,8 @@ const path = require('path');
 const { testConfig } = require('./domain');
 const { Store, migrate } = require('./store');
 
-function connect(value, config = JSON.parse(fs.readFileSync(path.resolve('conf.json'), 'utf8'))) {
-  const opts = testConfig(value, config);
+function connect(value, config = JSON.parse(fs.readFileSync(path.resolve('conf.json'), 'utf8').replace(/^\uFEFF/, '')), qa = false) {
+  const opts = testConfig(value, config, qa);
   const { Pool } = require('pg');
   const pool = new Pool(opts);
   pool.on('error', () => console.error('[Regal] Соединение с тестовой БД прервано.'));

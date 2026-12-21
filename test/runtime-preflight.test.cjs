@@ -140,3 +140,58 @@ test('project inventory allows explicitly excluded files and leaves unrelated ru
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.stdout + result.stderr, /never printed/);
 });
+
+test('QA preparation reserves a separate port, does not overwrite the default runtime, and leaves files untouched on rejection', t=>{
+  const stage=path.join(project,'tools/stage-runtime.cjs');
+  const normal=fixture(t), root=fs.mkdtempSync(path.join(os.tmpdir(),'regal-qa-stage-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(root,binary),'fixture',{mode:0o700});
+  const go=dir=>spawnSync(process.execPath,[stage,'--qa',dir],{encoding:'utf8',env:baseEnv});
+  assert.equal(go(normal).status,1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(normal,'conf.json'))).port,22005);
+  const staged=go(root);assert.equal(staged.status,0,staged.stderr);
+  const conf=JSON.parse(fs.readFileSync(path.join(root,'conf.json')));
+  assert.equal(conf.port,22105);assert.equal(conf.bind,'127.0.0.1');assert.equal(conf.announce,false);
+});
+
+test('QA launch refuses the normal game config and the character database; passes only the dedicated DB to the child',
+  {skip:process.platform!=='linux'},t=>{
+  const root=fixture(t);
+  const dir=path.join(root,'node_modules','pg');
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'index.js'),'throw Error("static preflight must not load this")');
+  fs.writeFileSync(path.join(root,binary),`#!/bin/sh
+test -z "$REGAL_TEST_DATABASE_URL" || exit 81
+test -n "$REGAL_QA_DATABASE_URL" || exit 82
+for flag in REGAL_AUTH_ENABLED REGAL_SPAWN_SELECTION REGAL_APPEARANCE_ENABLED REGAL_INVENTORY_ENABLED REGAL_INVENTORY_MOVE_ENABLED REGAL_WELCOME_SUPPLY_ENABLED; do
+  test "$(printenv "$flag")" = 1 || exit 83
+done
+exit 19
+`,{mode:0o700});
+  const qa='postgresql://test:qa-private@127.0.0.1:5432/regal_qa';
+  const live='postgresql://test:legacy-private@127.0.0.1:5432/regal_test';
+  const go=(url,tool=starter)=>spawnSync(process.execPath,[tool,'--qa',root],
+    {encoding:'utf8',env:{...baseEnv,REGAL_TEST_DATABASE_URL:live,REGAL_QA_DATABASE_URL:url},timeout:45000});
+  assert.equal(go(qa).status,1);
+  const confPath=path.join(root,'conf.json'), conf=JSON.parse(fs.readFileSync(confPath));
+  fs.writeFileSync(confPath,JSON.stringify({...conf,port:22105}));
+  for (const bad of ['',live,qa.replace('127.0.0.1','invalid.example')]){
+    const r=go(bad);assert.equal(r.status,1);
+    assert.doesNotMatch(r.stdout+r.stderr,/qa-private|legacy-private|invalid\.example/);
+  }
+  assert.equal(go(qa).status,19);
+  const checked=go(qa,cli);assert.equal(checked.status,0,checked.stderr);assert.match(checked.stdout,/127\.0\.0\.1:22105/);
+});
+
+test('runtime database policy isolates the two database names and also requires the dedicated QA port',()=>{
+  const {testConfig}=require('../packages/rp/characters/domain');
+  const qa='postgresql://test:qa-private@127.0.0.1:5432/regal_qa';
+  const legacy=qa.replace('regal_qa','regal_test');
+  const conf={bind:'127.0.0.1',announce:false,port:22105};
+  assert.equal(testConfig(qa,conf,true).database,'regal_qa');
+  assert.equal(testConfig(legacy,{...conf,port:22005}).database,'regal_test');
+  assert.throws(()=>testConfig(qa,conf));
+  assert.throws(()=>testConfig(legacy,conf));
+  assert.throws(()=>testConfig(legacy,conf,true));
+  assert.throws(()=>testConfig(qa,{...conf,port:22005},true));
+});

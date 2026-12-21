@@ -24,16 +24,18 @@ function characterId(value) {
     throw new RuleError('Неверный номер персонажа.');
   return value;
 }
-function testConfig(value, config) {
-  const err = () => new Error('Для персонажей нужен закрытый локальный сервер и БД regal_test на 127.0.0.1.');
-  if (!config || config.bind !== '127.0.0.1' || config.announce !== false) throw err();
+function testConfig(value, config, qa=false) {
+  const {QA_PORT,QA_DATABASE}=require('./qa-profile');
+  const database=qa===true?QA_DATABASE:'regal_test';
+  const err = () => new Error('Нужен закрытый локальный сервер и отдельная БД '+database+' на 127.0.0.1.');
+  if (!config || config.bind !== '127.0.0.1' || config.announce !== false || (qa===true ? config.port!==QA_PORT : config.port===QA_PORT)) throw err();
   let u; try { u = new URL(value); } catch (_) { throw err(); }
   if (!['postgres:', 'postgresql:'].includes(u.protocol) || u.hostname !== '127.0.0.1' ||
-      u.pathname !== '/regal_test' || u.search || u.hash || !u.username) throw err();
+      u.pathname !== '/'+database || u.search || u.hash || !u.username) throw err();
   const port = u.port ? Number(u.port) : 5432;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw err();
-  return { host:'127.0.0.1', port, database:'regal_test', user:decodeURIComponent(u.username),
+  return { host:'127.0.0.1', port, database, user:decodeURIComponent(u.username),
     password:decodeURIComponent(u.password), max:4, connectionTimeoutMillis:3000,
-    statement_timeout:5000, idleTimeoutMillis:15000, application_name:'regal_characters_test' };
+    statement_timeout:5000, idleTimeoutMillis:15000, application_name:qa===true?'regal_isolated_qa':'regal_characters_test' };
 }
 module.exports = { RuleError, ownerId, personName, requestId, characterId, testConfig };
