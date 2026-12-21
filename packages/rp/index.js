@@ -3,6 +3,7 @@
 // HUD decoration is not part of the spawn transaction.
 const hudPlayers = new Map();
 let hudTimer = null;
+let inventory;
 function readVital(player, key) {
   try {
     const n = player[key];
@@ -17,28 +18,41 @@ function readOnline() {
 }
 function sampleHud(player, previous, online) {
   const health = readVital(player, 'health'), armour = readVital(player, 'armour');
-  if (previous.sent && health === previous.health && armour === previous.armour && online === previous.online) return;
-  const snapshot = { v: 1, sessionId: previous.sessionId, name: previous.name, health, armour, online };
+  const thirst=previous.hydration?.value;
+  if (previous.sent && health === previous.health && armour === previous.armour &&
+      online === previous.online && thirst === previous.thirst) return;
+  const snapshot = { v: 1, sessionId: previous.sessionId, name: previous.name, health, armour, online, thirst };
   try { player.call('regal:hud:identity', [JSON.stringify(snapshot)]); }
   catch (_) { return; } // A telemetry failure cannot unlock a second spawn.
-  previous.sent = true; previous.health = health; previous.armour = armour; previous.online = online;
+  previous.sent = true; previous.health = health; previous.armour = armour; previous.online = online; previous.thirst=thirst;
 }
-function showIdentity(player, character) {
+function showIdentity(player, character, context) {
   if (!Number.isSafeInteger(player.id) || player.id < 0 || typeof player.call !== 'function') return;
   const state = { sessionId: player.id, sent: false };
   if (character && [character.firstName, character.lastName].every(n => typeof n === 'string' && n.length > 0 && n.length <= 24)) {
     state.name = character.firstName + ' ' + character.lastName;
+  }
+  if(thirstEnabled && inventory && character && context) {
+    const {tracker}=require('./inventory/hydration-session');
+    state.hydration=tracker(inventory,selectedContext,player,context.owner,character.id,Date.now,()=>{
+      sampleHud(player,state,readOnline());
+      try {player.call('regal:inventory:thirst',[state.hydration.value]);} catch (_) { /* Optional display. */ }
+    });
   }
   hudPlayers.set(player, state);
   sampleHud(player, state, readOnline());
   if (hudTimer === null && typeof setInterval === 'function') {
     hudTimer = setInterval(() => {
       const online = readOnline();
-      for (const [current, previous] of hudPlayers) sampleHud(current, previous, online);
+      for (const [current, previous] of hudPlayers) {
+        sampleHud(current, previous, online);
+        if(previous.hydration)void previous.hydration.pulse();
+      }
     }, 500);
   }
 }
 mp.events.add('playerQuit', player => {
+  hudPlayers.get(player)?.hydration?.close();
   hudPlayers.delete(player);
   if (hudPlayers.size === 0 && hudTimer !== null) {
     clearInterval(hudTimer);
@@ -52,7 +66,7 @@ function spawn(player, character, context) {
   player.spawn(new mp.Vector3(SPAWN.x,SPAWN.y,SPAWN.z));
   try { player.outputChatBox('Добро пожаловать! Это тестовый сервер. Команды: /help'); }
   catch (_) { /* A chat failure must not undo spawn. */ }
-  showIdentity(player, character);
+  showIdentity(player, character,context);
   if(welcome && character)welcome.showPoint(player);
   if(appearance && character && context) void appearance.selected(player,character,context.owner)
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
@@ -72,6 +86,7 @@ if(authFlag==='1' && !testUrl) throw new Error('REGAL_AUTH_ENABLED requires REGA
 const accountsEnabled=Boolean(testUrl) && authFlag==='1';
 const inventoryEnabled=accountsEnabled && process.env.REGAL_INVENTORY_ENABLED==='1';
 const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED==='1';
+const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
 const chatReplies=new WeakMap();
 let selectedContext=()=>null;
@@ -111,7 +126,12 @@ if(testUrl) {
     selectedContext=flow.selectedContext;
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
-      require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
+      inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
+        allowDrink:thirstEnabled,
+        onThirst:(p,id,next)=>{
+          const hydration=hudPlayers.get(p)?.hydration;
+          if(hydration){hydration.observe(id,next);return hydration.value;}
+        },
         onNotSelected:p=>reply(p,'inv',selectFirst)});
       if(welcomeEnabled) welcome=require('./inventory/welcome').install(mp,inventoryOptions);
     }

@@ -1,0 +1,46 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const { PGlite }=require('@electric-sql/pglite');
+const { Store,migrate }=require('../packages/rp/characters/store');
+const inv=require('../packages/rp/inventory');
+const movement=require('../packages/rp/inventory/move');
+
+test('water and hydration commit together, protect stock and survive reopening',async t=>{
+  const pg=new PGlite(); t.after(()=>pg.close());
+  const c={query:(s,v)=>pg.query(s,v),tx:f=>pg.transaction(f)};
+  await migrate(c);
+  const a=await new Store(c).create('water-owner','test-water','Иван','Снегин');
+  const id=a.id, owner='water-owner';
+  // Base inventory runs before the optional hydration migration.
+  await inv.migrateInventory(c); await movement.migrateMovement(c);
+  const water=require('../packages/rp/inventory/water');
+  await water.migrateWater(c); await water.migrateWater(c);
+  await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES ($1,1,'water',2),($1,2,'bandage',1)",[id]);
+  const view=()=>movement.snapshot(c,owner,id,true);
+  assert.equal((await view()).thirst,100);
+  assert.equal((await water.drink(c,'other',id,'a','2',1)).code,'denied');
+  assert.equal((await water.drink(c,owner,id,'a','2',1)).code,'full');
+  assert.equal((await view()).items[0].quantity,2);
+  assert.equal((await water.advanceThirst(c,owner,id)).thirst,99);
+  assert.equal((await water.drink(c,owner,id,'bandage','2',2)).code,'not_water');
+  assert.equal((await water.drink(c,owner,id,'empty','2',3)).code,'empty');
+  const change=await water.drink(c,owner,id,'a','2',1);
+  assert.equal(change.code,'drank');
+  assert.equal(change.thirst,100);
+  assert.equal((await water.drink(c,owner,id,'a','2',1)).code,'replayed');
+  assert.equal((await water.drink(c,owner,id,'a','2',2)).code,'invalid');
+  assert.equal((await water.drink(c,owner,id,'b','2',1)).code,'stale');
+  assert.equal((await view()).items[0].quantity,1);
+  assert.equal((await new Store(c).list(owner))[0].id,id);
+  assert.equal((await water.readThirst(c,owner,id)).thirst,100);
+  await water.advanceThirst(c,owner,id);
+  const version=(await view()).version;
+  await c.query('ALTER TABLE regal_inventory_drinks ADD CONSTRAINT force_rollback CHECK (drink_key <> \'fail\')');
+  await assert.rejects(water.drink(c,owner,id,'fail',version,1),/force_rollback/);
+  assert.equal((await view()).thirst,99);
+  assert.equal((await view()).version,version);
+  assert.equal((await view()).items[0].quantity,1);
+  assert.equal((await water.drink(c,owner,id,'last',version,1)).code,'drank');
+  assert.deepEqual((await view()).items.map(x=>x.item),['bandage']);
+});
