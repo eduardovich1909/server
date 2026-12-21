@@ -8,7 +8,7 @@ const { PGlite }=require('@electric-sql/pglite');
 const { Store,migrate }=require('../packages/rp/characters/store');
 const source=(p)=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 
-test('new account opens only owned characters, chooses a spawn, sees HUD and opens both in-game screens',async t=>{
+test('new account drafts appearance before persistence and chooses a spawn after the new character is saved',async t=>{
   const db=new PGlite(); t.after(()=>db.close());
   const connection={query:(s,a)=>db.query(s,a),tx:f=>db.transaction(f)};
   await migrate(connection);
@@ -48,11 +48,29 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
   assert.equal(cursor,true);
   await action('regal:ui:ready');
   assert.deepEqual(views.at(-1).calls.at(-1)[1].spawnPoints.map(x=>x.id),['airport','legion']);
+  assert.equal(views.at(-1).calls.at(-1)[1].creationEnabled,true);
   await action('regal:ui:create','new-regal','Ирина','Восток');
-  const row=views.at(-1).calls.at(-1)[1].characters[0];
+  const studio=views.at(-1);
+  assert.match(studio.url,/appearance\/index/);
+  assert.equal(views[1].destroyed,true);
+  assert.equal(spawns.length,0);
+  assert.equal((await connection.query('SELECT count(*)::int AS n FROM regal_characters')).rows[0].n,0);
+  await action('regal:styleUI:ready');
+  const draft=studio.calls.find(([key])=>key==='regal:styleUI:state')[1];
+  assert.equal(draft.mode,'creation');
+  await action('regal:styleUI:save',0,JSON.stringify({...draft.look,hair:'02',kit:'02'}));
+  assert.equal(studio.destroyed,true);
+  const updatedRoster=views.at(-1);
+  assert.match(updatedRoster.url,/characters\/index/);
+  await action('regal:ui:ready');
+  const list=updatedRoster.calls.at(-1)[1],row=list.characters[0];
+  assert.equal(list.recommendedCharacterId,row.id);
+  const image=await connection.query('SELECT hair,kit FROM regal_appearance_v1 WHERE character_id=$1',[row.id]);
+  assert.deepEqual(image.rows,[{hair:'02',kit:'02'}]);
+  assert.equal(spawns.length,0);
   await action('regal:ui:select','spawn-regal',row.id,'legion');
   assert.deepEqual([spawns[0].x,spawns[0].y],[195.17,-933.82]);
-  assert.equal(views[1].destroyed,true);
+  assert.equal(updatedRoster.destroyed,true);
   assert.equal(cursor,false);
   const hud=views.at(-1);assert.match(hud.url,/hud\/index/);
   await action('browserDomReady',hud);
@@ -63,15 +81,15 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
   assert.match(views.at(-1).url,/inventory\/index/);
   const appearance=commands.get('style');
   // Arrival may still be loading the saved appearance; wait for its isolated SQL read.
-  for(let i=0;i<100 && !views.some(v=>/appearance\/index/.test(v.url));i++){
+  for(let i=0;i<100 && !views.some(v=>v!==studio&&/appearance\/index/.test(v.url));i++){
     if(i===0) {
       // Inventory owns the cursor; appearance must not create another modal over it.
       await appearance(player);
-      assert.equal(views.some(v=>/appearance\/index/.test(v.url)),false);
+      assert.equal(views.some(v=>v!==studio&&/appearance\/index/.test(v.url)),false);
       const inventory=views.find(v=>/inventory\/index/.test(v.url));
       await action('browserLoadingFailed',inventory);
     } else await appearance(player);
-    if(!views.some(v=>/appearance\/index/.test(v.url))) await new Promise(r=>setTimeout(r,25));
+    if(!views.some(v=>v!==studio&&/appearance\/index/.test(v.url))) await new Promise(r=>setTimeout(r,25));
   }
-  assert.ok(views.some(v=>/appearance\/index/.test(v.url)));
+  assert.ok(views.some(v=>v!==studio&&/appearance\/index/.test(v.url)));
 });

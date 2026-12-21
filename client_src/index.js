@@ -27,14 +27,14 @@ mp.events.add('render',()=>{
   game?.controls?.disableAllControlActions?.(2);
 });
 require('./regal/auth-client.js')(mp,focusMenu);
-require('./regal/appearance-client.js')(mp,
+const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked);
 const nearWelcome=require('./regal/welcome-client.js')(mp);
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {
   const P='regal:characters:', U='regal:ui:';
-  let browser=null, ready=false, ownsCursor=false, loadTimer=null;
+  let browser=null, ready=false, ownsCursor=false, loadTimer=null, creating=null, recommended=null;
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
   const createTelemetry=require('./regal/hud-telemetry.js');
@@ -102,7 +102,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
   });
   function close() {
     const b=browser;
-    browser=null; ready=false;
+    browser=null; ready=false; creating=null; recommended=null;
     if (loadTimer!==null) clearTimeout(loadTimer);
     loadTimer=null;
     try { if (b) b.destroy(); }
@@ -115,8 +115,9 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
   // The server also opens the modal on its own playerReady. This one-shot handshake covers reversed event order.
   let greeted=false;
   mp.events.add('playerReady',()=>{ if (!greeted) { greeted=true;mp.events.callRemote(P+'hello'); } });
-  mp.events.add(P+'open',()=>{
+  mp.events.add(P+'open',createdId=>{
     if (browser) return;
+    recommended=typeof createdId==='string' && /^[1-9][0-9]{0,9}$/.test(createdId)?createdId:null;
     resetHud();
     try {
       focusMenu('characters',true);
@@ -137,14 +138,28 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
     mp.events.add(U+action,(...args)=>{
       if (!browser || !ready || !({list:[0],create:[3],select:[2,3]})[action].includes(args.length)) return;
       if (!args.every(v=>typeof v==='string' && v.length>0 && v.length<=64)) return;
+      if(action==='create')creating=args[0];
+      if(action==='list')creating=null;
       mp.events.callRemote(P+action,...args);
     });
   });
   mp.events.add(P+'state',(raw)=>{
     if (!browser || !ready || typeof raw!=='string' || raw.length>8192) return;
     let state;try {state=JSON.parse(raw);} catch(e){return;}
-    if (!state || !['ready','error','selected'].includes(state.status)) return;
+    if (!state || !['ready','error','selected','draft'].includes(state.status)) return;
     if (state.status==='selected') {close();drawHud();return;}
+    if(state.status==='draft'){
+      if(!creating || state.requestId!==creating || state.draftId!==creating || typeof styleController?.openCreation!=='function')return;
+      close();
+      styleController.openCreation(state);
+      return;
+    }
+    if(state.requestId===creating)creating=null;
+    if(state.status==='ready' && !state.requestId && recommended!==null){
+      const id=recommended;recommended=null;
+      if(Array.isArray(state.characters)&&state.characters.some(row=>row?.id===id))
+        return browser.call(U+'state',JSON.stringify({...state,recommendedCharacterId:id}));
+    }
     browser.call(U+'state',raw);
   });
 }());

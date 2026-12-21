@@ -13,7 +13,7 @@ const preset={'01':[0,21,35,40],'02':[3,24,55,50],'03':[7,31,70,60]};
 const featureNames=['Ширина носа','Высота носа','Длина носа','Переносица','Кончик носа','Смещение переносицы','Высота бровей','Выступ бровей','Высота скул','Ширина скул','Объём щёк','Разрез глаз','Объём губ','Ширина челюсти','Высота челюсти','Длина подбородка','Выступ подбородка','Ширина подбородка','Форма подбородка','Ширина шеи'];
 const regions=[['Нос',0,6],['Брови и глаза',6,8,11],['Скулы и щёки',8,11],['Губы',12,13],['Челюсть',13,19],['Шея',19,20]];
 const names={tone:{'01':'Чёрный','02':'Тёмно-каштановый','03':'Медно-каштановый'},face:{'01':'Мягкий','02':'Сбалансированный','03':'Выраженный'}};
-let rev=null, value=null, options=null, page='hair', group=0, chooser=null, timer=null, busy=false, locked=false;
+let rev=null, value=null, options=null, creation=false, page='hair', group=0, chooser=null, timer=null, busy=false, locked=false;
 let preview=false, camera=false, frame=null, camFrame=null, angle=0, zoom=68, area='head', drag=null;
 const number=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 const clamp=(v,min,max)=>Math.max(min,Math.min(max,Math.round(v)));
@@ -158,16 +158,25 @@ function fill(raw){
  if(!keys.every(k=>Array.isArray(s.options[k])&&s.options[k].length>0&&s.options[k].length<=12&&s.options[k].every(v=>v&&typeof v.id==='string'&&typeof v.label==='string')&&s.options[k].some(v=>v.id===s.look[k])))return;
  value={};keys.forEach(k=>value[k]=s.look[k]);
  value.advanced=validDetail(s.look.advanced)?{...s.look.advanced,features:s.look.advanced.features.slice()}:detailFor(value.face);
- options=s.options;rev=s.rev;locked=false;stop();switchPage(page);status('Выберите параметры образа.');
+ creation=s.mode==='creation';
+ $('#atelier-title').textContent=creation?'Образ персонажа':'Внешность';
+ $('#entry-progress').hidden=!creation;
+ $('#finish-label').textContent=creation?'К выбору места':'Сохранить образ';
+ options=s.options;rev=s.rev;locked=false;stop();switchPage(creation?'heritage':page);
+ status(creation?'Внешность и стартовая одежда сохранятся перед входом.':'Выберите параметры образа.');
 }
 function saveNow(){
  if(!value||rev===null||busy||locked)return;
  busy=true;finishState();status('Сохраняем образ…');
- timer=setTimeout(()=>{locked=true;stop();status('Нет подтверждения. Закройте ателье и откройте его снова.',true);},10000);
+ timer=setTimeout(()=>{locked=true;stop();status(creation?'Нет подтверждения. Вернитесь к списку, чтобы проверить результат.':'Нет подтверждения. Закройте ателье и откройте его снова.',true);},10000);
  trigger('save',rev,JSON.stringify(draft()));
 }
 function close(){if(!busy)trigger('cancel');}
-function error(raw){const e=json(raw);locked=!!e&&e.code==='STALE';stop();status(locked?'Образ уже изменён. Откройте ателье снова.':'Не удалось сохранить образ. Повторите попытку.',true);}
+function error(raw){
+ const e=json(raw);locked=!!e&&e.code==='STALE';stop();
+ const message=creation&&e&&typeof e.message==='string'&&e.message.length<=160?e.message:'';
+ status(message||(locked?'Образ уже изменён. Откройте ателье снова.':creation?'Не удалось сохранить персонажа. Проверьте параметры и повторите.':'Не удалось сохранить образ. Повторите попытку.'),true);
+}
 save.addEventListener('click',saveNow);cancel.addEventListener('click',close);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}});
 $('#view-head').addEventListener('click',()=>aim('head',68));$('#view-body').addEventListener('click',()=>aim('body',22));
