@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ru" data-view="cef">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Regal RP — автосалон</title>
+  <link rel="stylesheet" href="fonts.css">
+  <link rel="stylesheet" href="showroom.css">
+  <script defer src="showroom.js"></script>
+</head>
+<body>
+  <svg class="svg-defs" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><defs>
+    <symbol id="brand-shape" viewBox="0 0 74 53"><path fill="currentColor" d="M37 0h37L46 32l10 21L29 31 42 13H23zM13 1l14 11L0 44z"/></symbol>
+    <symbol id="chevron-left" viewBox="0 0 28 34"><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter" d="M20 5 8 17l12 12"/></symbol>
+    <symbol id="chevron-right" viewBox="0 0 28 34"><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter" d="m8 5 12 12L8 29"/></symbol>
+  </defs></svg>
+  <main class="showroom" id="showroom" hidden aria-label="Автосалон Regal RP">
+    <div class="brand" aria-label="Regal RP">
+      <svg aria-hidden="true"><use href="#brand-shape"/></svg>
+      <span>REGAL RP</span>
+    </div>
+    <button class="exit" id="exit" type="button" aria-label="Выйти из автосалона" hidden><kbd>ESC</kbd><span>Выход</span></button>
+    <section class="summary" aria-label="Автомобиль">
+      <h1 id="vehicle-name"></h1>
+      <dl class="specs" id="specs">
+        <div id="stat-speed" hidden><dt class="sr">Максимальная скорость</dt><dd id="value-speed"></dd></div>
+        <div id="stat-trunk" hidden><dt class="sr">Багажник</dt><dd id="value-trunk"></dd></div>
+        <div id="stat-fuel" hidden><dt class="sr">Топливный бак</dt><dd id="value-fuel"></dd></div>
+      </dl>
+    </section>
+    <nav class="selector" id="selector" aria-label="Переключение комплектаций" hidden>
+      <button type="button" id="previous" aria-label="Предыдущий вариант"><svg aria-hidden="true"><use href="#chevron-left"/></svg></button>
+      <output id="count" aria-live="polite"></output>
+      <button type="button" id="next" aria-label="Следующий вариант"><svg aria-hidden="true"><use href="#chevron-right"/></svg></button>
+    </nav>
+    <aside class="right-controls" aria-label="Цена и комплектация">
+      <div class="paints" id="paints" role="group" aria-label="Цвет кузова" hidden></div>
+      <p class="price" id="price" aria-label="Цена" hidden></p>
+      <button class="configure" type="button" id="configure" hidden>Комплектация</button>
+    </aside>
+    <dialog id="details" aria-labelledby="details-title">
+      <h2 id="details-title"></h2>
+      <dl id="details-summary"></dl>
+      <form method="dialog"><button class="configure" type="submit">Закрыть</button></form>
+    </dialog>
+    <span id="status" role="status" class="sr"></span>
+  </main>
+</body>
+</html>

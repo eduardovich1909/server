@@ -1,0 +1,73 @@
+:root {
+  color-scheme: dark;
+  --u: min(.052083333vw, .092592593vh);
+  --edge: clamp(24px, 2.8vw, 70px);
+  --red: #d60d31;
+  --red-mark: #dc0c33;
+  --white: #fafafa;
+  --shadow: 0 1px 3px #000b, 0 2px 11px #0007;
+  font-family: RegalInter, Inter, "Segoe UI", Arial, sans-serif;
+  color: var(--white);
+}
+*,*::before,*::after { box-sizing: border-box }
+html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden }
+[hidden] { display: none !important }
+button { color: inherit; background: none; font: inherit; border: 0; cursor: pointer }
+button:focus-visible { outline: 2px solid #fff; outline-offset: 4px }
+button:disabled { visibility: hidden }
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; clip-path:inset(50%); margin:-1px; padding:0; border:0 }
+.showroom { position: fixed; inset: 0; isolation: isolate; pointer-events:none; user-select:none; -webkit-user-select:none; text-shadow:var(--shadow) }
+.showroom::before, .showroom::after { position:absolute; inset:0; z-index:-1; content:""; pointer-events:none }
+.showroom::before {
+  background:
+    radial-gradient(ellipse 32% 14% at 0% 0%, #0009, transparent 100%),
+    radial-gradient(ellipse 24% 14% at 100% 0%, #0008, transparent 100%);
+}
+.showroom::after {
+  background:
+    radial-gradient(ellipse 44% 34% at 0% 100%, #0009, #0004 52%, transparent 100%),
+    radial-gradient(ellipse 41% 32% at 100% 100%, #0008, #0004 52%, transparent 100%),
+    linear-gradient(to top, #05050665, transparent 23%);
+}
+.showroom button, .showroom dialog { pointer-events:auto }
+.brand { display:flex; align-items:flex-start; gap:calc(10 * var(--u)); position:absolute; top:calc(38 * var(--u)); left:calc(46 * var(--u)); white-space:nowrap }
+.brand svg { margin-top:calc(1 * var(--u)); width:calc(75 * var(--u)); height:calc(55 * var(--u)); color:var(--red-mark); filter:drop-shadow(0 1px 3px #0007) }
+.brand span { font-size:clamp(20px,calc(36 * var(--u)),56px); font-weight:820; letter-spacing:-.025em; line-height:1.04 }
+.exit { position:absolute; top:calc(38 * var(--u)); right:calc(37 * var(--u)); display:flex; align-items:center; gap:calc(21 * var(--u)); padding:0; font-size:clamp(14px,calc(25 * var(--u)),36px); font-weight:680; line-height:1.15; text-shadow:var(--shadow) }
+.exit kbd { border:1.5px solid #fff; border-radius:calc(7 * var(--u)); font:inherit; font-size:.86em; min-width:calc(74 * var(--u)); min-height:calc(38 * var(--u)); display:grid; place-items:center; background:#08090b70 }
+.exit:hover kbd { background:#35363aba }
+.summary { position:absolute; left:var(--edge); bottom:calc(88 * var(--u)); white-space:nowrap; padding-left:calc(50 * var(--u)) }
+.summary::before { content:""; position:absolute; top:calc(7 * var(--u)); left:calc(12 * var(--u)); width:calc(12 * var(--u)); height:calc(88 * var(--u)); transform:skewX(-17deg); background:var(--red-mark) }
+.summary h1 { margin:0; font-size:clamp(31px,calc(76 * var(--u)),110px); font-weight:890; font-style:oblique; letter-spacing:.016em; text-transform:uppercase; line-height:.97 }
+.specs { display:flex; align-items:center; gap:calc(42 * var(--u)); margin:calc(19 * var(--u)) 0 0; padding:0; line-height:1.04 }
+.specs:empty { display:none }
+.specs div:not([hidden]) ~ div:not([hidden]) { padding-left:calc(42 * var(--u)); border-left:1px solid #fbfbfba6 }
+.specs dd { margin:0; font-size:clamp(15px,calc(34 * var(--u)),49px); font-weight:610; letter-spacing:-.035em; font-variant-numeric:tabular-nums }
+.selector { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(82 * var(--u)); isolation:isolate; display:grid; grid-template-columns:calc(50 * var(--u)) auto calc(50 * var(--u)); align-items:center; gap:calc(38 * var(--u)); font-size:clamp(16px,calc(31 * var(--u)),45px) }
+.selector::before { content:""; position:absolute; inset:-10% -14%; z-index:-1; pointer-events:none; background:radial-gradient(ellipse at center,#07080ad9 0%,#07080a68 42%,transparent 73%); }
+.selector output { text-shadow:0 1px 3px #000,0 1px 8px #000; text-align:center; font-variant-numeric:tabular-nums; min-width:5ch; white-space:nowrap }
+.selector button { width:calc(50 * var(--u)); height:calc(53 * var(--u)); padding:0; display:grid; place-items:center; filter:drop-shadow(0 2px 4px #000); }
+.selector button svg { width:calc(30 * var(--u)); height:calc(34 * var(--u)) }
+.selector button:not(:disabled):hover { color:#ff6380 }
+.right-controls { position:absolute; bottom:calc(72 * var(--u)); right:var(--edge); width:calc(372 * var(--u)); display:flex; align-items:stretch; flex-direction:column; gap:calc(15 * var(--u)); }
+.paints { display:flex; gap:calc(13 * var(--u)); justify-content:flex-end; padding-right:calc(10 * var(--u)); }
+.paint { width:calc(55 * var(--u)); min-height:calc(54 * var(--u)); border-radius:calc(11 * var(--u)); background:linear-gradient(145deg,#fff3,#0003),var(--paint); border:1px solid #f4f4f4a0; box-shadow:0 2px 7px #0005 }
+.paint[aria-pressed=true] { border:2px solid #fff; box-shadow:0 0 0 1px #fff9,0 2px 6px #0008 }
+.paint:hover:not([aria-pressed=true]) { border-color:#fff }
+.price { text-align:right; margin:0; font-size:clamp(34px,calc(67 * var(--u)),95px); font-variant-numeric:tabular-nums; font-weight:850; letter-spacing:.002em; line-height:1.03; white-space:nowrap }
+.configure { min-height:calc(68 * var(--u)); padding:calc(13 * var(--u)); border-radius:calc(10 * var(--u)); background:var(--red); display:block; font-size:clamp(17px,calc(31 * var(--u)),42px); font-weight:590; line-height:1.15; text-align:center; box-shadow:0 3px 14px #0006 }
+.configure:hover { background:#e61a3e }
+dialog { background:#16171c; color:var(--white); text-shadow:none; border:1px solid #545760; border-radius:11px; padding:24px; width:min(440px,calc(100vw - 32px)); max-width:100%; pointer-events:auto; box-shadow:0 15px 70px #000b }
+dialog::backdrop { background:#05060977 }
+dialog h2 { font-size:26px; margin:0 0 16px; }
+dialog dl { margin:0 0 18px; }
+dialog dl div { padding:8px 0; display:flex; justify-content:space-between; gap:12px; border-bottom:1px solid #363640 }
+dialog dt, dialog dd { margin:0; }
+dialog dt { color:#c7c7cf }
+dialog .configure { width:100%; font-size:16px; min-height:39px; }
+@media (max-aspect-ratio: 4/3) {
+  .summary h1 { max-width:60vw; overflow-wrap:anywhere; white-space:normal }
+  .selector { bottom:calc(15 * var(--u)); }
+  .summary { bottom:calc(105 * var(--u)); }
+}
