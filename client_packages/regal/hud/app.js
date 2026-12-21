@@ -15,7 +15,7 @@
   const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
   const welcome=node('welcome-prompt');
   const gear=node('gear'), gearValue=node('gear-value');
-  const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), mic=node('mic'), belt=node('belt-state');
+  const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), belt=node('belt-state');
   const indicators=['health','armour'].map(key=>({
     key,row:node(key+'-row'),bar:node(key+'-bar'),number:node(key+'-value')
   }));
@@ -32,7 +32,7 @@
     vitals.hidden=!radarHidden||indicators.every(({row})=>row.hidden);
     groundVisibility();
   }
-  function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden&&mic.hidden; }
+  function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden; }
   function renderVitals(snapshot) {
     for (const {key,row,bar,number} of indicators) {
       const n=snapshot[key], available=integer(n,100);
@@ -98,7 +98,7 @@
         (value.name!==undefined && (typeof value.name!=='string' || !value.name.length || value.name.length>49))) throw Error();
     } catch (_) {
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
-      renderVitals({});renderCar();renderLocation({});mic.hidden=true;groundVisibility();show();return;
+      renderVitals({});renderCar();renderLocation({});groundVisibility();show();return;
     }
     id.textContent=String(value.sessionId);
     text(label,value.name);
@@ -115,9 +115,6 @@
     radarHidden=value.radarHidden===true;
     welcome.hidden=value.welcome!==true;
     renderLocation(value);
-    const micLabel=({muted:'Микрофон выключен',speaking:'Голос передаётся',ready:'Голосовой чат готов'})[value.mic];
-    mic.hidden=typeof micLabel!=='string';
-    if (!mic.hidden) { mic.setAttribute('aria-label',micLabel);mic.className='mic '+value.mic; }
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });
 }());

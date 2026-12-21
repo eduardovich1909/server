@@ -424,12 +424,8 @@ module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
     }
     const t=now();
     if (t>=nextContext) { context={...readLocation(game,local),...readWorld(game)};nextContext=t+1000; }
-    const voice=safely(()=>mp.voiceChat.isAllowed)===true;
-    const muted=voice?safely(()=>mp.voiceChat.muted):undefined;
-    const talking=muted===false?safely(()=>local.isVoiceActive):undefined;
-    const mic=muted===true?'muted':talking===true?'speaking':talking===false?'ready':undefined;
     const radarHidden=safely(()=>game.ui.isRadarHidden());
-    return {vehicle:readCar(game,local,seatbelt),...context,...(mic?{mic}:{}),
+    return {vehicle:readCar(game,local,seatbelt),...context,
       ...(typeof radarHidden==='boolean'?{radarHidden}:{}),paused:false};
   };
 };

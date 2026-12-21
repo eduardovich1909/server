@@ -35,15 +35,13 @@ test('server reports actual player pool online count, not the HUD-subscribed sub
   mp.players.length=3;tick();assert.equal(sent.length,2);assert.equal(sent[1].online,3);
   mp.players.length=-1;tick();assert.equal(sent.length,3);assert.equal(Object.hasOwn(sent[2],'online'),false);
 });
-test('microphone state requires an available native voice subsystem and never guesses from absence',()=>{
+test('HUD does not read or advertise native microphone status before Regal voice chat exists',()=>{
   const make=require('../client_packages/regal/hud-telemetry');
-  const mp={players:{local:{isVoiceActive:true}},game:{},voiceChat:{isAllowed:true,muted:false}};
+  let voiceReads=0;
+  const mp={players:{local:{isVoiceActive:true}},game:{},get voiceChat(){voiceReads++;return {isAllowed:true,muted:false};}};
   const sample=make(mp);
-  assert.equal(sample().mic,'speaking');
-  mp.voiceChat.muted=true;assert.equal(sample().mic,'muted');
-  mp.voiceChat.isAllowed=false;assert.equal(sample().mic,undefined);
-  mp.voiceChat.isAllowed=true;mp.voiceChat.muted=false;mp.players.local.isVoiceActive=false;
-  assert.equal(sample().mic,'ready');
+  assert.equal(sample().mic,undefined);
+  assert.equal(voiceReads,0);
 });
 
 test('radar visibility uses only the native Boolean and does not change radar settings',()=>{
