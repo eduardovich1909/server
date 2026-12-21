@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "coding",
+  "phase": "reviewing",
   "task": "Серверные события «Окружения»",
-  "detail": "Хранилище в main. Проверяю привязку действий к игровой сессии.",
-  "updatedAt": "2026-12-21T20:03:21.581Z"
+  "detail": "145 локальных тестов прошли; PR №30 проходит GitHub Actions.",
+  "updatedAt": "2026-12-21T20:07:53.479Z"
 }
