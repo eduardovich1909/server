@@ -1,16 +1,15 @@
 'use strict';
 const {position}=require('../characters/spawns');
 const {migrateGrants,grantFirstAvailable}=require('./grants');
+const {interactionOrigin,isWithin}=require('./world-proximity');
 const {x,y,z}=position('airport');
 const POINT=Object.freeze({x,y,z});
+const TARGET=Object.freeze({...POINT,dimension:0});
 const RADIUS=3;
 const REWARD=Object.freeze({eventKey:'system:welcome-supply:v1',item:'water',quantity:1});
 const NS='regal:welcome:';
 function atPickup(p) {
-  const v=p.position;
-  return p.dimension===0 && !p.vehicle && Number.isFinite(p.health) && p.health>0 &&
-    v && [v.x,v.y,v.z].every(Number.isFinite) &&
-    (v.x-POINT.x)**2+(v.y-POINT.y)**2+(v.z-POINT.z)**2<=RADIUS**2;
+  return isWithin(interactionOrigin(p),TARGET,RADIUS);
 }
 function install(mp,{getContext,getStore,now=Date.now,prepare=migrateGrants,grant=grantFirstAvailable}) {
   const pending=new WeakMap(), ready=new WeakMap();
@@ -54,7 +53,7 @@ function install(mp,{getContext,getStore,now=Date.now,prepare=migrateGrants,gran
       if(!active())return;
       if(result.code==='granted' || result.code==='replayed'){
         try { p.call(NS+'point',['null']); } catch (_) { /* Still tell the player what the database committed. */ }
-        answer(result.code==='granted'?'Пункт прибытия: добавлено в инвентарь — Вода ×1. Открыть: /inv.':'Этот персонаж уже получил воду в пункте прибытия.');
+        answer(result.code==='granted'?'Пункт прибытия: добавлено в инвентарь — Вода ×1. Открыть: I или /inv.':'Этот персонаж уже получил воду в пункте прибытия.');
       } else if(result.code==='full') answer('Инвентарь заполнен. Нужна одна свободная ячейка.');
       else answer('Не удалось получить воду. Попробуйте ещё раз.');
     } catch(_) { /* A stale native entity/chat failure must not undo the committed reward. */ }
