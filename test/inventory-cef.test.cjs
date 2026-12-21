@@ -1,30 +1,52 @@
 'use strict';
-const test=require('node:test'), assert=require('node:assert/strict'), vm=require('node:vm'), fs=require('node:fs'),path=require('node:path');
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const dir=path.join(__dirname,'../client_packages/regal/inventory');
 function page() {
-  const nodes={},handlers={},events=[],sent=[];
-  function el(){return {textContent:'',className:'',hidden:false,children:[],dataset:{},append(...a){this.children.push(...a);},replaceChildren(...a){this.children=a;},setAttribute(){},addEventListener(k,f){(this.events??={})[k]=f;},focus(){this.focused=true;}};}
-  const document={getElementById:id=>nodes[id]??=el(),createElement:el,addEventListener:(k,f)=>events[k]=f};
+  const nodes={},handlers={},events={},sent=[];
+  const document={getElementById:id=>nodes[id]??=el(),createElement:el,createElementNS:el,addEventListener:(k,f)=>events[k]=f};
+  function el(){return {textContent:'',className:'',hidden:false,children:[],dataset:{},attrs:{},classList:{add(){},remove(){}},
+    append(...a){this.children.push(...a);},replaceChildren(...a){this.children=a;},setAttribute(k,v){this.attrs[k]=v;},
+    addEventListener(k,f){(this.events??={})[k]=f;},focus(){document.activeElement=this;}};}
   const mp={events:{add:(k,f)=>handlers[k]=f},trigger:(...a)=>sent.push(a)};
-  vm.runInNewContext(fs.readFileSync(path.join(dir,'app.js'),'utf8'),{document,mp,window:{mp}});
-  return {nodes,handlers,events,sent};
+  vm.runInNewContext(fs.readFileSync(path.join(dir,'app.js'),'utf8'),{document,window:{mp}});
+  return {nodes,events,sent,document,state:v=>handlers['regal:inventoryUI:state'](JSON.stringify(v))};
 }
-test('CEF renders 100 owned slots, empty and occupied states only from server data',()=>{
-  const {nodes,handlers,sent}=page();const state=handlers['regal:inventoryUI:state'];
-  assert.deepEqual(sent[0],['regal:inventoryUI:ready']);
-  state(JSON.stringify({status:'ready',items:[]}));assert.equal(nodes.slots.children.length,100);assert.equal(nodes.count.textContent,'0 / 100');
-  state(JSON.stringify({status:'ready',items:[{slot:100,item:'water',label:'Вода',quantity:2}]}));
-  assert.equal(nodes.count.textContent,'1 / 100');assert.match(JSON.stringify(nodes.slots.children[99]),/Вода/);
-  state(JSON.stringify({status:'ready',items:[{slot:120,item:'water',label:'Вода',quantity:2}]}));assert.equal(nodes.slots.hidden,true);assert.equal(nodes.retry.hidden,false);
-  nodes.retry.events.click();assert.deepEqual(sent.at(-1),['regal:inventoryUI:retry']);
+const water={slot:1,item:'water',label:'Вода',quantity:2};
+const ready=(p,items=[water],other={})=>p.state({status:'ready',items,version:'2',canMove:true,...other});
+const action=(p,n,k,event={})=>p.nodes.slots.children[n-1].events[k]?.({preventDefault(){},...event});
+
+test('inventory uses compact real icons and 100 slots, not the warehouse transfer form',()=>{
+  const html=fs.readFileSync(path.join(dir,'index.html'),'utf8');
+  assert.doesNotMatch(html,/<(?:select|form)\b/i);
+  const p=page();assert.deepEqual(p.sent[0],['regal:inventoryUI:ready']);
+  ready(p,[]);assert.equal(p.nodes.count.textContent,'0 / 100');assert.equal(p.nodes.slots.children.length,100);
+  ready(p,[water,{slot:100,item:'unknown-key',label:'Неизвестный предмет',quantity:5}]);
+  assert.equal(p.nodes.count.textContent,'2 / 100');
+  assert.match(JSON.stringify(p.nodes.slots.children[0]),/#item-water/);
+  assert.match(JSON.stringify(p.nodes.slots.children[99]),/#item-generic/);
+  assert.match(p.nodes.slots.children[99].attrs['aria-label'],/Неизвестный предмет/);
+  action(p,100,'focus');assert.equal(p.nodes['detail-name'].textContent,'Неизвестный предмет');
+  ready(p,[{...water,slot:101}]);assert.equal(p.nodes.slots.hidden,true);
+  p.nodes.retry.events.click();assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:retry']);
 });
-test('drag and keyboard move issue the same intention and wait for server confirmation',()=>{
-  const {nodes,handlers,sent}=page();const state=handlers['regal:inventoryUI:state'];
-  const ready=()=>state(JSON.stringify({status:'ready',items:[{slot:1,label:'Вода',quantity:2}],version:'2',canMove:true}));
-  ready();assert.equal(nodes.transfer.hidden,false);nodes.slots.children[0].events.dragstart({});
-  const target=nodes.slots.children[1];target.classList={remove(){}};target.events.drop({preventDefault(){}});
-  assert.deepEqual(sent.at(-1),['regal:inventoryUI:move','2',1,2]);assert.equal(nodes.slots.hidden,true);
-  ready();nodes.source.value='1';nodes.target.value='4';nodes.transfer.events.submit({preventDefault(){}});
-  assert.deepEqual(sent.at(-1),['regal:inventoryUI:move','2',1,4]);assert.equal(nodes.slots.hidden,true);
-  state(JSON.stringify({status:'ready',items:[{slot:4,label:'Вода',quantity:2}]}));assert.equal(nodes.transfer.hidden,true);assert.equal(nodes.slots.children[3].draggable,undefined);
+test('mouse drag preserves confirmed items while pending and sends exactly one revisioned move',()=>{
+  const p=page();ready(p);
+  action(p,1,'dragstart');action(p,2,'drop');action(p,3,'drop');
+  assert.deepEqual(p.sent.slice(1),[['regal:inventoryUI:move','2',1,2]]);
+  assert.equal(p.nodes.slots.hidden,false);
+  assert.match(p.nodes.slots.children[0].attrs['aria-label'],/Вода/);
+  ready(p,[{...water,slot:2}],{version:'3',outcome:'moved'});
+  assert.match(p.nodes.slots.children[1].attrs['aria-label'],/Вода/);
+});
+test('keyboard uses roving focus and the same move; read-only slots cannot submit',()=>{
+  const p=page();ready(p);
+  action(p,1,'focus');action(p,1,'click');
+  assert.equal(p.nodes.slots.children[0].attrs['aria-pressed'],'true');
+  action(p,1,'keydown',{key:'ArrowRight'});
+  assert.equal(p.document.activeElement,p.nodes.slots.children[1]);
+  action(p,2,'click');assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:move','2',1,2]);
+  ready(p,[water],{canMove:false});
+  assert.equal(p.nodes.slots.children[0].draggable,undefined);
+  action(p,1,'click');action(p,2,'click');assert.equal(p.sent.length,2);
+  p.events.keydown({key:'Escape',preventDefault(){}});assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:close']);
 });
