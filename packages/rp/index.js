@@ -89,7 +89,7 @@ const accountsEnabled=Boolean(testUrl) && authFlag==='1';
 const inventoryEnabled=accountsEnabled && process.env.REGAL_INVENTORY_ENABLED==='1';
 const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED==='1';
 const backpackEnabled=inventoryEnabled && process.env.REGAL_BACKPACK_ENABLED==='1';
-const backpackVisualFlag=process.env.REGAL_BACKPACK_VISUAL_ENABLED;
+const backpackVisualFlag=backpackEnabled?process.env.REGAL_BACKPACK_VISUAL_ENABLED:undefined;
 const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined || backpackVisualFlag==='1');
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
