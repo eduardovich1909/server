@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
 :root{--accent:#ff3452;font:clamp(14px,1.8vh,26px)/1.4 RegalInter,Arial,sans-serif;color:#fff;background:#09090e}
-body{margin:0;background:linear-gradient(90deg,#090910ed,#0b0b13d9 28%,transparent 52%),url(hills.png) 68% center/cover no-repeat}
+body{margin:0;-webkit-user-select:none;user-select:none;background:linear-gradient(90deg,#090910ed,#0b0b13d9 28%,transparent 52%),url(hills.png) 68% center/cover no-repeat}
 main{min-height:100vh;display:flex;flex-direction:column;justify-content:center;margin-left:6vw;width:min(26em,30vw);padding:3vh 0}
 header{display:flex;align-items:center;font-size:1.55em;font-weight:900;letter-spacing:-.045em;font-style:italic;margin-bottom:clamp(24px,6vh,100px)}
 header svg{color:var(--accent);width:1.52em;height:auto;margin-right:.45em}
@@ -19,7 +19,7 @@ form{margin-top:1.7em}
 label{display:block;font-weight:600;font-size:.87em;margin-bottom:.6em}
 .field svg{position:absolute;width:1.25em;left:1.06em;bottom:1.075em;stroke:#adaab7;fill:none;stroke-width:1.7;stroke-linecap:round;pointer-events:none}
 .field:focus-within svg{stroke:var(--accent)}
-input{padding:0 1em 0 3em;width:100%;height:3.4em;background:#1f1f29e6;border:1px solid #ffffff24;border-radius:.65em;outline:none}
+input{-webkit-user-select:text;user-select:text;padding:0 1em 0 3em;width:100%;height:3.4em;background:#1f1f29e6;border:1px solid #ffffff24;border-radius:.65em;outline:none}
 input::placeholder{color:#9999a8}
 input:focus,input[aria-invalid=true]{border-color:var(--accent);box-shadow:0 0 0 3px #ff345217}
 .hint,.notice{font-size:.81em;margin-top:.85em}

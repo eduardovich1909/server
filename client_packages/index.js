@@ -196,7 +196,7 @@ module.exports=function makePreview(mp,camera,notify) {
   };
   factories["./regal/inventory-client.js"]=function(module,exports,require){
 'use strict';
-module.exports = function installInventory(mp,focusMenu=()=>{}) {
+module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
@@ -220,8 +220,22 @@ module.exports = function installInventory(mp,focusMenu=()=>{}) {
       a<1 || b<1 || a>100 || b>100 || a===b)return;
     request('move',v,a,b);
   });
+  let lastOpen=-Infinity;
+  if(typeof mp.keys?.bind==='function')mp.keys.bind(0x49,false,()=>{
+    try {
+      const local=mp.players.local;
+      const chat=local?.isTypingInTextChat;
+      const typing=typeof chat==='function'?chat.call(local):chat;
+      if(typing!==false || mp.game.ui.isPauseMenuActive())return;
+      if(browser){close();return;}
+      if(isMenuOpen() || mp.gui.cursor.visible)return;
+      const t=now();
+      if(t-lastOpen<500)return;
+      lastOpen=t;mp.events.callRemote(ns+'requestOpen');
+    } catch(_) { /* A missing focus API or disconnected client must not open another menu. */ }
+  });
   mp.events.add(ns+'open',()=>{
-    if(browser || mp.gui.cursor.visible) return;
+    if(browser || isMenuOpen() || mp.gui.cursor.visible) return;
     try {
       focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
@@ -461,7 +475,7 @@ mp.events.add('render',()=>{
 require('./regal/auth-client.js')(mp,focusMenu);
 require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
-require('./regal/inventory-client.js')(mp,focusMenu);
+require('./regal/inventory-client.js')(mp,focusMenu,()=>locked);
 const nearWelcome=require('./regal/welcome-client.js')(mp);
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {

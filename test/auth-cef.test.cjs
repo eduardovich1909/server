@@ -24,3 +24,9 @@ test('login preserves spaces in password, timeout never repeats request, and onl
  const a=mount();a.state('ready');a.el('login').value='Player_1';a.el('password').value=' 🎲test-only-password ';a.act('form','submit');assert.equal(a.sent[1][3],' 🎲test-only-password ');a.expire();a.act('form','submit');assert.equal(a.sent.length,2);assert.equal(a.el('submit').disabled,true);
  a.state('error','untrusted_error_text');assert.doesNotMatch(a.el('notice').textContent,/untrusted_error_text/);assert.equal(a.el('submit').disabled,false);
 });
+
+test('auth page opts out of selection for its labels, preserving editable input selection',()=>{
+ const css=fs.readFileSync(path.join(__dirname,'../client_packages/regal/auth/style.css'),'utf8');
+ assert.match(css,/(?:^|\n)body\{[^}]*user-select:none/);
+ assert.match(css,/(?:^|\n)input\{[^}]*user-select:text/);
+});

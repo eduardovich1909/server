@@ -123,11 +123,15 @@ if(testUrl) {
 } else {
   mp.events.add('playerReady',spawn);
 }
-if(!inventoryEnabled)mp.events.addCommand('inv',p=>reply(p,'inv',unavailable('inv')));
+if(!inventoryEnabled){
+  const invUnavailable=p=>reply(p,'inv',unavailable('inv'));
+  mp.events.addCommand('inv',invUnavailable);
+  mp.events.add('regal:inventory:requestOpen',(p,...args)=>{if(!args.length)invUnavailable(p);});
+}
 if(!appearanceEnabled)mp.events.addCommand('style',p=>reply(p,'style',unavailable('style')));
 mp.events.addCommand('help',p=>reply(p,'help',
   testUrl && spawnSelection?'Место входа: аэропорт Лос-Сантоса или площадь Легиона в меню персонажа.':'Место входа: аэропорт Лос-Сантоса.',
-  commandHint('inv',inventoryEnabled,p,'Открыть личный инвентарь.'),
+  commandHint('inv',inventoryEnabled,p,'Открыть личный инвентарь: I.'),
   commandHint('style',appearanceEnabled,p,'Открыть редактор внешности.'),
   welcomeEnabled
     ?(selectedContext(p)?'Пункт прибытия: клавиша E у места спавна в аэропорту, пешком. Награда один раз на персонажа.':'Пункт прибытия: сначала выберите персонажа.')

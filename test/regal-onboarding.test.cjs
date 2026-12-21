@@ -13,7 +13,7 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
   const connection={query:(s,a)=>db.query(s,a),tx:f=>db.transaction(f)};
   await migrate(connection);
   const store=new Store(connection);
-  const server=new Map(),client=new Map(),commands=new Map(),waiting=[],views=[],spawns=[];
+  const server=new Map(),client=new Map(),commands=new Map(),waiting=[],views=[],spawns=[],keys=new Map();
   const on=(map,k,f)=>map.set(k,[...(map.get(k)||[]),f]);
   const emit=(map,k,...a)=>(map.get(k)||[]).map(f=>f(...a));
   let cursor=false;
@@ -26,7 +26,8 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
     REGAL_TEST_DATABASE_URL:'loopback-fixture',REGAL_AUTH_ENABLED:'1',REGAL_SPAWN_SELECTION:'1',
     REGAL_APPEARANCE_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1'
   }}});
-  const mp={events:{
+  const mp={keys:{bind:(k,down,f)=>keys.set(k,f)},players:{local:{isTypingInTextChat:false}},
+    game:{ui:{isPauseMenuActive:()=>false}},events:{
     add:(k,f)=>on(client,k,f),
     callRemote:(k,...a)=>waiting.push(...emit(server,k,player,...a))
   },browsers:{new(url){
@@ -57,7 +58,8 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
   await action('browserDomReady',hud);
   assert.deepEqual(hud.calls.find(([key])=>key==='regal:hud:draw')?.[1],{v:1,sessionId:4,name:'Ирина Восток'});
   assert.deepEqual(hud.calls.find(([key])=>key==='regal:hud:context')?.[1],{paused:false});
-  await commands.get('inv')(player);
+  await action('render'); // Client releases the character modal lock on the next frame.
+  keys.get(0x49)();await flush();
   assert.match(views.at(-1).url,/inventory\/index/);
   const appearance=commands.get('style');
   // Arrival may still be loading the saved appearance; wait for its isolated SQL read.
