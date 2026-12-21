@@ -184,3 +184,23 @@ test('driver HUD shows B and a truthful seatbelt state only when its input is su
   assert.equal(nodes['belt-state'].hidden,true);
   c({});assert.equal(nodes.instrument.hidden,true);
 });
+
+test('hydration is authoritative in CEF and remains separate from native radar vitals',()=>{
+  const a=client();
+  a.fire(HUD,'{"v":1,"sessionId":2,"thirst":0,"thirstRevision":"42"}');
+  const b=a.browsers[0]; a.fire('browserDomReady',b);
+  assert.deepEqual(b.calls,[[FRAME,'{"v":1,"sessionId":2,"thirst":0}']]);
+  const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:'',value:0,setAttribute(){}};}};
+  vm.runInNewContext(src('client_packages/regal/hud/app.js'),{document,mp:{events:{add:(k,f)=>handlers[k]=f}}});
+  handlers[FRAME](b.calls[0][1]);
+  handlers['regal:hud:context']('{"radarHidden":false}');
+  assert.equal(nodes['hud-vitals'].hidden,true);
+  assert.equal(nodes['thirst-row'].hidden,false);
+  assert.equal(nodes['thirst-bar'].value,0);
+  assert.equal(nodes.ground.hidden,false);
+  handlers[FRAME]('{"v":1,"sessionId":2,"thirst":68}');
+  assert.equal(nodes['thirst-bar'].value,68);
+  handlers[FRAME]('{"v":1,"sessionId":2,"thirst":101}');
+  assert.equal(nodes['thirst-row'].hidden,true);
+  assert.equal(nodes.ground.hidden,true);
+});

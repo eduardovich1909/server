@@ -28,9 +28,17 @@ async function migrateMovement(c){
     await t.query('INSERT INTO regal_migrations(version) VALUES(41)');
   });
 }
-async function snapshot(c,owner,id) {
-  const {rows}=await c.query('SELECT COALESCE(h.version,0)::text AS version,s.slot,s.item_key AS item,k.label,s.quantity FROM regal_characters c LEFT JOIN regal_inventory_heads h ON h.character_id=c.id LEFT JOIN regal_inventory_slots s ON s.character_id=c.id LEFT JOIN regal_inventory_catalog k ON k.item_key=s.item_key WHERE c.id=$1 AND c.owner_id=$2 ORDER BY s.slot',[id,owner]);
-  return rows.length?{version:rows[0].version,items:rows.filter(r=>r.slot!==null).map(r=>({slot:r.slot,item:r.item,label:r.label,quantity:r.quantity}))}:null;
+async function snapshot(c,owner,id,withThirst=false) {
+  const {rows}=await c.query(
+    'SELECT COALESCE(h.version,0)::text AS version,s.slot,s.item_key AS item,k.label,s.quantity' +
+    (withThirst ? ',COALESCE(w.thirst,100)::int AS thirst,COALESCE(w.revision,0)::text AS "thirstRevision"' : '') +
+    ' FROM regal_characters c LEFT JOIN regal_inventory_heads h ON h.character_id=c.id LEFT JOIN regal_inventory_slots s ON s.character_id=c.id LEFT JOIN regal_inventory_catalog k ON k.item_key=s.item_key' +
+    (withThirst ? ' LEFT JOIN regal_character_hydration w ON w.character_id=c.id' : '') +
+    ' WHERE c.id=$1 AND c.owner_id=$2 ORDER BY s.slot',[id,owner]);
+  if(!rows.length)return null;
+  const {version,thirst,thirstRevision}=rows[0];
+  const items=rows.filter(r=>r.slot!==null).map(r=>({slot:r.slot,item:r.item,label:r.label,quantity:r.quantity}));
+  return withThirst ? {version,items,thirst,thirstRevision} : {version,items};
 }
 const slot=n=>Number.isInteger(n)&&n>=1&&n<=100;
 function validMove(key,version,from,to){

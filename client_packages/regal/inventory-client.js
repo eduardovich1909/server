@@ -23,6 +23,10 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       a<1 || b<1 || a>100 || b>100 || a===b)return;
     request('move',v,a,b);
   });
+  mp.events.add(ui+'drink',(v,slot)=>{
+    if(typeof v!=='string' || !/^(?:0|[1-9][0-9]{0,18})$/.test(v) || !Number.isInteger(slot) || slot<1 || slot>100)return;
+    request('drink',v,slot);
+  });
   let lastOpen=-Infinity;
   if(typeof mp.keys?.bind==='function')mp.keys.bind(0x49,false,()=>{
     try {
@@ -50,6 +54,9 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   mp.events.add(ui+'ready',()=>{if(!browser || ready)return;cancel();ready=true;read();});
   mp.events.add(ui+'retry',read);
   mp.events.add(ui+'close',close);
+  mp.events.add(ns+'thirst',value=>{
+    if(browser && ready && Number.isInteger(value) && value>=0 && value<=100)browser.call(ui+'thirst',value);
+  });
   mp.events.add(ns+'state',raw=>{
     if(!browser || !ready || typeof raw!=='string' || raw.length>25000)return;
     let msg;try{msg=JSON.parse(raw);}catch{return;}

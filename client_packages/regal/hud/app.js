@@ -2,6 +2,7 @@
 (function () {
   const node=id=>document.getElementById(id);
   const scene=node('hud'), panel=node('identity'), ground=node('ground'), id=node('session-id');
+  const thirstRow=node('thirst-row'), thirstBar=node('thirst-bar');
   const label=node('character-name'), online=node('online'), onlineValue=node('online-value');
   const vitals=node('hud-vitals'), location=node('location'), street=node('street'), district=node('district');
   const pin=node('location-pin'), world=node('world-info'), clock=node('game-clock');
@@ -32,7 +33,7 @@
     vitals.hidden=!radarHidden||indicators.every(({row})=>row.hidden);
     groundVisibility();
   }
-  function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden; }
+  function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden&&thirstRow.hidden; }
   function renderVitals(snapshot) {
     for (const {key,row,bar,number} of indicators) {
       const n=snapshot[key], available=integer(n,100);
@@ -40,6 +41,8 @@
       if (bar.value!==(available?n:0)) bar.value=available?n:0;
       if(number.textContent!==(available?String(n):'')) number.textContent=available?String(n):'';
     }
+    thirstRow.hidden=!integer(snapshot.thirst,100);
+    thirstBar.value=thirstRow.hidden?0:snapshot.thirst;
     syncVitalsVisibility();
   }
   function setSignal(el,state,words) {

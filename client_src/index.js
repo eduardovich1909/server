@@ -88,7 +88,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
           (s.name!==undefined && (typeof s.name!=='string' || !s.name.length || s.name.length>49))) throw Error();
     } catch (_) { resetHud(); return; }
     // Forward only the explicitly public fields; never pass account metadata through to CEF.
-    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour),online:Number.isSafeInteger(s.online)&&s.online>=0?s.online:undefined});
+    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour),online:Number.isSafeInteger(s.online)&&s.online>=0?s.online:undefined,thirst:vital(s.thirst)});
     if (normalized===snapshot) return;
     snapshot=normalized; drawHud();
   });

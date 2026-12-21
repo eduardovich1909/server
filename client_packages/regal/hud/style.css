@@ -133,3 +133,14 @@ html, body { margin:0;width:100%;height:100%;overflow:hidden;background:transpar
 #belt-state {display:inline-flex;align-items:center;gap:4px;color:#ff768a;}
 #belt-state.active {color:var(--hud-white);}
 #belt-state kbd {font:650 clamp(10px,1.15vh,19px) RegalInter,Inter,sans-serif;line-height:1;border:1px solid currentColor;border-radius:3px;padding:2px 3px;}
+
+/* Hydration is a Regal stat; GTA's native radar has no overlapping gauge. */
+.hydration { display:flex;align-items:center;gap:6px;justify-self:start;margin:0 0 3px;color:var(--regal-info,#6cb9ff); }
+.hydration .icon { width:clamp(16px,1.9vh,32px);height:clamp(16px,1.9vh,32px); }
+.hydration progress { appearance:none;-webkit-appearance:none;width:clamp(32px,3.8vh,64px);height:4px;border:0;border-radius:4px;box-shadow:0 0 0 1px #11151cd9; }
+.hydration progress::-webkit-progress-bar { background:#151922;border-radius:4px; }
+.hydration progress::-webkit-progress-value { background:currentColor;border-radius:4px; }
+.map-context { position:absolute;left:var(--hud-edge);bottom:var(--hud-map-reserve); }
+.map-context .location { position:relative;left:auto;bottom:auto;margin-top:0; }
+.hydration { margin-left:6px; }
+.hydration .icon { filter:drop-shadow(0 1px 2px #08090c); }
