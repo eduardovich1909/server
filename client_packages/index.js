@@ -293,7 +293,9 @@ module.exports=function createHudTelemetry(mp, now=Date.now) {
     const muted=voice?safely(()=>mp.voiceChat.muted):undefined;
     const talking=muted===false?safely(()=>local.isVoiceActive):undefined;
     const mic=muted===true?'muted':talking===true?'speaking':talking===false?'ready':undefined;
-    return {vehicle:readCar(game,local),...location,...(mic?{mic}:{}),paused:false};
+    const radarHidden=safely(()=>game.ui.isRadarHidden());
+    return {vehicle:readCar(game,local),...location,...(mic?{mic}:{}),
+      ...(typeof radarHidden==='boolean'?{radarHidden}:{}),paused:false};
   };
 };
   };

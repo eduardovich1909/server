@@ -10,7 +10,7 @@
   const indicators=['health','armour'].map(key=>({
     key,row:node(key+'-row'),bar:node(key+'-bar'),number:node(key+'-value')
   }));
-  let hasIdentity=false, paused=false;
+  let hasIdentity=false, paused=false, radarHidden=false;
   const integer=(n,max,min=0)=>Number.isInteger(n)&&n>=min&&n<=max;
   function show() { scene.hidden=!hasIdentity||paused; }
   function text(el,value) {
@@ -18,18 +18,20 @@
     if (el.textContent!==s) el.textContent=s;
     el.hidden=!s;
   }
+  function syncVitalsVisibility() {
+    // When the native minimap is visible (or unknown), leave its own meters alone.
+    vitals.hidden=!radarHidden||indicators.every(({row})=>row.hidden);
+    groundVisibility();
+  }
   function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden&&mic.hidden; }
   function renderVitals(snapshot) {
-    let count=0;
     for (const {key,row,bar,number} of indicators) {
       const n=snapshot[key], available=integer(n,100);
       row.hidden=!available;
       if (bar.value!==(available?n:0)) bar.value=available?n:0;
       if(number.textContent!==(available?String(n):'')) number.textContent=available?String(n):'';
-      if (available) count++;
     }
-    vitals.hidden=count===0;
-    groundVisibility();
+    syncVitalsVisibility();
   }
   function setSignal(el,state,words) {
     el.hidden=state===undefined;
@@ -83,11 +85,12 @@
     let value;
     try { value=decode(raw)||{}; } catch (_) { value={}; }
     paused=value.paused===true;
+    radarHidden=value.radarHidden===true;
     text(street,shortLabel(value.street));text(district,shortLabel(value.district));
     location.hidden=street.hidden&&district.hidden;
     const micLabel=({muted:'Микрофон выключен',speaking:'Голос передаётся',ready:'Голосовой чат готов'})[value.mic];
     mic.hidden=typeof micLabel!=='string';
     if (!mic.hidden) { mic.setAttribute('aria-label',micLabel);mic.className='mic '+value.mic; }
-    groundVisibility();renderCar(value.vehicle);show();
+    syncVitalsVisibility();renderCar(value.vehicle);show();
   });
 }());

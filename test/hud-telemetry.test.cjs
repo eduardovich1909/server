@@ -45,3 +45,18 @@ test('microphone state requires an available native voice subsystem and never gu
   mp.voiceChat.isAllowed=true;mp.voiceChat.muted=false;mp.players.local.isVoiceActive=false;
   assert.equal(sample().mic,'ready');
 });
+
+test('radar visibility uses only the native Boolean and does not change radar settings',()=>{
+  const make=require('../client_packages/regal/hud-telemetry');
+  const ui={isPauseMenuActive:()=>false,displayRadar(){assert.fail('read only');}};
+  const sample=make({players:{local:{}},game:{ui}});
+  assert.equal(sample().radarHidden,undefined);
+  ui.isRadarHidden=()=>false;
+  assert.equal(sample().radarHidden,false);
+  ui.isRadarHidden=()=>true;
+  assert.equal(sample().radarHidden,true);
+  ui.isRadarHidden=()=>{throw Error('native unavailable');};
+  assert.equal(sample().radarHidden,undefined);
+  ui.isRadarHidden=()=>1;
+  assert.equal(sample().radarHidden,undefined);
+});

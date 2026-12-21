@@ -99,10 +99,23 @@ test('client preserves only valid finite vitals and forwards the latest values w
   assert.deepEqual(b.calls,[[FRAME,'{"v":1,"sessionId":0,"health":0}']]);
 });
 test('CEF shows actual zero values separately from unavailable stats and clears stale bars',()=>{
-  const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:'',value:0};}};
+  const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:'',value:0,setAttribute(){}};}};
   vm.runInNewContext(src('client_packages/regal/hud/app.js'),{document,mp:{events:{add:(k,f)=>handlers[k]=f}}});
+  const context=handlers['regal:hud:context'];
   handlers[FRAME]('{"v":1,"sessionId":2,"health":0,"armour":37}');
+  assert.equal(nodes['hud-vitals'].hidden,true, 'before native visibility is known');
+  context('{"radarHidden":false,"street":"Дэвис-авеню","vehicle":{"speed":42}}');
+  assert.equal(nodes['hud-vitals'].hidden,true, 'native indicator owns the radar area');
+  assert.equal(nodes.location.hidden,false);
+  assert.equal(nodes.instrument.hidden,false);
+  context('{"radarHidden":true}');
   assert.equal(nodes['hud-vitals'].hidden,false);
+  context('{"radarHidden":true,"paused":true}');
+  assert.equal(nodes.hud.hidden,true);
+  context('{"radarHidden":"true"}');
+  assert.equal(nodes['hud-vitals'].hidden,true, 'invalid radar state prefers native');
+  context('{"radarHidden":true}');
+  assert.equal(nodes['hud-vitals'].hidden,false, 'restores latest values without a server resend');
   assert.equal(nodes['health-row'].hidden,false);assert.equal(nodes['health-value'].textContent,'0');assert.equal(nodes['health-bar'].value,0);
   assert.equal(nodes['armour-row'].hidden,false);assert.equal(nodes['armour-value'].textContent,'37');assert.equal(nodes['armour-bar'].value,37);
   handlers[FRAME]('{"v":1,"sessionId":2,"armour":"bad"}');assert.equal(nodes['hud-vitals'].hidden,true);
