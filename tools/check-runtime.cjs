@@ -41,8 +41,12 @@ function inspect(root) {
     const src = path.join(project, rel), dest = path.join(root, rel);
     const expected = stat(src), actual = stat(dest);
     if (expected?.isDirectory() && actual?.isDirectory()) {
-      for (const child of fs.readdirSync(src)) {
-        if (!ignored.test(child)) compare(path.join(rel, child));
+      const sourceNames = new Set(fs.readdirSync(src).filter(child => !ignored.test(child)));
+      for (const child of sourceNames) compare(path.join(rel, child));
+      for (const child of fs.readdirSync(dest)) {
+        if (!ignored.test(child) && !sourceNames.has(child)) {
+          issues.push(JSON.stringify(path.join(rel, child)) + ': лишний ресурс, которого нет в рабочей копии.');
+        }
       }
     } else if (!expected?.isFile() || !actual?.isFile() || expected.size !== actual.size ||
                !fs.readFileSync(src).equals(fs.readFileSync(dest))) {

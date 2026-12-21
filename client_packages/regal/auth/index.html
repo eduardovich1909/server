@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self' data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+<title>Regal RP · Аккаунт</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+</head><body>
+<main class="terminal" aria-labelledby="heading">
+ <header><span class="brand"><svg width="32" height="28" viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M4 3h22l10 9-7 9 10 12H27L15 17h8l3-4-4-3h-9L5 33H0z"/></svg> REGAL<span>RP</span></span><span class="issue">LOS SANTOS <i></i> CIVIC ACCESS</span></header>
+ <div class="grid">
+  <aside class="ticket" aria-hidden="true">
+   <div class="caption"><b>SA / LS</b> <span>ГОРОДСКОЙ ПРОПУСК</span></div>
+   <div class="destination">Город<br>ждёт<span>.</span></div>
+   <img src="../characters/district.svg" alt="" class="district">
+   <div class="ticketFoot"><div class="bars"></div><span>REGAL ROLEPLAY &nbsp; / &nbsp; SAN ANDREAS</span></div>
+  </aside>
+  <section class="account">
+   <div class="mode" role="group" aria-label="Действие с аккаунтом"><button id="loginMode" type="button" aria-pressed="true" disabled>Вход</button><button id="registerMode" type="button" aria-pressed="false" disabled>Регистрация</button></div>
+   <div class="eyebrow"><i></i> ЛИЧНЫЙ КАБИНЕТ</div>
+   <h1 id="heading">Вход в Regal</h1><p id="lead" class="lead">Войдите в аккаунт, чтобы выбрать персонажа.</p>
+   <form id="form" autocomplete="off" novalidate>
+    <div class="field"><label for="login">Логин</label><input id="login" type="text" spellcheck="false" autocapitalize="off" maxlength="24" autocomplete="off" aria-describedby="hint" disabled required></div>
+    <div class="field"><label for="password">Пароль</label><input id="password" maxlength="256" type="password" autocomplete="off" aria-describedby="hint" disabled required></div>
+    <div id="confirmRow" class="field" hidden><label for="confirm">Повторите пароль</label><input id="confirm" maxlength="256" type="password" autocomplete="new-password" disabled></div>
+    <p id="hint" class="hint"></p><p id="notice" class="notice" role="status" aria-live="polite">Подключение к игровому клиенту…</p>
+    <button id="submit" class="submit" type="submit" disabled><span id="action">Войти</span><span aria-hidden="true">→</span></button>
+   </form>
+  </section>
+ </div>
+</main></body></html>

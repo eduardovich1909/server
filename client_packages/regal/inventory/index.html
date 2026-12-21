@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Личный инвентарь · Regal RP</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<body><main role="dialog" aria-modal="true" aria-labelledby="heading">
+<header><div class="brand"><i aria-hidden="true"></i>REGAL <b>RP</b></div><button id="close" aria-label="Закрыть инвентарь">Закрыть <kbd>ESC</kbd></button></header>
+<div class="headline"><div><p class="eyebrow">ЛИЧНОЕ ХРАНИЛИЩЕ</p><h1 id="heading">Инвентарь</h1></div><p class="capacity">Занято слотов<strong id="count">—</strong></p></div>
+<p id="status" role="status" aria-live="polite">Загрузка вещей…</p>
+<button id="retry" hidden>Повторить запрос</button>
+<form id="transfer" hidden aria-label="Перемещение предмета"><label>Из слота<select id="source"></select></label><label>В слот<input id="target" type="number" min="1" max="100" step="1" autocomplete="off"></label><button id="submit" type="submit">Переместить</button></form>
+<ol id="slots" aria-label="Слоты личного инвентаря" tabindex="0" hidden></ol>
+<footer><span class="dot"></span>Личные вещи<span class="mode" id="mode">Только просмотр</span></footer>
+</main></body></html>

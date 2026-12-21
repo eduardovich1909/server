@@ -1,0 +1,76 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const src = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
+const HUD='regal:hud:identity', FRAME='regal:hud:draw';
+function bootstrap(withDb) {
+  const events={}, order=[], players=[], store={select:async(owner,id)=>owner==='6062'&&id==='5'?{id,firstName:'Анна',lastName:'Север',owner_id:'private'}:Promise.reject(Error())};
+  const mp={events:{add:(k,f)=>events[k]=f,addCommand(){}},joaat:()=>1,Vector3:class{}};
+  const modules={'./characters/spawns': require('../packages/rp/characters/spawns'), './characters/session': require('../packages/rp/characters/session'), './characters/database':{connect:()=>({store:async()=>store})}};
+  vm.runInNewContext(src('packages/rp/index.js'),{mp,console,process:{env:withDb?{REGAL_TEST_DATABASE_URL:'stub'}:{}},require:k=>modules[k]});
+  function player(id) {
+    const p={id,rgscId:'6062',name:'Not a character',spawn:()=>order.push('spawn'),outputChatBox(){},calls:[],call(k,args){this.calls.push([k,...args]);order.push(k);}};
+    players.push(p);return p;
+  }
+  return {events,order,player};
+}
+test('bootstrap sends only the spawned player their real session ID; no account or nickname',()=>{
+  const {events,order,player}=bootstrap(false), one=player(0),other=player(9);
+  events.playerReady(one);
+  assert.deepEqual(order,['spawn',HUD]);assert.deepEqual(other.calls,[]);
+  assert.deepEqual(JSON.parse(one.calls[0][1]),{v:1,sessionId:0});
+  const bad=player(undefined);events.playerReady(bad);assert.deepEqual(bad.calls,[]);
+});
+test('DB mode sends no identity in registry; successful owned selection adds DB name, never replays spawn',async()=>{
+  const {events,order,player}=bootstrap(true),p=player(17);events.playerReady(p);
+  assert.deepEqual(order,['regal:characters:open']);
+  await events['regal:characters:select'](p,'req:1','5');
+  await events['regal:characters:select'](p,'req:2','5');
+  const sent=p.calls.filter(([k])=>k===HUD);
+  assert.equal(sent.length,1);assert.deepEqual(JSON.parse(sent[0][1]),{v:1,sessionId:17,name:'Анна Север'});
+  assert.equal(order.filter(s=>s==='spawn').length,1);assert.ok(order.indexOf('spawn')<order.indexOf(HUD));
+});
+test('HUD transport failure cannot roll back the completed spawn or permit a second selection',async()=>{
+  const {events,order,player}=bootstrap(true),p=player(17),call=p.call.bind(p);
+  p.call=(k,args)=>{if(k===HUD)throw Error('HUD unavailable');call(k,args);};events.playerReady(p);
+  await events['regal:characters:select'](p,'req:1','5');await events['regal:characters:select'](p,'req:2','5');
+  assert.equal(order.filter(s=>s==='spawn').length,1);assert.equal(p.dimension,0);
+  assert.equal(JSON.parse(p.calls.at(-1)[1]).status,'selected');
+});
+function client(){
+  const ev={},browsers=[],cursor=[],out=[];
+  const mp={events:{add:(k,f)=>ev[k]=f,callRemote:(...a)=>out.push(a)},browsers:{new(url){const b={url,calls:[],destroyed:0,call(...a){this.calls.push(a);},destroy(){this.destroyed++;}};browsers.push(b);return b;}},gui:{cursor:{visible:false,show:(...a)=>cursor.push(a)},chat:{push(){}}}};
+  vm.runInNewContext(src('client_packages/index.js'),{mp,console,setTimeout:()=>1,clearTimeout(){},require:()=>()=>{}});
+  return {ev,browsers,cursor,out,fire:(k,...a)=>ev[k]?.(...a)};
+}
+const snap=JSON.stringify({v:1,sessionId:0,name:'Анна Север'});
+test('passive HUD creates one browser, sends latest snapshot on own DOM ready and takes no input',()=>{
+  const a=client();a.fire(HUD,snap);a.fire(HUD,snap);
+  assert.equal(a.browsers.length,1);const b=a.browsers[0];assert.match(b.url,/regal\/hud\/index.html$/);
+  assert.equal(b.inputEnabled,false);assert.equal(b.mouseInputEnabled,false);
+  a.fire('browserDomReady',{});assert.deepEqual(b.calls,[]);a.fire('browserDomReady',b);
+  assert.deepEqual(b.calls,[[FRAME,snap]]);a.fire(HUD,snap);assert.equal(b.calls.length,1);
+  assert.deepEqual(a.cursor,[]);assert.deepEqual(a.out,[]);
+});
+test('HUD waits behind character modal and disposes on load failure or new registry',()=>{
+  const a=client();a.fire('regal:characters:open');a.fire('regal:ui:ready');a.fire(HUD,snap);
+  assert.equal(a.browsers.length,1);a.fire('regal:characters:state','{"status":"selected"}');
+  assert.equal(a.browsers.length,2);const hud=a.browsers[1];a.fire('browserLoadingFailed',hud);assert.equal(hud.destroyed,1);
+  a.fire(HUD,snap);const fresh=a.browsers.at(-1);assert.notEqual(fresh,hud);
+  a.fire('regal:characters:open');assert.equal(fresh.destroyed,1);a.fire('browserDomReady',fresh);assert.deepEqual(fresh.calls,[]);
+});
+test('unknown or malformed payload cannot show stale HUD data',()=>{
+  const a=client();for(const raw of ['{','{"v":2,"sessionId":1}','{"v":1,"sessionId":-1}',undefined])a.fire(HUD,raw);
+  assert.equal(a.browsers.length,0);a.fire(HUD,snap);a.fire(HUD,'bad');assert.equal(a.browsers[0].destroyed,1);
+});
+test('CEF initially hidden, then shows ID zero and optional name, clears omitted name',()=>{
+  const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:''};}};
+  const file=path.join(__dirname,'../client_packages/regal/hud/app.js');assert.ok(fs.existsSync(file),'HUD CEF script not yet present');
+  vm.runInNewContext(src('client_packages/regal/hud/app.js'),{document,mp:{events:{add:(k,f)=>handlers[k]=f}}});
+  handlers[FRAME](snap);assert.equal(nodes['session-id'].textContent,'0');assert.equal(nodes['character-name'].textContent,'Анна Север');assert.equal(nodes.identity.hidden,false);
+  handlers[FRAME]('{"v":1,"sessionId":2}');assert.equal(nodes['character-name'].hidden,true);assert.equal(nodes['character-name'].textContent,'');
+  handlers[FRAME]('bad');assert.equal(nodes.identity.hidden,true);
+});

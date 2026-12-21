@@ -1,0 +1,90 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const NS = 'regal:inventory:';
+const services = new WeakMap();
+
+// The parent Store has completed the character migration before exposing connection.
+async function migrateInventory(connection) {
+  const file = fs.readFileSync(path.join(__dirname, '040_personal_slots.sql'), 'utf8');
+  await connection.tx(async tx => {
+    await tx.query('SELECT pg_advisory_xact_lock(756721, 1)');
+    if ((await tx.query('SELECT version FROM regal_migrations WHERE version=40')).rows.length) return;
+    for (const stmt of file.split(';').map(x => x.trim()).filter(Boolean)) await tx.query(stmt);
+    await tx.query('INSERT INTO regal_migrations(version) VALUES (40)');
+  });
+}
+async function listSlots(connection, owner, characterId) {
+  const { rows } = await connection.query(
+    'SELECT s.slot,s.item_key AS item,k.label,s.quantity FROM regal_characters c ' +
+    'LEFT JOIN regal_inventory_slots s ON s.character_id=c.id ' +
+    'LEFT JOIN regal_inventory_catalog k ON k.item_key=s.item_key ' +
+    'WHERE c.id=$1 AND c.owner_id=$2 ORDER BY s.slot', [characterId, owner]);
+  return rows.length ? rows.filter(row => row.slot !== null) : null;
+}
+const movement=require('./move');
+async function forStore(getStore,allowMove) {
+  const store = await getStore();
+  if (!services.has(store)) services.set(store,new Map());
+  const byMode=services.get(store);
+  if (!byMode.has(allowMove)) {
+    const ready = migrateInventory(store.connection)
+      .then(async() => {
+        if(allowMove) await movement.migrateMovement(store.connection);
+        return {list:(owner,id)=>listSlots(store.connection,owner,id),
+          snapshot:(owner,id)=>movement.snapshot(store.connection,owner,id),
+          move:(owner,id,...args)=>movement.moveStack(store.connection,owner,id,...args)};
+      }).catch(error=>{byMode.delete(allowMove);throw error;});
+    byMode.set(allowMove,ready);
+  }
+  return byMode.get(allowMove);
+}
+function install(mp, {getContext, getStore, allowMove=false, getInventory = () => forStore(getStore,allowMove), now = Date.now}) {
+  const sessions = new Map();
+  function valid(player) {
+    const c = getContext(player);
+    return c && typeof c.owner === 'string' && c.owner.length > 0 &&
+      typeof c.characterId === 'string' && /^[1-9][0-9]{0,9}$/.test(c.characterId) ? c : null;
+  }
+  mp.events.addCommand('inv', player => {
+    const c=valid(player); if (!c) return;
+    const prev=sessions.get(player);
+    if(prev && (prev.busy || now()-prev.opened < 700)) return;
+    sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,busy:false});
+    player.call(NS+'open',[]);
+  });
+  async function handle(action,player,args) {
+    const moving=action==='move';
+    if(moving && (!allowMove || !movement.validMove(args[0],args[1],args[2],args[3])))return;
+    if(args.length!==(moving?4:1) || typeof args[0]!=='string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(args[0])) return;
+    const requestId=args[0], s=sessions.get(player);
+    const current=() => {
+      const c=valid(player);
+      return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId;
+    };
+    const last=moving?'lastMove':'lastRead';
+    if (!current() || s.busy || now()-s[last]<120) return;
+    s[last]=now(); s.busy=true;
+    const send=(status,extra) => {if(current()) player.call(NS+'state',[JSON.stringify({requestId,status,...extra})]);};
+    try {
+      const service=await getInventory(); if (!current()) return;
+      if (allowMove) {
+        const op=moving ? await service.move(s.owner,s.characterId,...args) : null;
+        if(!current())return;
+        const view=await service.snapshot(s.owner,s.characterId);
+        if(!view){send('error',{});return;}
+        const extra={items:view.items,version:view.version,canMove:true};
+        if(op)extra.outcome=op.code;
+        send('ready',extra);
+      } else {
+        const items=await service.list(s.owner,s.characterId);
+        if (items === null) send('error',{}); else send('ready',{items});
+      }
+    } catch { send('error',{}); }
+    finally { s.busy=false; }
+  }
+  mp.events.add(NS+'read',(p,...args)=>handle('read',p,args));
+  if(allowMove)mp.events.add(NS+'move',(p,...args)=>handle('move',p,args));
+  mp.events.add('playerQuit',player=>sessions.delete(player));
+}
+module.exports={install,migrateInventory,listSlots};

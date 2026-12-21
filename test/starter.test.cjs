@@ -14,7 +14,7 @@ function loadServer() {
     return 17;
   }, events: { add: (name, fn) => events.set(name, fn), addCommand: (name, fn) => commands.set(name, fn) } };
   const entry = path.join(root, 'packages/rp/index.js');
-  vm.runInNewContext(fs.readFileSync(entry, 'utf8'), { mp }, { filename: entry });
+  vm.runInNewContext(fs.readFileSync(entry, 'utf8'), { mp, require:()=>require('../packages/rp/characters/spawns') }, { filename: entry });
   return { events, commands };
 }
 

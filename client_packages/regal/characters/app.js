@@ -2,7 +2,7 @@
 (function(){
   const U='regal:ui:', $=id=>document.getElementById(id);
   const api=window.mp;
-  let rows=[],selected=null,mode='loading',pending=null,timer=null,seq=0;
+  let rows=[],points=[],spawnId=null,selected=null,mode='loading',pending=null,timer=null,seq=0;
   const F=$('form'), L=$('list'), status=$('status'), retry=$('retry'), play=$('play');
   function say(message,kind=''){status.textContent=message;status.className='status '+kind;}
   const newid=()=>Date.now().toString(36)+'-'+(++seq).toString(36);
@@ -22,6 +22,20 @@
     $('heading').textContent=formMode?'Новый персонаж':'Персонажи';
     $('lead').textContent=formMode?'Введите имя, по которому вас будут знать в городе.':'Выберите, кем войти в город.';
     F.hidden=!formMode;L.hidden=!listMode;play.hidden=!listMode || !selected;retry.hidden=!(mode==='error'||mode==='uncertain');
+    const spawn=$('spawn-options');spawn.replaceChildren();
+    $('spawn-wrap').hidden=!listMode || !selected || points.length===0;
+    if(!$('spawn-wrap').hidden){
+      points.forEach((p,i)=>{
+        const card=node('label','spawn-card'), radio=node('input','spawn-radio'), body=node('span','spawn-card-inner');
+        radio.type='radio';radio.name='arrival';radio.value=p.id;radio.checked=p.id===spawnId;radio.disabled=busy;
+        radio.addEventListener('change',()=>{if(!pending){spawnId=p.id;$('spawn-hint').textContent=p.hint;}});
+        const number=node('span','spawn-index',String(i+1).padStart(2,'0'));number.setAttribute('aria-hidden','true');
+        body.appendChild(number);
+        body.appendChild(node('span','spawn-title',p.label));
+        card.appendChild(radio);card.appendChild(body);spawn.appendChild(card);
+      });
+      $('spawn-hint').textContent=points.find(p=>p.id===spawnId)?.hint || '';
+    }
     play.disabled=busy;$('back').disabled=busy;$('submit').disabled=busy;$('first').disabled=busy;$('last').disabled=busy;
     if(!listMode)return;
     L.replaceChildren();
@@ -39,7 +53,7 @@
         item.lastChild.setAttribute('aria-hidden','true');
         if(row){
           item.setAttribute('aria-pressed',String(isSelected));
-          item.addEventListener('click',()=>{selected=row.id;say('');render();play.focus();});
+          item.addEventListener('click',()=>{selected=row.id;say('');render();const first=$('spawn-options').querySelector(':checked');(first || play).focus();});
         } else item.addEventListener('click',()=>{
           mode='create';say('');F.reset();['first','last'].forEach(k=>$(k).removeAttribute('aria-invalid'));render();$('first').focus();
         });
@@ -68,7 +82,7 @@
   });
   play.addEventListener('click',()=>{
     if(mode!=='list'||!selected||pending)return;
-    const id=newid();wait('select',id);render();say('Ожидаем подтверждения входа…');send('select',id,selected);
+    const id=newid();wait('select',id);render();say('Ожидаем подтверждения входа…');send('select',id,selected,...(points.length?[spawnId]:[]));
   });
   function receive(raw){
     let s;try{s=JSON.parse(raw);}catch(e){return;}
@@ -85,6 +99,12 @@
       if(!c||typeof c.id!=='string'||!c.id||!Number.isInteger(c.slot)||c.slot<1||c.slot>2||slots.has(c.slot)||ids.has(c.id)||typeof c.firstName!=='string'||typeof c.lastName!=='string')return;
       next.push(c);slots.add(c.slot);ids.add(c.id);
     }
+    if(s.spawnPoints!==undefined && (!Array.isArray(s.spawnPoints) || s.spawnPoints.length<1 || s.spawnPoints.length>6 ||
+      !s.spawnPoints.every(p=>p && typeof p.id==='string' && /^[a-z0-9_-]{1,24}$/.test(p.id) &&
+        typeof p.label==='string' && p.label.length>0 && p.label.length<=48 && typeof p.hint==='string' && p.hint.length<=60) ||
+      new Set(s.spawnPoints.map(p=>p.id)).size!==s.spawnPoints.length))return;
+    points=s.spawnPoints || [];
+    if(!points.some(p=>p.id===spawnId))spawnId=points[0]?.id || null;
     const kind=pending.kind;stop();const added=next.find(r=>!rows.some(o=>o.id===r.id));rows=next;
     selected=(kind==='create'&&added)?added.id:ids.has(selected)?selected:null;
     mode='list';render();say(kind==='create'?'Персонаж сохранён. Теперь можно войти в город.':rows.length?'':'У вас пока нет персонажей.',kind==='create'?'ok':'');

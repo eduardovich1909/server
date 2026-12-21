@@ -1,7 +1,8 @@
 'use strict';
 const { RuleError, ownerId, requestId, personName, characterId } = require('./domain');
+const points=require('./spawns');
 const NS = 'regal:characters:';
-function install(mp, getStore, spawn, now = Date.now) {
+function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {spawnSelection=false} = {}) {
   const sessions=new Map(), activeOwners=new Map();
   function send(player, s, status, extra) {
     if (sessions.get(player)!==s) return;
@@ -13,7 +14,7 @@ function install(mp, getStore, spawn, now = Date.now) {
     sessions.set(player,s);
     player.dimension = player.id + 1;
     try {
-      s.owner = ownerId(player);
+      s.owner = resolveOwner(player);
       if (activeOwners.has(s.owner)) throw new RuleError('Этот тестовый аккаунт уже подключён.');
       activeOwners.set(s.owner,player);
     } catch (e) { s.blocked=e; }
@@ -44,12 +45,15 @@ function install(mp, getStore, spawn, now = Date.now) {
     s.busy=true;
     try {
       if(s.blocked) throw s.blocked;
-      const expected=({list:0,create:3,select:2})[kind];
+      const expected=({list:0,create:3,select:spawnSelection?3:2})[kind];
       if(args.length!==expected) throw new RuleError('Обновите меню персонажей и попробуйте ещё раз.');
       if(kind!=='list') requestId(args[0]);
       const first=kind==='create'?personName(args[1]):null;
       const last=kind==='create'?personName(args[2]):null;
       const id=kind==='select'?characterId(args[1]):null;
+      const spawnPoint=kind==='select' && spawnSelection ? args[2] : undefined;
+      if(kind==='select' && spawnSelection && !points.has(spawnPoint))
+        throw new RuleError('Выберите доступное место входа.');
       const store=await getStore();
       if(sessions.get(player)!==s) return;
       if(kind==='create') await store.create(s.owner,key,first,last);
@@ -58,7 +62,7 @@ function install(mp, getStore, spawn, now = Date.now) {
         if(sessions.get(player)!==s) return;
         // One authoritative spawn per connection. No account data comes from CEF.
         player.dimension=0;
-        try { spawn(player,found); }
+        try { spawn(player,found,{owner:s.owner,spawnPoint}); }
         catch(e){ player.dimension=player.id+1; throw e; }
         s.selected=found.id;
         send(player,s,'selected',Object.assign(response,{characterId:found.id}));
@@ -66,7 +70,7 @@ function install(mp, getStore, spawn, now = Date.now) {
         const list=await store.list(s.owner);
         if(sessions.get(player)!==s) return;
         s.characters=list;
-        send(player,s,'ready',response);
+        send(player,s,'ready',spawnSelection ? {...response,spawnPoints:points.publicPoints()} : response);
       }
     } catch(e) {
       if(!(e instanceof RuleError)) console.error('[Regal] Действие персонажа не выполнено:',kind);
@@ -79,6 +83,10 @@ function install(mp, getStore, spawn, now = Date.now) {
     if(s && activeOwners.get(s.owner)===player) activeOwners.delete(s.owner);
     sessions.delete(player);
   });
-  return {ready};
+  function selectedContext(player){
+    const s=sessions.get(player);
+    return s && s.selected && !s.blocked ? {owner:s.owner,characterId:s.selected} : null;
+  }
+  return {ready,selectedContext};
 }
 module.exports={install};
