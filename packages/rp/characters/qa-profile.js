@@ -11,8 +11,11 @@ const QA_FLAGS=Object.freeze({
 });
 function runtimeEnv(source,qa) {
   const env={...source};
-  if(!qa)delete env.REGAL_QA_DATABASE_URL;
-  else {
+  if(!qa) {
+    delete env.REGAL_QA_DATABASE_URL;
+    delete env.REGAL_QA_DIAGNOSTICS_ENABLED;
+    delete env.REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS;
+  } else {
     // Even when the operator has an ordinary server URL in their environment,
     // a QA child must not inherit it or fall back to that database.
     delete env.REGAL_TEST_DATABASE_URL;

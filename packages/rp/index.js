@@ -125,6 +125,17 @@ if(testUrl) {
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;
+    if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
+      const qa=require('./qa/diagnostics');
+      let config;
+      try {config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));} catch (_) {}
+      const profile=qa.options(process.env,config);
+      if(profile) {
+        const reports=qa.createReports();
+        qa.install(mp,{...profile,getContext:selectedContext,reports});
+        qa.marker(reports);
+      }
+    }
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
