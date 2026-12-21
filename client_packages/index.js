@@ -225,20 +225,25 @@ module.exports=function makePreview(mp,camera,notify) {
 'use strict';
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
-  let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null;
+  let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
+  function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
+  function deliver(raw){
+    if(ready)browser.call(ui+'state',raw);
+    else buffered=raw;
+  }
   function close() {
-    cancel(); const old=browser; browser=null; ready=false; pending=null;
+    cancel();cancelLoad();const old=browser;browser=null;ready=false;pending=null;buffered=null;
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
       if(ownsCursor) mp.gui.cursor.show(false,false);
       ownsCursor=false;
     }
   }
   function request(action,...args){
-    if(!browser || !ready || pending) return;
+    if(!browser || (!ready && action!=='read') || pending) return;
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
     pending=key; cancel();
-    timer=setTimeout(()=>{if(browser && pending===key){pending=null;browser.call(ui+'state',JSON.stringify({status:'error'}));}},8000);
+    timer=setTimeout(()=>{if(browser && pending===key){pending=null;deliver(JSON.stringify({status:'error'}));}},8000);
     mp.events.callRemote(ns+action,key,...args);
   }
   function read(){request('read');}
@@ -287,21 +292,28 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
       browser.inputEnabled=true; browser.mouseInputEnabled=true;
       mp.gui.cursor.show(true,true); ownsCursor=true;
-      timer=setTimeout(()=>{if(!ready) close();},10000);
+      loadTimer=setTimeout(()=>{if(!ready)close();},10000);
+      read(); // Overlap CEF load with the first authorized read.
     } catch { close(); }
   });
-  mp.events.add(ui+'ready',()=>{if(!browser || ready)return;cancel();ready=true;read();});
-  mp.events.add(ui+'retry',read);
+  mp.events.add(ui+'ready',()=>{
+    if(!browser || ready)return;
+    cancelLoad();ready=true;
+    if(buffered!==null){
+      const raw=buffered;buffered=null;deliver(raw);
+    }
+  });
+  mp.events.add(ui+'retry',()=>{if(ready)read();});
   mp.events.add(ui+'close',close);
   mp.events.add(ns+'thirst',value=>{
     if(browser && ready && Number.isInteger(value) && value>=0 && value<=100)browser.call(ui+'thirst',value);
   });
   mp.events.add(ns+'state',raw=>{
-    if(!browser || !ready || typeof raw!=='string' || raw.length>25000)return;
+    if(!browser || typeof raw!=='string' || raw.length>25000)return;
     let msg;try{msg=JSON.parse(raw);}catch{return;}
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
     if(msg.status==='ready' && (!Array.isArray(msg.items) || msg.items.length>100))return;
-    cancel();pending=null;browser.call(ui+'state',raw);
+    cancel();pending=null;deliver(raw);
   });
   for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,close);
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});

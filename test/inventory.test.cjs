@@ -59,3 +59,24 @@ test('movement is feature gated and uses only the authenticated selected charact
     const reply=JSON.parse(out.at(-1)[1][0]);assert.deepEqual(reply,{requestId:'r',status:'ready',items:[],version:'4',canMove:true,outcome:'moved'});
   }
 });
+
+test('inventory read starts while CEF loads, buffers only its correlated response, and drops it on close',()=>{
+  const install=require('../client_packages/regal/inventory-client');
+  const handlers={},sent=[],seen=[];
+  const mp={events:{add:(key,fn)=>handlers[key]=fn,callRemote:(...args)=>sent.push(args)},gui:{cursor:{visible:false,show(){}}},
+    browsers:{new:()=>({call:(...args)=>seen.push(args),destroy(){}})}};
+  install(mp);
+  const event=(name,...args)=>handlers['regal:inventory:'+name](...args);
+  const ui=(name,...args)=>handlers['regal:inventoryUI:'+name](...args);
+  const readyState=id=>JSON.stringify({requestId:id,status:'ready',items:[]});
+  event('open');
+  assert.equal(sent[0]?.[0],'regal:inventory:read');
+  ui('wear','2',1);ui('retry');assert.equal(sent.length,1);
+  event('state',readyState('wrong'));event('state',readyState(sent[0][1]));assert.equal(seen.length,0);
+  ui('ready');ui('ready');
+  assert.equal(sent.length,1);assert.deepEqual(seen,[['regal:inventoryUI:state',readyState(sent[0][1])]]);
+  ui('close');event('open');event('state',readyState(sent[1][1]));ui('close');
+  event('open');ui('ready');assert.equal(seen.length,1);
+  event('state',readyState(sent[2][1]));assert.equal(seen.length,2);
+  ui('close');
+});

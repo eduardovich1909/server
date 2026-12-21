@@ -19,8 +19,9 @@ test('I toggles only the owned inventory and never requests it while typing or i
  key();key();assert.deepEqual(out,[['regal:inventory:requestOpen']]);
  events['regal:inventory:open']();
  assert.equal(visible,true);assert.equal(seen.length,1);
+ assert.equal(out[1][0],'regal:inventory:read');
  key();assert.equal(seen[0].destroyed,true);assert.equal(visible,false);
- t+=600;key();assert.equal(out.length,2);
+ t+=600;key();assert.deepEqual(out[2],['regal:inventory:requestOpen']);assert.equal(out.length,3);
 });
 test('inventory open hotkey uses the existing selected ownership and a bounded server open',()=>{
  const events={},cmd={},results=[];

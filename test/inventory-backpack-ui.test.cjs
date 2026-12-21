@@ -44,6 +44,14 @@ test('server flag gates claim and wear; backpack has no slots until confirmed',(
  p.nodes['stow-bag'].events.click();
  assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:stow','3',1]);
  assert.equal(p.nodes['backpack-panel'].hidden,false);
+ assert.equal(p.nodes.status.textContent,'');
+ assert.equal(p.nodes['inventory-feedback'].hidden,true);
+ ready(p,{canBackpack:true,backpack:{equipped:false,items:[]},version:'4',outcome:'stowed'});
+ assert.equal(p.nodes.status.textContent,'');
+ assert.equal(p.nodes['backpack-panel'].hidden,true);
+ ready(p,{canBackpack:true,backpack:{equipped:true,items:[water]},version:'5',outcome:'not_empty'});
+ assert.match(p.nodes.status.textContent,/освободите/i);
+ assert.equal(p.nodes['inventory-feedback'].hidden,false);
 });
 test('atomic cross-grid keyboard and drag moves, cannot nest bags or remove a full one',()=>{
  const p=page();ready(p,{canBackpack:true,backpack:{equipped:true,items:[{...water,slot:30}]}});
