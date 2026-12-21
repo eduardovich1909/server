@@ -4,35 +4,36 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Regal RP · Персонажи</title><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
 </head><body>
-<main class="sheet" aria-label="Регистрационная палата Regal">
-  <header><span class="wordmark"><svg width="35" height="32" viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M4 3h22l10 9-7 9 10 12H27L15 17h8l3-4-4-3h-9L5 33H0z"/></svg> REGAL<span class="rp">RP</span></span><span class="edition">LOS SANTOS <i></i> CHARACTER REGISTRY</span></header>
-  <div class="columns">
-    <aside class="art" aria-hidden="true">
-      <div class="art-top"><span class="redline"></span> АРХИВ ГОРОДА</div>
-      <div class="city"><small>ШТАТ САН-АНДРЕАС</small><strong>Лос-Сантос<span>.</span></strong><div class="city-rule"></div><span class="city-caption">Город, в котором у тебя есть имя.</span></div>
-      <img class="map" src="district.svg" alt="">
-      <div class="coordinates">REGAL MUNICIPAL ARCHIVE <span>LS / SA</span></div>
-    </aside>
-    <section class="workspace" aria-labelledby="heading">
-      <div class="kicker"><span class="redline"></span><span id="eyebrow">ЛИЧНОЕ ДЕЛО</span></div>
-      <h1 id="heading" tabindex="-1">Персонажи</h1>
-      <p class="lead" id="lead">Выберите, кем войти в город.</p>
-      <div class="status" id="status" role="status" aria-live="polite">Загрузка персонажей…</div>
-      <div id="list" aria-label="Слоты персонажей"></div>
-      <form id="form" autocomplete="off" hidden>
-        <label for="first">Имя</label><input id="first" name="firstName" required minlength="2" maxlength="24" placeholder="Например, Артём" aria-describedby="hint">
-        <label for="last">Фамилия</label><input id="last" name="lastName" required minlength="2" maxlength="24" placeholder="Например, Хейз" aria-describedby="hint">
-        <p id="hint" class="hint">От 2 до 24 букв в каждом поле. Кириллица или латиница, допустим дефис внутри имени.</p>
-        <div class="actions"><button id="submit" class="primary" type="submit">Создать персонажа <span aria-hidden="true">→</span></button><button type="button" class="secondary" id="back">Назад</button></div>
-      </form>
-      <fieldset id="spawn-wrap" class="spawn-wrap" hidden>
-        <legend>Место входа</legend>
-        <div id="spawn-options" class="spawn-options"></div>
-        <p id="spawn-hint" class="hint" aria-live="polite"></p>
-      </fieldset>
-      <button id="play" class="primary full" type="button" hidden>Начать игру <span aria-hidden="true">→</span></button>
-      <button id="retry" class="secondary" type="button" hidden>Обновить список</button>
-    </section>
-  </div>
-  <footer><span><b>R</b> REGAL ROLEPLAY</span><span>РЕЕСТР ПЕРСОНАЖЕЙ <i></i> LS</span></footer>
+<main class="entry" aria-label="Персонажи Regal RP">
+  <header class="entry-brand">
+    <span class="wordmark"><svg width="35" height="32" viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M5 2h34l-5 18-10 5 10 10H23L13 23l-9 13H0l6-20h20l2-6H12z"/></svg> REGAL<sup>RP</sup></span>
+  </header>
+  <section class="workspace" aria-labelledby="heading">
+    <p class="kicker" id="eyebrow">Лос-Сантос</p>
+    <h1 id="heading" tabindex="-1">Персонажи</h1>
+    <p class="lead" id="lead">Выберите, кем войти в город.</p>
+    <ol class="entry-steps" id="entry-steps" aria-label="Этапы создания персонажа" hidden>
+      <li id="step-name">Имя</li><li id="step-look">Внешность</li><li id="step-place">Вход</li>
+    </ol>
+    <div class="status" id="status" role="status" aria-live="polite">Загрузка персонажей…</div>
+    <div class="roster" id="list" aria-label="Слоты персонажей"></div>
+    <form id="form" autocomplete="off" hidden>
+      <div class="name-fields">
+        <label for="first">Имя<input id="first" name="firstName" required minlength="2" maxlength="24" placeholder="Например, Артём" aria-describedby="hint"></label>
+        <label for="last">Фамилия<input id="last" name="lastName" required minlength="2" maxlength="24" placeholder="Например, Хейз" aria-describedby="hint"></label>
+      </div>
+      <p id="hint" class="hint">2–24 буквы. Кириллица или латиница, допустим дефис.</p>
+      <div class="actions">
+        <button id="submit" class="primary" type="submit"><span id="submit-label">Создать персонажа</span><span class="arrow" aria-hidden="true">→</span></button>
+        <button type="button" class="secondary" id="back">Назад</button>
+      </div>
+    </form>
+    <fieldset id="spawn-wrap" class="spawn-wrap" hidden>
+      <legend>Место входа</legend>
+      <div id="spawn-options" class="spawn-options"></div>
+      <p id="spawn-hint" class="hint" aria-live="polite"></p>
+    </fieldset>
+    <button id="play" class="primary full" type="button" hidden>Начать игру <span class="arrow" aria-hidden="true">→</span></button>
+    <button id="retry" class="secondary" type="button" hidden>Обновить список</button>
+  </section>
 </main></body></html>

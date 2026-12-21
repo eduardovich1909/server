@@ -3,6 +3,7 @@
   const U='regal:ui:', $=id=>document.getElementById(id);
   const api=window.mp;
   let rows=[],points=[],spawnId=null,selected=null,mode='loading',pending=null,timer=null,seq=0;
+  let guided=false,guidedArrival=false;
   const F=$('form'), L=$('list'), status=$('status'), retry=$('retry'), play=$('play');
   function say(message,kind=''){status.textContent=message;status.className='status '+kind;}
   const newid=()=>Date.now().toString(36)+'-'+(++seq).toString(36);
@@ -18,9 +19,14 @@
   function wait(kind,id){stop();pending={kind,id};timer=setTimeout(uncertain,12000);}
   function render(){
     const formMode=mode==='create', listMode=mode==='list', busy=Boolean(pending);
-    $('eyebrow').textContent=formMode?'НОВОЕ ЛИЧНОЕ ДЕЛО':'ЛИЧНОЕ ДЕЛО';
+    $('eyebrow').textContent=formMode?'Создание персонажа':'Лос-Сантос';
     $('heading').textContent=formMode?'Новый персонаж':'Персонажи';
-    $('lead').textContent=formMode?'Введите имя, по которому вас будут знать в городе.':'Выберите, кем войти в город.';
+    $('lead').textContent=formMode?(guided?'Начните с имени, затем настройте внешность.':'Введите имя, по которому вас будут знать в городе.'):(guidedArrival?(points.length?'Персонаж готов. Выберите место входа.':'Персонаж готов. Можно войти в город.'):'Выберите, кем войти в город.');
+    $('submit-label').textContent=guided?'К внешности':'Создать персонажа';
+    $('entry-steps').hidden=!(guided && (formMode || (listMode && guidedArrival)));
+    for(const id of ['step-name','step-look','step-place'])$(id).removeAttribute('aria-current');
+    if(guided && formMode)$('step-name').setAttribute('aria-current','step');
+    if(guided && listMode && guidedArrival)$('step-place').setAttribute('aria-current','step');
     F.hidden=!formMode;L.hidden=!listMode;play.hidden=!listMode || !selected;retry.hidden=!(mode==='error'||mode==='uncertain');
     const spawn=$('spawn-options');spawn.replaceChildren();
     $('spawn-wrap').hidden=!listMode || !selected || points.length===0;
@@ -45,15 +51,15 @@
       const item=node(active?'button':'div','slot'+(isSelected?' chosen':'')+(active?'':' unavailable'));
       item.appendChild(node('span','slot-number','0'+i));
       const body=node('span','slot-body');item.appendChild(body);
-      body.appendChild(node('span','slot-name',row?row.firstName+' '+row.lastName:i===3?'Дополнительный слот':i===next?'Создать персонажа':'Свободный слот'));
-      body.appendChild(node('span','slot-meta',row?(isSelected?'ВЫБРАН':'ПЕРСОНАЖ'):i===3?'ЗАКРЫТ · ПОКУПКА НЕДОСТУПНА':i===next?'НОВОЕ ЛИЧНОЕ ДЕЛО':'ПОСЛЕ СОЗДАНИЯ ПЕРВОГО'));
+      body.appendChild(node('span','slot-name',row?row.firstName+' '+row.lastName:i===3?'Третий слот':i===next?'Создать персонажа':'Свободный слот'));
+      body.appendChild(node('span','slot-meta',row?(isSelected?'Выбран':'Войти за персонажа'):i===3?'Заблокирован':i===next?(guided?'Имя, внешность и одежда':'Новый персонаж'):'Откроется после первого'));
       if(active){
         item.type='button';item.disabled=busy;
         item.appendChild(node('span','tail',row?(isSelected?'✓':'›'):'+'));
         item.lastChild.setAttribute('aria-hidden','true');
         if(row){
           item.setAttribute('aria-pressed',String(isSelected));
-          item.addEventListener('click',()=>{selected=row.id;say('');render();const first=$('spawn-options').querySelector(':checked');(first || play).focus();});
+          item.addEventListener('click',()=>{if(selected!==row.id)guidedArrival=false;selected=row.id;say('');render();const first=$('spawn-options').querySelector(':checked');(first || play).focus();});
         } else item.addEventListener('click',()=>{
           mode='create';say('');F.reset();['first','last'].forEach(k=>$(k).removeAttribute('aria-invalid'));render();$('first').focus();
         });
@@ -78,7 +84,7 @@
     const fields=[['first',a],['last',b]];let bad;
     for(const [k,v] of fields){const valid=shortName(v);$(k).setAttribute('aria-invalid',String(!valid));if(!valid&&!bad)bad=$(k);}
     if(bad){say('Проверьте имя и фамилию: 2–24 буквы одного алфавита, без пробелов.','error');bad.focus();return;}
-    const id=newid();wait('create',id);render();say('Сохраняем персонажа…');send('create',id,a,b);
+    const id=newid();wait('create',id);render();say(guided?'Открываем редактор внешности…':'Сохраняем персонажа…');send('create',id,a,b);
   });
   play.addEventListener('click',()=>{
     if(mode!=='list'||!selected||pending)return;
@@ -106,9 +112,13 @@
     points=s.spawnPoints || [];
     if(!points.some(p=>p.id===spawnId))spawnId=points[0]?.id || null;
     const kind=pending.kind;stop();const added=next.find(r=>!rows.some(o=>o.id===r.id));rows=next;
-    selected=(kind==='create'&&added)?added.id:ids.has(selected)?selected:null;
+    guided=s.creationEnabled===true;
+    const recommendation=typeof s.recommendedCharacterId==='string' && ids.has(s.recommendedCharacterId) ? s.recommendedCharacterId : null;
+    guidedArrival=guided && Boolean(recommendation);
+    selected=recommendation??((kind==='create'&&added)?added.id:ids.has(selected)?selected:null);
     mode='list';render();say(kind==='create'?'Персонаж сохранён. Теперь можно войти в город.':rows.length?'':'У вас пока нет персонажей.',kind==='create'?'ok':'');
-    if(kind==='create'&&!play.hidden)play.focus();else $('heading').focus();
+    if(guidedArrival){const first=$('spawn-options').querySelector(':checked');(first || play).focus();}
+    else if(kind==='create'&&!play.hidden)play.focus();else $('heading').focus();
   }
   if(api && typeof api.trigger==='function' && api.events && typeof api.events.add==='function'){
     api.events.add(U+'state',receive);refresh(true);

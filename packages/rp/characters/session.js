@@ -1,8 +1,9 @@
 'use strict';
 const { RuleError, ownerId, requestId, personName, characterId } = require('./domain');
 const points=require('./spawns');
-const NS = 'regal:characters:';
-function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {spawnSelection=false} = {}) {
+const NS = 'regal:characters:', CREATION='regal:creation:';
+function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {spawnSelection=false,creationEnabled=false} = {}) {
+  const catalog=creationEnabled ? require('../appearance/catalog') : null;
   const sessions=new Map(), activeOwners=new Map();
   function send(player, s, status, extra) {
     if (sessions.get(player)!==s) return;
@@ -28,7 +29,7 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
   }
   mp.events.add(NS+'hello', player => {
     const s=sessions.get(player);
-    if(!s || s.selected || now()-s.lastHello<1500) return;
+    if(!s || s.selected || s.draft || now()-s.lastHello<1500) return;
     s.lastHello=now(); player.call(NS+'open',[]);
   });
   async function handle(kind,player,args) {
@@ -56,6 +57,22 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
       const spawnPoint=choosePoint ? args[2] : undefined;
       if(choosePoint && !points.has(spawnPoint))
         throw new RuleError('Выберите доступное место входа.');
+      if(kind==='create' && catalog) {
+        if(s.completed && s.completed.key===key) {
+          if(s.completed.first!==first || s.completed.last!==last)
+            throw new RuleError('Этот запрос уже обработан с другим именем.');
+          showRegistry(player,s,s.completed.id);
+          return;
+        }
+        if(s.draft && (s.draft.key!==key || s.draft.first!==first || s.draft.last!==last))
+          throw new RuleError('Сначала завершите или отмените текущее создание.');
+        s.draft={key,first,last};
+        send(player,s,'draft',{...response,draftId:key,rev:0,look:{...catalog.defaults},options:catalog.choices(),render:catalog.renderCatalog()});
+        return;
+      }
+      if(kind==='select' && s.draft)throw new RuleError('Сначала завершите или отмените создание персонажа.');
+      // Refreshing from the registry recovers a draft acknowledgement lost on the way to CEF.
+      if(kind==='list' && s.draft)s.draft=null;
       const store=await getStore();
       if(sessions.get(player)!==s) return;
       if(kind==='create') await store.create(s.owner,key,first,last);
@@ -72,12 +89,77 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
         const list=await store.list(s.owner);
         if(sessions.get(player)!==s) return;
         s.characters=list;
-        send(player,s,'ready',spawnSelection ? {...response,spawnPoints:points.publicPoints()} : response);
+        send(player,s,'ready',{...response,
+          ...(spawnSelection?{spawnPoints:points.publicPoints()}:{}),
+          ...(catalog?{creationEnabled:true}:{})});
       }
     } catch(e) {
       if(!(e instanceof RuleError)) console.error('[Regal] Действие персонажа не выполнено:',kind);
       send(player,s,'error',Object.assign(response,{message:e instanceof RuleError ? e.message : 'Тестовый сервер временно недоступен. Повторите попытку.'}));
     } finally { s.busy=false; }
+  }
+  function showRegistry(player,s,id) {
+    if(sessions.get(player)!==s)return;
+    try { player.call(CREATION+'close',[]); } catch (_) { /* Retry can recover a lost ack. */ }
+    try { player.call(NS+'open',id===undefined?[]:[id]); } catch (_) { /* Durable data is still available on reconnect. */ }
+  }
+  function draftError(player,s,code,message) {
+    if(sessions.get(player)!==s)return;
+    const payload={code};
+    if(message)payload.message=message;
+    try {player.call(CREATION+'error',[JSON.stringify(payload)]);} catch (_) {}
+  }
+  if(catalog) {
+    mp.events.add(NS+'finish',async (player,...args)=>{
+      const s=sessions.get(player);
+      if(!s || s.blocked || s.selected || s.busy || !take(s))return;
+      const [key,raw]=args;
+      const draft=s.draft;
+      if(!draft || key!==draft.key) {
+        if(!draft && s.completed && key===s.completed.key && args.length===2)showRegistry(player,s,s.completed.id);
+        else if(draft)draftError(player,s,'INPUT','Черновик создания устарел.');
+        return;
+      }
+      let look;
+      try {
+        if(args.length!==2 || typeof raw!=='string' || raw.length>1024)throw Error('INPUT');
+        look=catalog.validate(JSON.parse(raw));
+      } catch (_) {draftError(player,s,'INPUT','Проверьте выбранную внешность.');return;}
+      const current=()=>sessions.get(player)===s && s.draft===draft && !s.selected && !s.blocked;
+      const canWrite=()=>current() && !draft.cancelRequested;
+      s.busy=true;
+      draft.finishing=true;
+      try {
+        const store=await getStore();
+        if(!canWrite())return;
+        const created=await store.createWithAppearance(s.owner,key,draft.first,draft.last,look,canWrite);
+        if(!current() || !created)return;
+        s.draft=null;
+        s.completed={...draft,id:created.id};
+        showRegistry(player,s,created.id);
+      } catch(e) {
+        if(canWrite())draftError(player,s,e instanceof RuleError?'INPUT':'UNAVAILABLE',
+          e instanceof RuleError?e.message:'Не удалось сохранить персонажа. Попробуйте ещё раз.');
+      } finally {
+        s.busy=false;
+        draft.finishing=false;
+        if(current() && draft.cancelRequested) {
+          s.draft=null;
+          showRegistry(player,s);
+        }
+      }
+    });
+    mp.events.add(NS+'cancelDraft',(player,...args)=>{
+      const s=sessions.get(player);
+      if(!s || s.blocked || s.selected || args.length!==1)return;
+      const [key]=args;
+      if(s.draft && s.draft.key===key) {
+        if(s.draft.finishing) {s.draft.cancelRequested=true;return;}
+        s.draft=null;
+        // Cancel is always possible even if an earlier click exhausted the request budget.
+        showRegistry(player,s);
+      } else if(!s.busy && !s.draft && s.completed && s.completed.key===key && take(s))showRegistry(player,s,s.completed.id);
+    });
   }
   for(const kind of ['list','create','select']) mp.events.add(NS+kind,(player,...args)=>handle(kind,player,args));
   mp.events.add('playerQuit',player=>{

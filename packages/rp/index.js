@@ -105,7 +105,7 @@ if(testUrl) {
   if(authFlag==='1') {
     // Character commands only see an initialized session after server-side authentication.
     let auth;
-    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection});
+    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;

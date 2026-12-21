@@ -128,3 +128,5 @@ kbd{font:650 12px RegalInter,system-ui,sans-serif;padding:4px 7px;background:#21
 .hair-grid .check{display:none;position:absolute;right:5px;top:5px;border-radius:100%;width:21px;height:21px;background:#d91b40;color:#fff}
 .hair-grid .check svg{width:21px;height:21px;stroke-width:2}
 .hair-grid [aria-pressed=true] .check{display:block}
+
+#entry-progress {margin:.3em 0 0;color:var(--cinematic-muted,#a1a1aa);font-size:clamp(11px,1.22vh,19px);font-weight:550;line-height:1.2;}

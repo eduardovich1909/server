@@ -45,3 +45,24 @@ test('spawn cards present authoritative labels and send only the chosen point ID
  a.e.play.fire('click');
  assert.deepEqual(a.req.at(-1).slice(2),[c.id,'legion']);
 });
+
+test('guided intake presents the appearance step without changing the existing create event',()=>{
+ const a=app();a.send({...ready(),creationEnabled:true});a.e.list.children[0].fire('click');
+ assert.equal(a.e['submit-label'].textContent,'К внешности');
+ assert.equal(a.e['entry-steps'].hidden,false);
+ a.e.first.value='Артём';a.e.last.value='Хейз';a.e.form.fire('submit');
+ assert.equal(a.req[1][0],'regal:ui:create');
+ assert.deepEqual(a.req[1].slice(2),['Артём','Хейз']);
+ assert.match(a.e.status.textContent,/редактор/);
+});
+
+test('roster only preselects a recommended owned character and asks for the arrival point',()=>{
+ const spawnPoints=[{id:'airport',label:'Аэропорт',hint:'Прибытие'}];
+ const unknown=app();unknown.send({...ready([c]),creationEnabled:true,recommendedCharacterId:'other',spawnPoints});
+ assert.equal(unknown.e.play.hidden,true);
+ const a=app();a.send({...ready([c]),creationEnabled:true,recommendedCharacterId:c.id,spawnPoints});
+ assert.equal(a.e.play.hidden,false);
+ assert.equal(a.e['spawn-wrap'].hidden,false);
+ assert.equal(a.e['step-place'].attrs['aria-current'],'step');
+ a.e.play.fire('click');assert.deepEqual(a.req[1].slice(2),[c.id,'airport']);
+});
