@@ -3,6 +3,7 @@
   const ui='regal:inventoryUI:', bridge=window.mp;
   const get=id=>document.getElementById(id);
   const grid=get('slots'),status=get('status'),count=get('count'),retry=get('retry'),close=get('close');
+  const feedback=get('inventory-feedback');
   const detailSlot=get('detail-slot'),detailIcon=get('detail-icon'),detailName=get('detail-name'),detailQuantity=get('detail-quantity');
   const drinkButton=get('drink'),drinkReason=get('drink-reason');
   const panel=get('backpack-panel'),bagGrid=get('bag-slots'),bagCount=get('bag-count');
@@ -54,11 +55,15 @@
     stowButton.disabled=!visible || pending || !!reason;
     stowReason.hidden=!reason;stowReason.textContent=reason;
   }
+  function report(text=''){
+    status.textContent=text;
+    feedback.hidden=!text;
+  }
   function message(text,retryable){
     current=null;pending=false;source=null;drag=null;cells=[];drinkFocus=false;drinkRequested=false;
     bagCells=[];wearSlot=null;bagAction=null;bagGrid.replaceChildren();bagGrid.setAttribute('aria-busy','false');
     grid.replaceChildren();grid.hidden=true;grid.setAttribute('aria-busy','false');
-    count.textContent='—';status.textContent=text;retry.hidden=!retryable;detail(null);
+    count.textContent='—';report(text);retry.hidden=!retryable;detail(null);
   }
   function error(){
     const recover=bagAction||bagCells.includes(document.activeElement)||drinkFocus||document.activeElement===drinkButton||document.activeElement===retry||cells.includes(document.activeElement);
@@ -66,14 +71,6 @@
     if(recover)retry.focus();
   }
   function span(cls,text){const e=document.createElement('span');e.className=cls;e.textContent=text;return e;}
-  function guide() {
-    if(current?.equipped && (current.bagSlots.size || current.slots.size))
-      return 'Перетащите вещь или выберите ячейки клавишей Enter.';
-    if(!current?.slots.size)return 'Пока нет предметов.';
-    if(!current.writable)return 'Просмотр личных вещей.';
-    if(current.slots.size===size)return 'Все ячейки заняты.';
-    return 'Перетащите вещь мышью или выберите две ячейки клавишей Enter.';
-  }
   function clearSource(){
     if(source)cellsIn(source.container)[source.slot-1]?.setAttribute('aria-pressed','false');
     source=null;
@@ -100,15 +97,15 @@
       if(!canSelect(container,item))return;
       const wasSelected=source?.slot===n && source.container===container;
       clearSource();
-      if(wasSelected){status.textContent=guide();return;}
+      if(wasSelected){report();return;}
       source={slot:n,container};cellsIn(container)[n-1].setAttribute('aria-pressed','true');
-      status.textContent=item.label+': выберите свободную ячейку.';
+      report(item.label+': выберите свободную ячейку.');
     } else if(source){
       if(container===bag && itemsIn(source.container).get(source.slot)?.item===bagKey){
-        status.textContent='Нельзя положить рюкзак в рюкзак.';return;
+        report('Нельзя положить рюкзак в рюкзак.');return;
       }
       if(!allowedRoute(source.container,container)){
-        status.textContent='Выберите свободную ячейку в рюкзаке.';return;
+        report('Выберите свободную ячейку в рюкзаке.');return;
       }
       move(source.container,source.slot,container,n);
     }
@@ -214,15 +211,13 @@
     bagCells=current.equipped?Array.from({length:bagSize},(_,i)=>makeCell(i+1,bag)):[];
     bagGrid.replaceChildren(...bagCells);bagGrid.setAttribute('aria-busy','false');
     grid.replaceChildren(...cells);grid.hidden=false;grid.setAttribute('aria-busy','false');retry.hidden=true;count.textContent=slots.size+' / '+size;
-    const notes={moved:'Предмет перемещён.',replayed:'Перемещение уже выполнено.',stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',drank:'Выпито. Жажда уменьшилась.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':'Сейчас нельзя выпить воду.',
-      equipped:'Рюкзак надет.',stowed:'Рюкзак снят.',not_backpack:'В этой ячейке нет рюкзака.',
-      already_equipped:'Рюкзак уже надет.',not_equipped:'Рюкзак не надет.',not_empty:'Сначала освободите рюкзак.',
-      no_slot:'Нужна свободная ячейка в инвентаре.',nested:'Нельзя положить рюкзак в рюкзак.',
-      granted:'Рюкзак добавлен в инвентарь.'};
-    status.textContent=m.outcome==='replayed' && (drinkRequested || previousBagAction)?'Действие уже выполнено.':
-      m.outcome==='full' && previousBagAction?'Нужна свободная ячейка в инвентаре.':
+    const notes={stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':'Сейчас нельзя выпить воду.',
+      not_backpack:'В этой ячейке нет рюкзака.',already_equipped:'Рюкзак уже надет.',
+      not_equipped:'Рюкзак не надет.',not_empty:'Сначала освободите рюкзак.',
+      no_slot:'Нужна свободная ячейка в инвентаре.',nested:'Нельзя положить рюкзак в рюкзак.'};
+    report(m.outcome==='full' && previousBagAction?'Нужна свободная ячейка в инвентаре.':
       m.outcome==='empty' && drinkRequested?'В этой ячейке больше нет воды.':
-      Object.prototype.hasOwnProperty.call(notes,m.outcome)?notes[m.outcome]:guide();
+      Object.prototype.hasOwnProperty.call(notes,m.outcome)?notes[m.outcome]:'');
     drinkRequested=false;
     detail(restoreDrink && previousDrinkSlot!==null?previousDrinkSlot:
       slots.has(focusSlot)?focusSlot:slots.keys().next().value);
@@ -238,42 +233,42 @@
       else cells[(previousDrinkSlot??focusSlot)-1]?.focus();
     }
   }
-  function submit(action,args,text,button=null,slot=null){
+  function submit(action,args,button=null,slot=null){
     if(!bridge || !current || pending)return;
     if(action!=='move')bagAction={button,slot};
     clearSource();pending=true;renderDrink();renderBag();grid.setAttribute('aria-busy','true');
     if(current.equipped)bagGrid.setAttribute('aria-busy','true');
-    status.textContent=text;
+    report();
     try{bridge.trigger(ui+action,...args);}catch(_){error();}
   }
   function move(from,a,to,b){
     if(!validTransfer(from,a,to,b))return;
-    if(from===personal && to===personal)submit('move',[current.version,a,b],'Сохранение перемещения…');
-    else submit('bagMove',[current.version,from,a,to,b],'Сохранение перемещения…');
+    if(from===personal && to===personal)submit('move',[current.version,a,b]);
+    else submit('bagMove',[current.version,from,a,to,b]);
   }
   wearButton.addEventListener('click',()=>{
     if(!current?.canBackpack || current.equipped || wearSlot===null)return;
-    submit('wear',[current.version,wearSlot],'Надеваем рюкзак…',wearButton,wearSlot);
+    submit('wear',[current.version,wearSlot],wearButton,wearSlot);
   });
   stowButton.addEventListener('click',()=>{
     if(!current?.equipped || current.bagSlots.size)return;
     const free=freePersonal();if(free===null)return;
-    submit('stow',[current.version,free],'Снимаем рюкзак…',stowButton,free);
+    submit('stow',[current.version,free],stowButton,free);
   });
   claimButton.addEventListener('click',()=>{
     if(current?.claimAvailable!==true)return;
-    submit('claimBag',[],'Получаем рюкзак…',claimButton);
+    submit('claimBag',[],claimButton);
   });
   drinkButton.addEventListener('click',()=>{
     if(!bridge || !current?.canDrink || pending || current.thirst===100 || current.slots.get(drinkSlot)?.item!=='water')return;
     drinkFocus=document.activeElement===drinkButton;drinkRequested=true;
     clearSource();pending=true;renderDrink();renderBag();grid.setAttribute('aria-busy','true');
-    status.textContent='Пьём воду…';
+    report();
     try{bridge.trigger(ui+'drink',current.version,drinkSlot);}catch(_){error();}
   });
   close.addEventListener('click',()=>{if(bridge)bridge.trigger(ui+'close');});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(bridge)bridge.trigger(ui+'close');}});
-  retry.addEventListener('click',()=>{if(bridge){message('Загрузка вещей…',false);close.focus();bridge.trigger(ui+'retry');}});
+  retry.addEventListener('click',()=>{if(bridge){message('',false);close.focus();bridge.trigger(ui+'retry');}});
   function updateThirst(value){
     if(!current?.canDrink || !Number.isInteger(value) || value<0 || value>100)return;
     current.thirst=value;renderDrink();

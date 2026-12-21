@@ -50,7 +50,8 @@ test('drink sends exactly one slot/revision without optimistic quantity updates 
   p.nodes.drink.events.click();
   assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:drink','3',8]);
   ready(p,{version:'4',thirst:100,outcome:'drank',items:[{...water,quantity:1},other]});
-  assert.match(p.nodes.status.textContent,/Выпито/i);
+  assert.equal(p.nodes['inventory-feedback'].hidden,true);
+  assert.equal(p.nodes.status.textContent,'');
   assert.equal(p.nodes['detail-quantity'].textContent,'Количество: 1');
   assert.equal(p.nodes.drink.disabled,true);
 });
