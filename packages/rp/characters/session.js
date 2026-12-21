@@ -45,14 +45,16 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
     s.busy=true;
     try {
       if(s.blocked) throw s.blocked;
-      const expected=({list:0,create:3,select:spawnSelection?3:2})[kind];
+      // A client still using the old menu may omit the point and arrive at the airport.
+      const choosePoint=kind==='select' && spawnSelection && args.length===3;
+      const expected=({list:0,create:3,select:choosePoint?3:2})[kind];
       if(args.length!==expected) throw new RuleError('Обновите меню персонажей и попробуйте ещё раз.');
       if(kind!=='list') requestId(args[0]);
       const first=kind==='create'?personName(args[1]):null;
       const last=kind==='create'?personName(args[2]):null;
       const id=kind==='select'?characterId(args[1]):null;
-      const spawnPoint=kind==='select' && spawnSelection ? args[2] : undefined;
-      if(kind==='select' && spawnSelection && !points.has(spawnPoint))
+      const spawnPoint=choosePoint ? args[2] : undefined;
+      if(choosePoint && !points.has(spawnPoint))
         throw new RuleError('Выберите доступное место входа.');
       const store=await getStore();
       if(sessions.get(player)!==s) return;

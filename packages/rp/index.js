@@ -59,7 +59,9 @@ function spawn(player, character, context) {
 }
 // Bootstrap-only mode never requires pg, touches storage, or opens a modal.
 const testUrl=typeof process!=='undefined' && process.env.REGAL_TEST_DATABASE_URL;
-const spawnSelection=typeof process!=='undefined' && process.env.REGAL_SPAWN_SELECTION==='1';
+// The character menu offers a spawn choice without a separate launch setting.
+const spawnFlag=typeof process!=='undefined'?process.env.REGAL_SPAWN_SELECTION:undefined;
+const spawnSelection=spawnFlag===undefined || spawnFlag==='' || spawnFlag==='1';
 const authFlag=typeof process!=='undefined' && process.env.REGAL_AUTH_ENABLED;
 if(authFlag && authFlag!=='0' && authFlag!=='1') throw new Error('REGAL_AUTH_ENABLED must be 0 or 1.');
 if(authFlag==='1' && !testUrl) throw new Error('REGAL_AUTH_ENABLED requires REGAL_TEST_DATABASE_URL.');
