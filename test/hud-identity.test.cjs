@@ -168,3 +168,19 @@ test('HUD displays clock and localized weather separately; hides unknown or malf
   assert.equal(nodes['world-info'].hidden,true);
   assert.equal(nodes.hud.hidden,true);
 });
+
+test('driver HUD shows B and a truthful seatbelt state only when its input is supported',()=>{
+  const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:'',value:0,attributes:{},
+    setAttribute(k,v){this.attributes[k]=v;}};}};
+  vm.runInNewContext(src('client_packages/regal/hud/app.js'),{document,mp:{events:{add:(k,f)=>handlers[k]=f}}});
+  handlers[FRAME](snap);
+  const c=data=>handlers['regal:hud:context'](JSON.stringify(data));
+  c({vehicle:{speed:0,belted:false}});
+  assert.equal(nodes['belt-state'].hidden,false);
+  assert.equal(nodes['belt-state'].attributes['aria-label'],'Ремень не пристёгнут');
+  c({vehicle:{speed:88,belted:true}});
+  assert.equal(nodes['belt-state'].attributes['aria-label'],'Ремень пристёгнут');
+  c({vehicle:{speed:88,belted:'true'}});
+  assert.equal(nodes['belt-state'].hidden,true);
+  c({});assert.equal(nodes.instrument.hidden,true);
+});
