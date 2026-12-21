@@ -226,6 +226,7 @@ module.exports=function makePreview(mp,camera,notify) {
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
+  let groundEnabled=false, ground=null, queued=null, lastGround=-Infinity;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
   function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
   function deliver(raw){
@@ -233,17 +234,19 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     else buffered=raw;
   }
   function close() {
-    cancel();cancelLoad();const old=browser;browser=null;ready=false;pending=null;buffered=null;
+    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;buffered=null;
+    const notify=groundEnabled;groundEnabled=false;ground=null;
+    try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
       if(ownsCursor) mp.gui.cursor.show(false,false);
       ownsCursor=false;
     }
   }
   function request(action,...args){
-    if(!browser || (!ready && action!=='read') || pending) return;
+    if(!browser || (!ready && action!=='read') || pending || queued!==null) return;
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
     pending=key; cancel();
-    timer=setTimeout(()=>{if(browser && pending===key){pending=null;deliver(JSON.stringify({status:'error'}));}},8000);
+    timer=setTimeout(()=>{if(browser && pending===key){pending=null;ground=null;deliver(JSON.stringify({status:'error'}));}},8000);
     mp.events.callRemote(ns+action,key,...args);
   }
   function read(){request('read');}
@@ -259,6 +262,20 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   const revision=v=>typeof v==='string' && /^(?:0|[1-9][0-9]{0,18})$/.test(v);
   const slotIn=(container,n)=>Number.isInteger(n) && n>=1 &&
     (container==='personal'?n<=100:container==='backpack' && n<=30);
+  const dropId=v=>typeof v==='string' && /^[1-9][0-9]{0,18}$/.test(v) &&
+    (v.length<19 || v<='9223372036854775807');
+  for(const action of ['groundDrop','groundPick']){
+    mp.events.add(ui+action,(...args)=>{
+      if(args.length!==(action==='groundPick'?3:2) || !groundEnabled || !ground)return;
+      const [v,slot,id]=args;
+      if(v!==ground.version || !slotIn('personal',slot))return;
+      if(action==='groundPick' && (!dropId(id) || !ground.ids.has(id)))return;
+      if(!browser || !ready || pending || queued!==null)return;
+      const send=()=>{queued=null;lastGround=now();request(action,...args);};
+      const wait=300-(now()-lastGround);
+      if(wait>0)queued=setTimeout(send,wait);else send();
+    });
+  }
   for(const action of ['wear','stow']){
     mp.events.add(ui+action,(...args)=>{
       if(args.length===2 && revision(args[0]) && slotIn('personal',args[1]))request(action,...args);
@@ -285,8 +302,9 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       lastOpen=t;mp.events.callRemote(ns+'requestOpen');
     } catch(_) { /* A missing focus API or disconnected client must not open another menu. */ }
   });
-  mp.events.add(ns+'open',()=>{
+  mp.events.add(ns+'open',enabled=>{
     if(browser || isMenuOpen() || mp.gui.cursor.visible) return;
+    groundEnabled=enabled===true;
     try {
       focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
@@ -313,6 +331,12 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     let msg;try{msg=JSON.parse(raw);}catch{return;}
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
     if(msg.status==='ready' && (!Array.isArray(msg.items) || msg.items.length>100))return;
+    ground=null;
+    if(groundEnabled && msg.status==='ready' && revision(msg.version) && msg.ground?.status==='ready' &&
+      Array.isArray(msg.ground.items) && msg.ground.items.length<=30 && msg.ground.items.every(item=>dropId(item?.dropId))){
+      const ids=new Set(msg.ground.items.map(item=>item.dropId));
+      if(ids.size===msg.ground.items.length)ground={version:msg.version,ids};
+    }
     cancel();pending=null;deliver(raw);
   });
   for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,close);

@@ -126,3 +126,80 @@ footer{justify-content:flex-start;gap:8px;align-items:baseline;border-top:1px so
 @media(max-height:820px){.inventory-shell{--cell:clamp(34px,7.8vh,72px)}.has-backpack .inventory-shell{--split-cell:clamp(34px,min(5vw,7.75vh),76px)}}
 @media(max-width:800px){.has-backpack .inventory-shell{width:94vw;--split-cell:clamp(27px,min(7.5vw,7.4vh),66px);--split-gap:4px}.has-backpack .inventory,.backpack-panel{padding:8px}.bag-heading .item-glyph{width:23px;height:23px;padding:1px}.bag-heading::after{left:33px}}
 @media(max-width:410px){.has-backpack .inventory-shell{gap:6px;--split-cell:clamp(19px,6.65vw,27px);--split-gap:3px}.has-backpack .inventory,.backpack-panel{padding:6px}.bag-heading .item-glyph{display:none}.bag-heading::after{left:0}.has-backpack .slot .index{left:2px;top:2px}}
+
+/* Figma B: real ground snapshot only. Leave the game scene in the centre untouched. */
+.has-ground{background:transparent}
+.has-ground .inventory-shell{
+  --u:min(1px,calc(100vh / 1080),calc(100vw / 960));
+  --left-width:calc(392 * var(--u));--right-width:calc(448 * var(--u));
+  --ground-gap:calc(8 * var(--u));--safe-edge:clamp(8px,5.83vw,112px);
+  display:grid;position:fixed;inset:calc(170 * var(--u)) var(--safe-edge) auto;top:calc(170 * var(--u));
+  width:auto;grid-template-columns:var(--left-width) var(--right-width);
+  grid-template-areas:"ground personal" "bag personal";
+  grid-template-rows:calc(273 * var(--u)) auto;row-gap:calc(69 * var(--u));align-items:start;
+  justify-content:space-between;pointer-events:none;
+}
+.has-ground .ground-panel{grid-area:ground}
+.has-ground .backpack-panel{grid-area:bag}
+.has-ground .inventory{grid-area:personal;position:relative}
+.has-ground :is(.ground-panel,.backpack-panel,.inventory){
+  --gap:var(--ground-gap);--cell:calc(65 * var(--u));width:100%;min-width:0;
+  padding:calc(14 * var(--u));border:1px solid #ffffff30;border-radius:calc(9 * var(--u));
+  background:#1011179e;box-shadow:none;pointer-events:auto;
+}
+.has-ground .inventory{--cell:calc(76 * var(--u));overflow:visible}
+.has-ground .inventory-body{display:block}
+.has-ground .brand,.has-ground .capacity span,.has-ground .bag-heading .item-glyph,
+.has-ground .detail .portrait,.has-ground .detail .eyebrow,.has-ground .slot .index{display:none}
+.has-ground .masthead{position:fixed;right:var(--safe-edge);bottom:4.5vh;margin:0;pointer-events:auto;z-index:1}
+.has-ground .close{background:#1011179e;border-color:#ffffff30}
+.has-ground :is(.heading,.bag-heading,.ground-heading){
+  display:flex;align-items:center;justify-content:space-between;gap:4px;
+  min-height:calc(39 * var(--u));padding:0 0 calc(10 * var(--u));margin:0 0 calc(15 * var(--u));
+  border-bottom:1px solid #ffffff29;position:relative;
+}
+.has-ground :is(.heading,.bag-heading,.ground-heading)::after{
+  position:absolute;content:"";bottom:-1px;left:0;width:calc(43 * var(--u));height:2px;background:#d6293e;
+}
+.has-ground :is(.heading h1,.bag-heading h2,.ground-heading h2){
+  color:#f5f5f8;font-size:max(12px,calc(24 * var(--u)));font-weight:730;line-height:1.04;letter-spacing:-.025em;margin:0;
+}
+.has-ground :is(.capacity strong,.bag-heading strong,.ground-heading strong){
+  color:#d5d6df;font-weight:500;white-space:nowrap;font-size:max(10px,calc(16 * var(--u)));font-variant-numeric:tabular-nums;margin:0;
+}
+.has-ground .slots{
+  gap:var(--gap);height:calc(var(--cell)*8 + var(--gap)*7 + 2px);padding-right:calc(5 * var(--u));
+  scrollbar-color:#a62d45 transparent;
+}
+.has-ground #ground-slots{height:calc(var(--cell)*2 + var(--gap) + 2px)}
+.has-ground #bag-slots{height:calc(var(--cell)*6 + var(--gap)*5 + 2px);overflow:auto}
+.has-ground .slots::-webkit-scrollbar-thumb{background:#a62d45}
+.has-ground .slot{aspect-ratio:auto;height:var(--cell);border-radius:calc(6 * var(--u));background:#0d0e14a6;border-color:#ffffff2e}
+.has-ground .slot.used{background:#2b1d28bf;border-color:#ad4059;color:#f6e8ed}
+.has-ground .slot[aria-pressed=true],.has-ground .slot.drop-target{border-color:#d6293e;background:#492831;box-shadow:inset 0 0 0 1px #d6293e}
+.has-ground .slot .item-glyph{width:37%;height:37%}
+.has-ground .slot .qty{font-size:max(8px,calc(12 * var(--u)));bottom:3px;right:4px}
+.has-ground .ground-actions,.has-ground .detail{
+  display:flex;align-items:center;gap:5px 8px;justify-content:space-between;
+  min-height:calc(47 * var(--u));padding:calc(6 * var(--u)) 0 0;margin-top:calc(8 * var(--u));border:0;
+  border-top:1px solid #ffffff29;background:none;border-radius:0;
+}
+.has-ground .detail{flex-wrap:wrap}
+.has-ground :is(.detail h2,.detail-quantity,.ground-actions span){font-size:max(10px,calc(14 * var(--u)));margin:0}
+.has-ground .ground-actions span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.has-ground :is(#pick-ground,.detail .bag-button,.bag-actions .bag-button,.drink,.claim){
+  margin:0;width:auto;padding:calc(6 * var(--u)) calc(12 * var(--u));border:1px solid #ff304f68;
+  border-radius:4px;background:#8d293d;color:#fff;font-size:max(10px,calc(13 * var(--u)));font-weight:700;white-space:nowrap;
+}
+.has-ground :is(#pick-ground,.detail .bag-button,.bag-actions .bag-button,.drink,.claim):disabled{background:#34353b;border-color:#ffffff30;color:#d0d0d4}
+.has-ground .bag-actions{margin-top:calc(6 * var(--u))}
+.has-ground .ground-panel{min-height:calc(273 * var(--u))}
+.has-ground .backpack-panel{max-height:calc(100vh - 512 * var(--u) - 12px);overflow:auto}
+.has-ground .bag-actions .drink-reason{font-size:max(9px,calc(11 * var(--u)))}
+.has-ground .ground-actions{min-height:calc(42 * var(--u))}
+.has-ground .ground-actions button{min-width:calc(108 * var(--u))}
+.has-ground .slot:not(.used){background:#15161ac2}
+.has-ground .close{border:0;background:transparent;color:#fff;padding-inline:0;font-size:max(10px,calc(14 * var(--u)))}
+.has-ground .close:hover{text-decoration:underline}
+.has-ground .close span{display:none}
+.has-ground .close::after{content:"Закрыть"}
