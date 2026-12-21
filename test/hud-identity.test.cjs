@@ -6,16 +6,16 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const src = p => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 const HUD='regal:hud:identity', FRAME='regal:hud:draw';
-function bootstrap(withDb) {
+function bootstrap(withDb,env={}) {
   const timers=new Map();let nextTimer=0;
-  const events={}, order=[], store={select:async(owner,id)=>owner==='6062'&&id==='5'?{id,firstName:'Анна',lastName:'Север',owner_id:'private'}:Promise.reject(Error())};
-  const mp={events:{add:(k,f)=>events[k]=f,addCommand(){}},joaat:()=>1,Vector3:class{}};
+  const events={}, order=[], store={list:async()=>[{id:'5',slot:1,firstName:'Анна',lastName:'Север'}],select:async(owner,id)=>owner==='6062'&&id==='5'?{id,firstName:'Анна',lastName:'Север',owner_id:'private'}:Promise.reject(Error())};
+  const mp={events:{add:(k,f)=>events[k]=f,addCommand(){}},joaat:()=>1,Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}}};
   const modules={'./characters/spawns': require('../packages/rp/characters/spawns'), './characters/session': require('../packages/rp/characters/session'), './characters/database':{connect:()=>({store:async()=>store})}};
-  vm.runInNewContext(src('packages/rp/index.js'),{mp,console,process:{env:withDb?{REGAL_TEST_DATABASE_URL:'stub'}:{}},require:k=>modules[k],
+  vm.runInNewContext(src('packages/rp/index.js'),{mp,console,process:{env:withDb?{REGAL_TEST_DATABASE_URL:'stub',...env}:env},require:k=>modules[k],
     setInterval(f,ms){timers.set(++nextTimer,{f,ms});return nextTimer;},clearInterval(id){timers.delete(id);}
   });
   function player(id) {
-    const p={id,rgscId:'6062',name:'Not a character',spawn:()=>order.push('spawn'),outputChatBox(){},calls:[],call(k,args){this.calls.push([k,...args]);order.push(k);}};
+    const p={id,rgscId:'6062',name:'Not a character',spawn:position=>{p.position=position;order.push('spawn');},outputChatBox(){},calls:[],call(k,args){this.calls.push([k,...args]);order.push(k);}};
     return p;
   }
   return {events,order,player,timers,tick(){for(const t of timers.values())t.f();}};
@@ -27,7 +27,7 @@ test('bootstrap sends only the spawned player their real session ID; no account 
   assert.deepEqual(JSON.parse(one.calls[0][1]),{v:1,sessionId:0});
   const bad=player(undefined);events.playerReady(bad);assert.deepEqual(bad.calls,[]);
 });
-test('DB mode sends no identity in registry; successful owned selection adds DB name, never replays spawn',async()=>{
+test('legacy selection in the default DB mode spawns once at the airport and shows the DB name',async()=>{
   const {events,order,player}=bootstrap(true),p=player(17);events.playerReady(p);
   assert.deepEqual(order,['regal:characters:open']);
   await events['regal:characters:select'](p,'req:1','5');
@@ -35,6 +35,26 @@ test('DB mode sends no identity in registry; successful owned selection adds DB 
   const sent=p.calls.filter(([k])=>k===HUD);
   assert.equal(sent.length,1);assert.deepEqual(JSON.parse(sent[0][1]),{v:1,sessionId:17,name:'Анна Север'});
   assert.equal(order.filter(s=>s==='spawn').length,1);assert.ok(order.indexOf('spawn')<order.indexOf(HUD));
+  const {x,y,z}=require('../packages/rp/characters/spawns').position('airport');
+  assert.deepEqual({...p.position},{x,y,z});
+});
+test('default server shows both spawn cards before password auth is enabled and selects Legion Square',async()=>{
+  const {events,player}=bootstrap(true),p=player(17);events.playerReady(p);
+  assert.equal(p.calls[0][0],'regal:characters:open');
+  await events['regal:characters:list'](p);
+  const state=JSON.parse(p.calls.at(-1)[1]);
+  assert.deepEqual(state.spawnPoints.map(x=>x.id),['airport','legion']);
+  await events['regal:characters:select'](p,'default','5','legion');
+  const {x,y,z}=require('../packages/rp/characters/spawns').position('legion');
+  assert.deepEqual({...p.position},{x,y,z});
+});
+test('explicit opt-out keeps the legacy airport-only menu and accepts the legacy request',async()=>{
+  const {events,player}=bootstrap(true,{REGAL_SPAWN_SELECTION:'0'}),p=player(17);events.playerReady(p);
+  await events['regal:characters:list'](p);
+  assert.equal(JSON.parse(p.calls.at(-1)[1]).spawnPoints,undefined);
+  await events['regal:characters:select'](p,'legacy','5');
+  const {x,y,z}=require('../packages/rp/characters/spawns').position('airport');
+  assert.deepEqual({...p.position},{x,y,z});
 });
 test('HUD transport failure cannot roll back the completed spawn or permit a second selection',async()=>{
   const {events,order,player}=bootstrap(true),p=player(17),call=p.call.bind(p);
