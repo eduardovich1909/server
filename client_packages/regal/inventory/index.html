@@ -1,13 +1,43 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>Личный инвентарь · Regal RP</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
-<body><main role="dialog" aria-modal="true" aria-labelledby="heading">
-<header><div class="brand"><i aria-hidden="true"></i>REGAL <b>RP</b></div><button id="close" aria-label="Закрыть инвентарь">Закрыть <kbd>ESC</kbd></button></header>
-<div class="headline"><div><p class="eyebrow">ЛИЧНОЕ ХРАНИЛИЩЕ</p><h1 id="heading">Инвентарь</h1></div><p class="capacity">Занято слотов<strong id="count">—</strong></p></div>
-<p id="status" role="status" aria-live="polite">Загрузка вещей…</p>
-<button id="retry" hidden>Повторить запрос</button>
-<form id="transfer" hidden aria-label="Перемещение предмета"><label>Из слота<select id="source"></select></label><label>В слот<input id="target" type="number" min="1" max="100" step="1" autocomplete="off"></label><button id="submit" type="submit">Переместить</button></form>
-<ol id="slots" aria-label="Слоты личного инвентаря" tabindex="0" hidden></ol>
-<footer><span class="dot"></span>Личные вещи<span class="mode" id="mode">Только просмотр</span></footer>
+<title>Инвентарь · Regal RP</title>
+<link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css">
+<link rel="stylesheet" href="style.css"><script defer src="app.js"></script>
+</head><body>
+<svg class="symbol-bank" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol viewBox="0 0 40 40" id="item-water"><path d="M17 7h6v5l3 4v14a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3V16l3-4zM17 9h6M14 24c3-2 7 2 12 0"/><path d="M20 17c-1.6 1.8-2.7 2.9-2.7 4.3a2.7 2.7 0 0 0 5.4 0c0-1.4-1.1-2.5-2.7-4.3Z"/></symbol>
+  <symbol viewBox="0 0 40 40" id="item-bandage"><rect x="7" y="13" width="26" height="14" rx="5" transform="rotate(-37 20 20)"/><path d="M15 16l7 10m-3-13 7 10M13 21l.1.1m14-2 .1.1"/></symbol>
+  <symbol viewBox="0 0 40 40" id="item-toolkit"><rect x="7" y="15" width="26" height="17" rx="3"/><path d="M15 15v-3a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3M7 22h26M16 21v4h8v-4"/></symbol>
+  <symbol viewBox="0 0 40 40" id="item-generic"><path d="m8 14 12-6 12 6v13l-12 6-12-6zM8 14l12 6 12-6M20 20v13M14 11l12 6"/></symbol>
+</svg>
+<main class="inventory" role="dialog" aria-modal="true" aria-labelledby="heading">
+  <header class="masthead">
+    <div class="brand">
+      <svg viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M5 2h34l-5 18-10 5 10 10H23L13 23l-9 13H0l6-20h20l2-6H12z"/></svg>
+      REGAL<span>RP</span>
+    </div>
+    <button id="close" type="button" class="close" aria-label="Закрыть инвентарь"><kbd>ESC</kbd><span aria-hidden="true">×</span></button>
+  </header>
+  <div class="heading">
+    <h1 id="heading">Инвентарь</h1>
+    <div class="capacity"><strong id="count">—</strong><span>Занято слотов</span></div>
+  </div>
+  <div class="inventory-body">
+    <section class="storage" aria-label="Личные вещи">
+      <div id="slots" class="slots" role="group" aria-label="Ячейки личного инвентаря" hidden></div>
+      <button id="retry" class="retry" type="button" hidden>Повторить запрос</button>
+    </section>
+    <aside class="detail" aria-label="Выбранная ячейка">
+      <span class="eyebrow" id="detail-slot">Личные вещи</span>
+      <div class="portrait" id="detail-icon" aria-hidden="true"></div>
+      <h2 id="detail-name">Выберите ячейку</h2>
+      <p class="detail-quantity" id="detail-quantity"></p>
+    </aside>
+  </div>
+  <footer>
+    <span class="status-dot" aria-hidden="true"></span>
+    <p id="status" role="status" aria-live="polite">Загрузка вещей…</p>
+  </footer>
 </main></body></html>
