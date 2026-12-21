@@ -41,6 +41,12 @@ async function prepareBackpacks(c) {
 function claim(c,owner,id) {
   return require('./grants').grantFirstAvailable(c,{owner,characterId:id,eventKey:STARTER,item:ITEM,quantity:1});
 }
+async function readEquipped(c,owner,id) {
+  const {rows}=await c.query('SELECT COALESCE(h.version,0)::text AS version, e.character_id IS NOT NULL AS equipped '+
+    'FROM regal_characters c LEFT JOIN regal_inventory_heads h ON h.character_id=c.id '+
+    'LEFT JOIN regal_backpack_equipment e ON e.character_id=c.id WHERE c.id=$1 AND c.owner_id=$2',[id,owner]);
+  return rows[0]||null;
+}
 const slot=(box,n)=>Number.isInteger(n) && n>=1 && (box===PERSONAL?n<=100:box===BAG && n<=30);
 function valid(action,key,version,args) {
   if(typeof key!=='string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(key) ||
@@ -108,4 +114,4 @@ async function mutate(c,owner,id,action,key,version,args,active=()=>true) {
     return {code};
   });
 }
-module.exports={prepareBackpacks,claim,mutate,valid,STARTER};
+module.exports={prepareBackpacks,claim,mutate,valid,readEquipped,STARTER};

@@ -41,6 +41,7 @@ async function forStore(getStore,allowMove,allowDrink,allowBackpack) {
           drink:(owner,id,...args)=>water.drink(store.connection,owner,id,...args),
           bag:(owner,id,...args)=>backpack.mutate(store.connection,owner,id,...args),
           claimBag:(owner,id)=>backpack.claim(store.connection,owner,id),
+          backpackEquipped:(owner,id)=>backpack.readEquipped(store.connection,owner,id),
           thirst:(owner,id)=>water.readThirst(store.connection,owner,id),
           advanceThirst:(owner,id,active)=>water.advanceThirst(store.connection,owner,id,active)};
       }).catch(error=>{byMode.delete(mode);throw error;});
@@ -48,7 +49,7 @@ async function forStore(getStore,allowMove,allowDrink,allowBackpack) {
   }
   return byMode.get(mode);
 }
-function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, allowBackpack=false, onThirst=()=>{},
+function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, allowBackpack=false, onThirst=()=>{}, onBackpack=()=>{},
   getInventory = () => forStore(getStore,allowMove,allowDrink,allowBackpack), now = Date.now, onNotSelected = () => {}}) {
   const sessions = new Map();
   function valid(player) {
@@ -107,6 +108,8 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
         if(allowMove)extra.canMove=true;
         if(allowBackpack){
           extra.canBackpack=true; extra.backpack=view.backpack;
+          // Rendering is derivative: a native appearance problem cannot mask a saved operation.
+          try { onBackpack(player,s.characterId,{version:view.version,equipped:view.backpack.equipped}); } catch (_) {}
         }
         if(allowDrink){
           extra.canDrink=true;
@@ -128,6 +131,7 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
     mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',player=>sessions.delete(player));
   return {
+    async readBackpack(owner,id) { return allowBackpack ? (await getInventory()).backpackEquipped(owner,id) : null; },
     async readThirst(owner,id) { return (await getInventory()).thirst(owner,id); },
     async advanceThirst(owner,id,active) {
       const inventory=await getInventory();

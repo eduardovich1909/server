@@ -3,7 +3,7 @@
 // HUD decoration is not part of the spawn transaction.
 const hudPlayers = new Map();
 let hudTimer = null;
-let inventory;
+let inventory, backpackLook;
 function readVital(player, key) {
   try {
     const n = player[key];
@@ -54,6 +54,7 @@ function showIdentity(player, character, context) {
 mp.events.add('playerQuit', player => {
   hudPlayers.get(player)?.hydration?.close();
   hudPlayers.delete(player);
+  backpackLook?.drop(player);
   if (hudPlayers.size === 0 && hudTimer !== null) {
     clearInterval(hudTimer);
     hudTimer = null;
@@ -67,6 +68,7 @@ function spawn(player, character, context) {
   try { player.outputChatBox('Добро пожаловать! Это тестовый сервер. Команды: /help'); }
   catch (_) { /* A chat failure must not undo spawn. */ }
   showIdentity(player, character,context);
+  if(backpackLook && character)void backpackLook.refresh(player,character.id);
   if(welcome && character)welcome.showPoint(player);
   if(appearance && character && context) void appearance.selected(player,character,context.owner)
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
@@ -87,6 +89,7 @@ const accountsEnabled=Boolean(testUrl) && authFlag==='1';
 const inventoryEnabled=accountsEnabled && process.env.REGAL_INVENTORY_ENABLED==='1';
 const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED==='1';
 const backpackEnabled=inventoryEnabled && process.env.REGAL_BACKPACK_ENABLED==='1';
+const backpackVisualEnabled=backpackEnabled && process.env.REGAL_BACKPACK_VISUAL_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
 const chatReplies=new WeakMap();
@@ -140,11 +143,21 @@ if(testUrl) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
         allowDrink:thirstEnabled,allowBackpack:backpackEnabled,
+        onBackpack:(p,id,next)=>backpackLook?.observe(p,id,next),
         onThirst:(p,id,next)=>{
           const hydration=hudPlayers.get(p)?.hydration;
           if(hydration){hydration.observe(id,next);return hydration.value;}
         },
         onNotSelected:p=>reply(p,'inv',selectFirst)});
+      if(backpackVisualEnabled) {
+        backpackLook=require('./inventory/backpack-visual').createBackpackVisual({
+          getContext:selectedContext,read:(owner,id)=>inventory.readBackpack(owner,id),modelHash:mp.joaat('mp_m_freemode_01')
+        });
+        mp.events.add('playerSpawn',p=>{
+          const c=selectedContext(p);
+          if(c)void backpackLook.refresh(p,c.characterId);
+        });
+      }
       if(welcomeEnabled) welcome=require('./inventory/welcome').install(mp,inventoryOptions);
     }
     mp.events.add('playerReady',auth.ready);
