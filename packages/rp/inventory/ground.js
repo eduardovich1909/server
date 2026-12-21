@@ -107,4 +107,16 @@ async function transfer(c,owner,id,op,sample){
     return {code,dropId:actualId};
   });
 }
-module.exports={prepareGround,nearby,transfer};
+const adapters=new WeakMap();
+async function forStore(getStore){
+  const store=await getStore(),c=store.connection;
+  if(!adapters.has(c)){
+    const prepared=prepareGround(c).then(()=>({
+      nearby:(owner,id,origin)=>nearby(c,owner,id,origin),
+      transfer:(owner,id,op,origin)=>transfer(c,owner,id,op,origin)
+    })).catch(e=>{adapters.delete(c);throw e;});
+    adapters.set(c,prepared);
+  }
+  return adapters.get(c);
+}
+module.exports={prepareGround,nearby,transfer,forStore,valid};
