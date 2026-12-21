@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'), assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm'), path=require('node:path');
-const src=()=>fs.readFileSync(path.join(__dirname,'../client_packages/index.js'),'utf8');
+const src=()=>fs.readFileSync(path.join(__dirname,'../client_src/index.js'),'utf8');
 function setup(initial=false) {
   const handlers={},remote=[],calls=[],cursor=[],urls=[];let destroyed=0;
   const browser={call:(...a)=>calls.push(a),destroy:()=>destroyed++};
