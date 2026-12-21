@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const {QA_PORT}=require('../packages/rp/characters/qa-profile');
 const EXCLUDED = /^(?:node_modules|\.git|\.env(?:\..*)?|conf\.json)$/i;
 
 function verifyResource(from) {
@@ -14,7 +15,7 @@ function verifyResource(from) {
   } else if (!stat.isFile()) throw new Error('Недопустимый тип ресурса: ' + path.basename(from));
 }
 
-function stageRuntime(project, runtime) {
+function stageRuntime(project, runtime, {qa=false}={}) {
   const source = fs.realpathSync(project);
   const target = fs.realpathSync(runtime);
   if (!fs.statSync(target).isDirectory() || source === target) throw new Error('Укажи отдельную локальную папку RAGE:MP.');
@@ -48,14 +49,18 @@ function stageRuntime(project, runtime) {
   for (const { from, to } of mappings) {
     fs.cpSync(from, to, { recursive: true, force: false, errorOnExist: true, filter: p => !EXCLUDED.test(path.basename(p)) });
   }
-  fs.writeFileSync(conf, rawConf, { flag: 'wx' });
+  const configText=qa?JSON.stringify({...config,name:'Regal RP • Isolated QA',port:QA_PORT},null,2)+'\n':rawConf;
+  fs.writeFileSync(conf, configText, { flag: 'wx' });
   return [...mappings.map(({to}) => path.relative(target, to)), 'conf.json'];
 }
 
 if (require.main === module) {
   try {
-    if (process.argv.length !== 3) throw new Error('Использование: node tools/stage-runtime.cjs "папка чистой копии RAGE:MP"');
-    const prepared = stageRuntime(path.join(__dirname, '..'), process.argv[2]);
+    const args=process.argv.slice(2);
+    const qa=args[0]==='--qa';
+    const positional=qa?args.slice(1):args;
+    if(positional.length!==1 || positional[0].startsWith('-'))throw new Error('Использование: node tools/stage-runtime.cjs [--qa] "папка чистой копии RAGE:MP"');
+    const prepared = stageRuntime(path.join(__dirname, '..'), positional[0],{qa});
     console.log('Подготовлено: ' + prepared.join(', ') + '. Рантайм не запущен.');
   } catch (error) {
     console.error('Подготовка остановлена: ' + error.message);

@@ -58,7 +58,10 @@ function spawn(player, character, context) {
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
 }
 // Bootstrap-only mode never requires pg, touches storage, or opens a modal.
-const testUrl=typeof process!=='undefined' && process.env.REGAL_TEST_DATABASE_URL;
+const legacyUrl=typeof process!=='undefined' && process.env.REGAL_TEST_DATABASE_URL;
+const qaUrl=typeof process!=='undefined' && process.env.REGAL_QA_DATABASE_URL;
+if(legacyUrl && qaUrl)throw new Error('Use exactly one Regal database profile.');
+const testUrl=qaUrl || legacyUrl;
 // The character menu offers a spawn choice without a separate launch setting.
 const spawnFlag=typeof process!=='undefined'?process.env.REGAL_SPAWN_SELECTION:undefined;
 const spawnSelection=spawnFlag===undefined || spawnFlag==='' || spawnFlag==='1';
@@ -94,7 +97,7 @@ function commandHint(command,enabled,p,action) {
 if(testUrl) {
   let db;
   const getStore=()=>{
-    if(!db) db=require('./characters/database').connect(testUrl);
+    if(!db) db=require('./characters/database').connect(testUrl,undefined,Boolean(qaUrl));
     return db.store();
   };
   if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{onNotSelected:p=>reply(p,'style',selectFirst)});
