@@ -21,8 +21,9 @@
     const reg = mode === 'register', locked = stage !== 'ready';
     $('loginMode').setAttribute('aria-pressed', String(!reg));
     $('registerMode').setAttribute('aria-pressed', String(reg));
-    $('heading').textContent = reg ? 'Новый аккаунт' : 'Вход в Regal';
-    $('lead').textContent = reg ? 'Создайте аккаунт, затем выберите персонажа.' : 'Войдите в аккаунт, чтобы выбрать персонажа.';
+    $('heading').textContent = reg ? 'Новый аккаунт' : 'С возвращением';
+    $('lead').textContent = reg ? 'Создайте аккаунт, затем выберите персонажа.' : 'Войдите, чтобы выбрать персонажа.';
+    password.placeholder = reg ? 'Минимум 12 символов' : 'Ваш пароль';
     $('hint').textContent = reg ? 'Логин: 3–24 латинские буквы, цифры или знак _. Пароль: от 12 до 128 символов.' : '';
     $('action').textContent = stage === 'pending' ? 'Проверяем…' : reg ? 'Создать аккаунт' : 'Войти';
     $('confirmRow').hidden = !reg;

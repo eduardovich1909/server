@@ -1,11 +1,11 @@
 'use strict';
-module.exports = function installInventory(mp) {
+module.exports = function installInventory(mp,focusMenu=()=>{}) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
   function close() {
     cancel(); const old=browser; browser=null; ready=false; pending=null;
-    try { if(old) old.destroy(); } finally {
+    try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
       if(ownsCursor) mp.gui.cursor.show(false,false);
       ownsCursor=false;
     }
@@ -26,7 +26,9 @@ module.exports = function installInventory(mp) {
   mp.events.add(ns+'open',()=>{
     if(browser || mp.gui.cursor.visible) return;
     try {
+      focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
+      browser.inputEnabled=true; browser.mouseInputEnabled=true;
       mp.gui.cursor.show(true,true); ownsCursor=true;
       timer=setTimeout(()=>{if(!ready) close();},10000);
     } catch { close(); }
