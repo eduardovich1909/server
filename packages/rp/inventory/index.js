@@ -25,14 +25,14 @@ async function listSlots(connection, owner, characterId) {
 const movement=require('./move');
 const water=require('./water');
 const backpack=require('./backpack');
-async function forStore(getStore,allowMove,allowDrink,allowBackpack) {
+async function forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround) {
   const store = await getStore();
   if (!services.has(store)) services.set(store,new Map());
-  const byMode=services.get(store), mode=Number(allowMove)+2*Number(allowDrink)+4*Number(allowBackpack);
+  const byMode=services.get(store), mode=Number(allowMove)+2*Number(allowDrink)+4*Number(allowBackpack)+8*Number(allowGround);
   if (!byMode.has(mode)) {
     const ready = migrateInventory(store.connection)
       .then(async() => {
-        if(allowMove || allowDrink) await movement.migrateMovement(store.connection);
+        if(allowMove || allowDrink || allowGround) await movement.migrateMovement(store.connection);
         if(allowDrink) await water.migrateWater(store.connection);
         if(allowBackpack) await backpack.prepareBackpacks(store.connection);
         return {list:(owner,id)=>listSlots(store.connection,owner,id),
@@ -49,8 +49,9 @@ async function forStore(getStore,allowMove,allowDrink,allowBackpack) {
   }
   return byMode.get(mode);
 }
-function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, allowBackpack=false, onThirst=()=>{}, onBackpack=()=>{},
-  getInventory = () => forStore(getStore,allowMove,allowDrink,allowBackpack), now = Date.now, onNotSelected = () => {}}) {
+function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, allowBackpack=false, allowGround=false, onThirst=()=>{}, onBackpack=()=>{},
+  getInventory = () => forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround),
+  getGround = () => require('./ground').forStore(getStore), now = Date.now, onNotSelected = () => {}}) {
   const sessions = new Map();
   function valid(player) {
     const c = getContext(player);
@@ -61,7 +62,7 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
     const c=valid(player); if (!c) { onNotSelected(player); return; }
     const prev=sessions.get(player);
     if(prev && (prev.busy || now()-prev.opened < 700)) return;
-    sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,busy:false});
+    sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
     player.call(NS+'open',[]);
   }
   mp.events.addCommand('inv',open);
@@ -69,31 +70,51 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
   async function handle(action,player,args) {
     const moving=action==='move', drinking=action==='drink', claim=action==='claimBag';
     const bagging=action==='wear'||action==='stow'||action==='bagMove';
+    const grounding=action==='groundDrop'||action==='groundPick';
+    const expectedArgs=moving?4:drinking?3:action==='bagMove'?6:bagging?3:action==='groundPick'?4:grounding?3:1;
+    if(args.length!==expectedArgs || typeof args[0]!=='string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(args[0]))return;
+    let groundOp;
+    if(grounding){
+      if(!allowGround)return;
+      groundOp={action:action==='groundDrop'?'drop':'pick',req:args[0],version:args[1],slot:args[2],dropId:args[3]};
+      if(!require('./ground').valid(groundOp))return;
+    }
     if((claim||bagging) && !allowBackpack)return;
     if(bagging && !backpack.valid(action,args[0],args[1],args.slice(2)))return;
     if(drinking && (!allowDrink || !water.validDrink(args[0],args[1],args[2])))return;
     if(moving && (!allowMove || !movement.validMove(args[0],args[1],args[2],args[3])))return;
-    if(args.length!==(moving?4:drinking?3:action==='bagMove'?6:bagging?3:1) || typeof args[0]!=='string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(args[0])) return;
     const requestId=args[0], s=sessions.get(player);
     const current=() => {
       const c=valid(player);
       return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId;
     };
     const last=moving?'lastMove':drinking?'lastDrink':action==='wear'?'lastBagWear':
-      action==='stow'?'lastBagStow':action==='bagMove'?'lastBag':claim?'lastBagClaim':'lastRead';
-    if (!current() || s.busy || now()-s[last]<120) return;
+      action==='stow'?'lastBagStow':action==='bagMove'?'lastBag':claim?'lastBagClaim':grounding?'lastGround':'lastRead';
+    if (!current() || s.busy || now()-s[last]<(grounding?250:120)) return;
     s[last]=now(); s.busy=true;
     const send=(status,extra) => {if(current()) player.call(NS+'state',[JSON.stringify({requestId,status,...extra})]);};
     try {
       const service=await getInventory(); if (!current()) return;
-      if (allowMove || allowDrink || allowBackpack) {
+      if (allowMove || allowDrink || allowBackpack || allowGround) {
         const active=()=>{
           if(!current())return false;
           const health=player.health;
           return Number.isFinite(health) && health>0;
         };
+        const sample=()=>current()?require('./world-proximity').interactionOrigin(player):null;
+        let groundLoading;
+        const groundService=()=>groundLoading??(groundLoading=Promise.resolve().then(getGround));
         let op;
-        if(moving)op=await service.move(s.owner,s.characterId,...args);
+        if(grounding){
+          op={code:'unavailable'};
+          if(sample()){
+            try{
+              const ground=await groundService();
+              if(sample())op=await ground.transfer(s.owner,s.characterId,groundOp,sample);
+            }catch(_) { /* Ground failures must not hide the rest of inventory. */ }
+          }
+        }
+        else if(moving)op=await service.move(s.owner,s.characterId,...args);
         else if(drinking||bagging||claim){
           if(!active())op={code:'unavailable'};
           else if(drinking)op=await service.drink(s.owner,s.characterId,...args,active);
@@ -115,6 +136,18 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
           extra.canDrink=true;
           extra.thirst=onThirst(player,s.characterId,{thirst:view.thirst,revision:view.thirstRevision}) ?? view.thirst;
         }
+        if(allowGround){
+          extra.ground={status:'unavailable'};
+          if(sample()){
+            try{
+              const ground=await groundService();
+              if(sample()){
+                const items=await ground.nearby(s.owner,s.characterId,sample);
+                if(sample())extra.ground={status:'ready',items};
+              }
+            }catch(_) { /* Keep the ordinary inventory recoverable. */ }
+          }
+        }
         if(op)extra.outcome=op.code;
         send('ready',extra);
       } else {
@@ -129,6 +162,10 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
   if(allowDrink)mp.events.add(NS+'drink',(p,...args)=>handle('drink',p,args));
   if(allowBackpack)for(const action of ['claimBag','wear','stow','bagMove'])
     mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  if(allowGround){
+    for(const action of ['groundDrop','groundPick'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+    mp.events.add(NS+'close',(p,...args)=>{if(!args.length)sessions.delete(p);});
+  }
   mp.events.add('playerQuit',player=>sessions.delete(player));
   return {
     async readBackpack(owner,id) { return allowBackpack ? (await getInventory()).backpackEquipped(owner,id) : null; },

@@ -91,6 +91,7 @@ const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED=
 const backpackEnabled=inventoryEnabled && process.env.REGAL_BACKPACK_ENABLED==='1';
 const backpackVisualFlag=backpackEnabled?process.env.REGAL_BACKPACK_VISUAL_ENABLED:undefined;
 const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined || backpackVisualFlag==='1');
+const groundEnabled=inventoryEnabled && process.env.REGAL_GROUND_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
 const chatReplies=new WeakMap();
@@ -146,7 +147,7 @@ if(testUrl) {
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
-        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,
+        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,allowGround:groundEnabled,
         onBackpack:(p,id,next)=>backpackLook?.observe(p,id,next),
         onThirst:(p,id,next)=>{
           const hydration=hudPlayers.get(p)?.hydration;
