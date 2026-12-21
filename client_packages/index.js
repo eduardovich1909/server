@@ -29,6 +29,7 @@ require('./regal/inventory-client.js')(mp);
       } else if (hudReady) hud.call('regal:hud:draw',snapshot);
     } catch (_) { resetHud(); }
   }
+  const vital = n => Number.isInteger(n) && n >= 0 && n <= 100 ? n : undefined;
   mp.events.add('regal:hud:identity',raw=>{
     let s;
     try {
@@ -38,7 +39,7 @@ require('./regal/inventory-client.js')(mp);
           (s.name!==undefined && (typeof s.name!=='string' || !s.name.length || s.name.length>49))) throw Error();
     } catch (_) { resetHud(); return; }
     // Forward only the explicitly public fields; never pass account metadata through to CEF.
-    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name});
+    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour)});
     if (normalized===snapshot) return;
     snapshot=normalized; drawHud();
   });

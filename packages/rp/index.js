@@ -1,15 +1,43 @@
 'use strict';
 
-// Decoration is not part of the spawn transaction. Failure must not unlock a second spawn.
+// HUD decoration is not part of the spawn transaction.
+const hudPlayers = new Map();
+let hudTimer = null;
+function readVital(player, key) {
+  try {
+    const n = player[key];
+    return Number.isFinite(n) && n >= 0 && n <= 100 ? Math.round(n) : undefined;
+  } catch (_) { return undefined; }
+}
+function sampleHud(player, previous) {
+  const health = readVital(player, 'health'), armour = readVital(player, 'armour');
+  if (previous.sent && health === previous.health && armour === previous.armour) return;
+  const snapshot = { v: 1, sessionId: previous.sessionId, name: previous.name, health, armour };
+  try { player.call('regal:hud:identity', [JSON.stringify(snapshot)]); }
+  catch (_) { return; } // A telemetry failure cannot unlock a second spawn.
+  previous.sent = true; previous.health = health; previous.armour = armour;
+}
 function showIdentity(player, character) {
   if (!Number.isSafeInteger(player.id) || player.id < 0 || typeof player.call !== 'function') return;
-  const snapshot = { v: 1, sessionId: player.id };
+  const state = { sessionId: player.id, sent: false };
   if (character && [character.firstName, character.lastName].every(n => typeof n === 'string' && n.length > 0 && n.length <= 24)) {
-    snapshot.name = character.firstName + ' ' + character.lastName;
+    state.name = character.firstName + ' ' + character.lastName;
   }
-  try { player.call('regal:hud:identity', [JSON.stringify(snapshot)]); }
-  catch (_) { /* A disconnected player or failed HUD transport cannot undo a successful spawn. */ }
+  hudPlayers.set(player, state);
+  sampleHud(player, state);
+  if (hudTimer === null && typeof setInterval === 'function') {
+    hudTimer = setInterval(() => {
+      for (const [current, previous] of hudPlayers) sampleHud(current, previous);
+    }, 500);
+  }
 }
+mp.events.add('playerQuit', player => {
+  hudPlayers.delete(player);
+  if (hudPlayers.size === 0 && hudTimer !== null) {
+    clearInterval(hudTimer);
+    hudTimer = null;
+  }
+});
 let appearance;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
