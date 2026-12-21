@@ -66,3 +66,63 @@ footer{justify-content:flex-start;gap:8px;align-items:baseline;border-top:1px so
 .retry:hover{background:#ffffff25}
 @media(max-height:680px){.slots{height:calc(var(--cell)*4 + var(--gap)*3 + 1px)}}
 @media(max-width:610px){.inventory{--cell:clamp(30px,11vw,57px);width:min(calc(var(--grid-width) + 235px),94vw)}.inventory-body{grid-template-columns:minmax(0,1fr) minmax(90px,31%)}.portrait{max-width:64px}}
+
+/* Split mode only exists while an authoritative snapshot confirms the equipped bag. */
+.inventory-shell{display:contents}
+.bag-button{
+  margin-top:.75rem;padding:.5rem .55rem;border:1px solid #ff647b82;border-radius:5px;
+  background:linear-gradient(145deg,#88283b,#5d1d2d);font-size:.76rem;font-weight:720;
+}
+.bag-button:not(:disabled):hover{background:#a82d46;border-color:#ff8c9f}
+.bag-button:disabled{background:#ffffff0b;border-color:#ffffff20;color:#b8b2bc;cursor:default}
+.bag-button.secondary{background:#ffffff0f;border-color:#ffffff2f}
+.bag-button.secondary:not(:disabled):hover{background:#ffffff24;border-color:#ffffff65}
+.bag-button.claim{display:block;width:max-content;max-width:100%}
+.backpack-panel .slot .qty{font-size:.84rem}
+.has-backpack{background:transparent}
+.has-backpack .inventory-shell{
+  --split-cell:clamp(34px,min(4.85vw,8.35vh),104px);--split-gap:clamp(5px,.6vw,11px);
+  --split-panel:calc(var(--split-cell)*5 + var(--split-gap)*4 + 39px);
+  width:min(88vw,1850px);display:grid;position:relative;top:min(5vh,54px);grid-template-columns:repeat(2,minmax(0,var(--split-panel)));
+  align-items:start;justify-content:space-between;gap:12px;pointer-events:none;
+}
+.has-backpack .inventory,.backpack-panel{
+  --cell:var(--split-cell);--gap:var(--split-gap);width:100%;max-height:92vh;overflow:auto;padding:14px 15px;
+  border:1px solid #fff3;border-radius:9px;box-shadow:0 12px 36px #05050965;
+  background:linear-gradient(135deg,#10111794,#101117b0);pointer-events:auto;
+}
+.has-backpack .inventory{position:relative}
+.has-backpack .masthead{position:fixed;right:6vw;bottom:3.3vh;margin:0;z-index:1}
+.has-backpack .inventory{overflow:visible}
+.has-backpack .brand{display:none}
+.has-backpack .inventory-body{display:block}
+.has-backpack .heading,.bag-heading{
+  display:flex;align-items:center;gap:10px;justify-content:space-between;min-height:42px;margin-bottom:12px;
+  position:relative;border-bottom:1px solid #fff2;padding-bottom:8px;
+}
+.bag-heading::after,.has-backpack .heading::after{
+  position:absolute;content:"";bottom:-1px;left:0;width:46px;height:2px;background:#ff304f
+}
+.has-backpack .heading h1,.bag-heading h2{flex:1;margin:0;color:#fff;font-size:clamp(1.05rem,2.4vh,1.9rem);line-height:1.04;font-weight:780;letter-spacing:-.04em}
+.has-backpack .capacity strong,.bag-heading strong{font-size:clamp(.7rem,1.8vh,1.22rem);font-weight:550;color:#ece9ef;white-space:nowrap;font-variant-numeric:tabular-nums}
+.has-backpack .capacity span{display:none}
+.bag-heading .item-glyph{width:34px;height:34px;padding:3px;color:#fff4f6;flex:none;background:#151118b5;border:1px solid #ff658877;border-radius:6px}
+.bag-heading::after{left:44px}
+.has-backpack .slots{height:calc(var(--cell)*4 + var(--gap)*3 + 4px);scrollbar-color:#ea3456a3 transparent}
+.has-backpack .slots::-webkit-scrollbar-thumb{background:#ea3456a3}
+.has-backpack #bag-slots{height:auto;overflow:visible}
+.has-backpack .slot{background:#1b1b2092;border-color:#ffffff42;border-radius:7px}
+.has-backpack .slot:hover{background:#2b2c37b2;border-color:#ffffff85}
+.has-backpack .slot.used{background:linear-gradient(145deg,#39232f9d,#17182399);border-color:#ff839781}
+.has-backpack .slot[aria-pressed=true],.has-backpack .slot.drop-target{border-color:#ff597a;background:#3d2534}
+.has-backpack .detail{
+  display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;margin-top:8px;padding:8px 0 0;background:none;border:0;border-top:1px solid #fff2
+}
+.has-backpack .detail .portrait,.has-backpack .detail .eyebrow{display:none}
+.has-backpack .detail h2,.has-backpack .detail-quantity,.has-backpack .drink-reason{margin:0}
+.has-backpack .drink,.has-backpack .detail .bag-button{width:auto;margin:0;padding:4px 8px}
+.bag-actions{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.bag-actions .drink-reason{margin:0}
+@media(max-height:820px){.inventory-shell{--cell:clamp(34px,7.8vh,72px)}.has-backpack .inventory-shell{--split-cell:clamp(34px,min(5vw,7.75vh),76px)}}
+@media(max-width:800px){.has-backpack .inventory-shell{width:94vw;--split-cell:clamp(27px,min(7.5vw,7.4vh),66px);--split-gap:4px}.has-backpack .inventory,.backpack-panel{padding:8px}.bag-heading .item-glyph{width:23px;height:23px;padding:1px}.bag-heading::after{left:33px}}
+@media(max-width:410px){.has-backpack .inventory-shell{gap:6px;--split-cell:clamp(19px,6.65vw,27px);--split-gap:3px}.has-backpack .inventory,.backpack-panel{padding:6px}.bag-heading .item-glyph{display:none}.bag-heading::after{left:0}.has-backpack .slot .index{left:2px;top:2px}}

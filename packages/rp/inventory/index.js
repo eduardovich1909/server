@@ -24,19 +24,23 @@ async function listSlots(connection, owner, characterId) {
 }
 const movement=require('./move');
 const water=require('./water');
-async function forStore(getStore,allowMove,allowDrink) {
+const backpack=require('./backpack');
+async function forStore(getStore,allowMove,allowDrink,allowBackpack) {
   const store = await getStore();
   if (!services.has(store)) services.set(store,new Map());
-  const byMode=services.get(store), mode=Number(allowMove)+2*Number(allowDrink);
+  const byMode=services.get(store), mode=Number(allowMove)+2*Number(allowDrink)+4*Number(allowBackpack);
   if (!byMode.has(mode)) {
     const ready = migrateInventory(store.connection)
       .then(async() => {
         if(allowMove || allowDrink) await movement.migrateMovement(store.connection);
         if(allowDrink) await water.migrateWater(store.connection);
+        if(allowBackpack) await backpack.prepareBackpacks(store.connection);
         return {list:(owner,id)=>listSlots(store.connection,owner,id),
-          snapshot:(owner,id)=>movement.snapshot(store.connection,owner,id,allowDrink),
+          snapshot:(owner,id)=>movement.snapshot(store.connection,owner,id,allowDrink,allowBackpack),
           move:(owner,id,...args)=>movement.moveStack(store.connection,owner,id,...args),
           drink:(owner,id,...args)=>water.drink(store.connection,owner,id,...args),
+          bag:(owner,id,...args)=>backpack.mutate(store.connection,owner,id,...args),
+          claimBag:(owner,id)=>backpack.claim(store.connection,owner,id),
           thirst:(owner,id)=>water.readThirst(store.connection,owner,id),
           advanceThirst:(owner,id,active)=>water.advanceThirst(store.connection,owner,id,active)};
       }).catch(error=>{byMode.delete(mode);throw error;});
@@ -44,8 +48,8 @@ async function forStore(getStore,allowMove,allowDrink) {
   }
   return byMode.get(mode);
 }
-function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, onThirst=()=>{},
-  getInventory = () => forStore(getStore,allowMove,allowDrink), now = Date.now, onNotSelected = () => {}}) {
+function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, allowBackpack=false, onThirst=()=>{},
+  getInventory = () => forStore(getStore,allowMove,allowDrink,allowBackpack), now = Date.now, onNotSelected = () => {}}) {
   const sessions = new Map();
   function valid(player) {
     const c = getContext(player);
@@ -56,37 +60,54 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, o
     const c=valid(player); if (!c) { onNotSelected(player); return; }
     const prev=sessions.get(player);
     if(prev && (prev.busy || now()-prev.opened < 700)) return;
-    sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,busy:false});
+    sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,busy:false});
     player.call(NS+'open',[]);
   }
   mp.events.addCommand('inv',open);
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
   async function handle(action,player,args) {
-    const moving=action==='move', drinking=action==='drink';
+    const moving=action==='move', drinking=action==='drink', claim=action==='claimBag';
+    const bagging=action==='wear'||action==='stow'||action==='bagMove';
+    if((claim||bagging) && !allowBackpack)return;
+    if(bagging && !backpack.valid(action,args[0],args[1],args.slice(2)))return;
     if(drinking && (!allowDrink || !water.validDrink(args[0],args[1],args[2])))return;
     if(moving && (!allowMove || !movement.validMove(args[0],args[1],args[2],args[3])))return;
-    if(args.length!==(moving?4:drinking?3:1) || typeof args[0]!=='string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(args[0])) return;
+    if(args.length!==(moving?4:drinking?3:action==='bagMove'?6:bagging?3:1) || typeof args[0]!=='string' || !/^[a-zA-Z0-9_-]{1,32}$/.test(args[0])) return;
     const requestId=args[0], s=sessions.get(player);
     const current=() => {
       const c=valid(player);
       return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId;
     };
-    const last=moving?'lastMove':drinking?'lastDrink':'lastRead';
+    const last=moving?'lastMove':drinking?'lastDrink':action==='wear'?'lastBagWear':
+      action==='stow'?'lastBagStow':action==='bagMove'?'lastBag':claim?'lastBagClaim':'lastRead';
     if (!current() || s.busy || now()-s[last]<120) return;
     s[last]=now(); s.busy=true;
     const send=(status,extra) => {if(current()) player.call(NS+'state',[JSON.stringify({requestId,status,...extra})]);};
     try {
       const service=await getInventory(); if (!current()) return;
-      if (allowMove || allowDrink) {
-        const active=()=>current() && Number.isFinite(player.health) && player.health>0;
-        const op=moving ? await service.move(s.owner,s.characterId,...args)
-          : drinking ? (active()?await service.drink(s.owner,s.characterId,...args,active):{code:'unavailable'}) : null;
+      if (allowMove || allowDrink || allowBackpack) {
+        const active=()=>{
+          if(!current())return false;
+          const health=player.health;
+          return Number.isFinite(health) && health>0;
+        };
+        let op;
+        if(moving)op=await service.move(s.owner,s.characterId,...args);
+        else if(drinking||bagging||claim){
+          if(!active())op={code:'unavailable'};
+          else if(drinking)op=await service.drink(s.owner,s.characterId,...args,active);
+          else if(claim)op=await service.claimBag(s.owner,s.characterId);
+          else op=await service.bag(s.owner,s.characterId,action,requestId,args[1],args.slice(2),active);
+        }
         if(!current())return;
         const view=await service.snapshot(s.owner,s.characterId);
         if(!current())return;
         if(!view){send('error',{});return;}
         const extra={items:view.items,version:view.version};
         if(allowMove)extra.canMove=true;
+        if(allowBackpack){
+          extra.canBackpack=true; extra.backpack=view.backpack;
+        }
         if(allowDrink){
           extra.canDrink=true;
           extra.thirst=onThirst(player,s.characterId,{thirst:view.thirst,revision:view.thirstRevision}) ?? view.thirst;
@@ -103,6 +124,8 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, o
   mp.events.add(NS+'read',(p,...args)=>handle('read',p,args));
   if(allowMove)mp.events.add(NS+'move',(p,...args)=>handle('move',p,args));
   if(allowDrink)mp.events.add(NS+'drink',(p,...args)=>handle('drink',p,args));
+  if(allowBackpack)for(const action of ['claimBag','wear','stow','bagMove'])
+    mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',player=>sessions.delete(player));
   return {
     async readThirst(owner,id) { return (await getInventory()).thirst(owner,id); },

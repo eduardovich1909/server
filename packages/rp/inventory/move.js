@@ -28,17 +28,28 @@ async function migrateMovement(c){
     await t.query('INSERT INTO regal_migrations(version) VALUES(41)');
   });
 }
-async function snapshot(c,owner,id,withThirst=false) {
+async function snapshot(c,owner,id,withThirst=false,withBag=false) {
+  const values=withBag?[id,owner,require('./backpack').STARTER]:[id,owner];
   const {rows}=await c.query(
     'SELECT COALESCE(h.version,0)::text AS version,s.slot,s.item_key AS item,k.label,s.quantity' +
     (withThirst ? ',COALESCE(w.thirst,100)::int AS thirst,COALESCE(w.revision,0)::text AS "thirstRevision"' : '') +
+    (withBag ? ', eq.character_id IS NOT NULL AS "bagEquipped", '+
+      'NOT EXISTS(SELECT 1 FROM regal_inventory_grants g WHERE g.character_id=c.id AND g.event_key=$3) AS "bagClaimAvailable", '+
+      'bs.items AS "bagItems"' : '') +
     ' FROM regal_characters c LEFT JOIN regal_inventory_heads h ON h.character_id=c.id LEFT JOIN regal_inventory_slots s ON s.character_id=c.id LEFT JOIN regal_inventory_catalog k ON k.item_key=s.item_key' +
     (withThirst ? ' LEFT JOIN regal_character_hydration w ON w.character_id=c.id' : '') +
-    ' WHERE c.id=$1 AND c.owner_id=$2 ORDER BY s.slot',[id,owner]);
+    (withBag ? ' LEFT JOIN regal_backpack_equipment eq ON eq.character_id=c.id LEFT JOIN LATERAL ('+
+      "SELECT jsonb_agg(jsonb_build_object('slot',b.slot,'item',b.item_key,'label',i.label,'quantity',b.quantity) ORDER BY b.slot) AS items "+
+      'FROM regal_backpack_slots b JOIN regal_inventory_catalog i ON i.item_key=b.item_key WHERE b.character_id=eq.character_id'+
+      ') bs ON true' : '') +
+    ' WHERE c.id=$1 AND c.owner_id=$2 ORDER BY s.slot',values);
   if(!rows.length)return null;
-  const {version,thirst,thirstRevision}=rows[0];
+  const {version,thirst,thirstRevision,bagEquipped,bagItems,bagClaimAvailable}=rows[0];
   const items=rows.filter(r=>r.slot!==null).map(r=>({slot:r.slot,item:r.item,label:r.label,quantity:r.quantity}));
-  return withThirst ? {version,items,thirst,thirstRevision} : {version,items};
+  const view={version,items};
+  if(withThirst)Object.assign(view,{thirst,thirstRevision});
+  if(withBag)view.backpack={equipped:bagEquipped,items:bagItems||[],claimAvailable:bagClaimAvailable};
+  return view;
 }
 const slot=n=>Number.isInteger(n)&&n>=1&&n<=100;
 function validMove(key,version,from,to){
