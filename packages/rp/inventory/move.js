@@ -36,12 +36,17 @@ const slot=n=>Number.isInteger(n)&&n>=1&&n<=100;
 function validMove(key,version,from,to){
   return typeof key==='string' && /^[a-zA-Z0-9_-]{1,48}$/.test(key) && typeof version==='string' && /^(?:0|[1-9][0-9]{0,18})$/.test(version) && slot(from)&&slot(to)&&from!==to;
 }
+// Common lock order: character, then revision head, then slots.
+async function lockInventory(t,owner,id) {
+  if(!(await t.query('SELECT id FROM regal_characters WHERE id=$1 AND owner_id=$2 FOR UPDATE',[id,owner])).rows.length)return null;
+  await t.query('INSERT INTO regal_inventory_heads(character_id,version) VALUES($1,0) ON CONFLICT DO NOTHING',[id]);
+  return (await t.query('SELECT version::text FROM regal_inventory_heads WHERE character_id=$1 FOR UPDATE',[id])).rows[0].version;
+}
 async function moveStack(c,owner,id,key,version,from,to){
   if(!validMove(key,version,from,to))return {code:'invalid'};
   return c.tx(async t=>{
-    if(!(await t.query('SELECT id FROM regal_characters WHERE id=$1 AND owner_id=$2 FOR UPDATE',[id,owner])).rows.length)return {code:'denied'};
-    await t.query('INSERT INTO regal_inventory_heads(character_id,version) VALUES($1,0) ON CONFLICT DO NOTHING',[id]);
-    const current=(await t.query('SELECT version::text FROM regal_inventory_heads WHERE character_id=$1 FOR UPDATE',[id])).rows[0].version;
+    const current=await lockInventory(t,owner,id);
+    if(current===null)return {code:'denied'};
     const prev=(await t.query('SELECT expected_version::text AS version,from_slot,to_slot FROM regal_inventory_moves WHERE character_id=$1 AND move_key=$2',[id,key])).rows[0];
     if(prev)return {code:prev.version===version && prev.from_slot===from && prev.to_slot===to?'replayed':'invalid'};
     if(current!==version)return {code:'stale'};
@@ -54,4 +59,4 @@ async function moveStack(c,owner,id,key,version,from,to){
     return {code:'moved'};
   });
 }
-module.exports={migrateMovement,snapshot,moveStack,validMove};
+module.exports={migrateMovement,snapshot,moveStack,validMove,lockInventory};
