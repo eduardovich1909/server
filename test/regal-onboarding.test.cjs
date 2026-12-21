@@ -33,7 +33,7 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
     const b={url,calls:[],destroyed:false,call(k,raw){this.calls.push([k,JSON.parse(raw)]);},destroy(){this.destroyed=true;}};
     views.push(b);return b;
   }},gui:{cursor:{get visible(){return cursor;},show(_,v){cursor=v;}},chat:{push(){}}}};
-  vm.runInNewContext(source('client_packages/index.js'),{mp,console,require:k=>require('../client_packages/'+k),setTimeout:()=>1,clearTimeout(){}});
+  vm.runInNewContext(source('client_packages/index.js'),{mp,console,setTimeout:()=>1,clearTimeout(){}});
   const flush=async()=>{while(waiting.length)await waiting.shift();};
   const action=async(k,...a)=>{emit(client,k,...a);await flush();};
   await emit(server,'playerReady',player)[0]; await action('playerReady');

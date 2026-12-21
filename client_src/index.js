@@ -1,0 +1,96 @@
+'use strict';
+// RAGE resolves client requires from the client_packages root.
+require('./regal/auth-client.js')(mp);
+require('./regal/appearance-client.js')(mp,
+  require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'));
+require('./regal/inventory-client.js')(mp);
+// A single owner of the DB-mode character modal, never opened by playerReady locally.
+(function () {
+  const P='regal:characters:', U='regal:ui:';
+  let browser=null, ready=false, ownsCursor=false, loadTimer=null;
+  // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
+  let hud=null, hudReady=false, hudTimer=null, snapshot=null;
+  function resetHud() {
+    const b=hud;
+    hud=null; hudReady=false; snapshot=null;
+    if (hudTimer!==null) clearTimeout(hudTimer);
+    hudTimer=null;
+    try { if (b) b.destroy(); } catch (_) { /* browser already disposed */ }
+  }
+  function drawHud() {
+    if (browser || snapshot===null) return;
+    try {
+      if (!hud) {
+        hud=mp.browsers.new('http://package/regal/hud/index.html');
+        hud.inputEnabled=false;
+        hud.mouseInputEnabled=false;
+        const instance=hud;
+        hudTimer=setTimeout(()=>{if (hud===instance && !hudReady) resetHud();},15000);
+      } else if (hudReady) hud.call('regal:hud:draw',snapshot);
+    } catch (_) { resetHud(); }
+  }
+  const vital = n => Number.isInteger(n) && n >= 0 && n <= 100 ? n : undefined;
+  mp.events.add('regal:hud:identity',raw=>{
+    let s;
+    try {
+      if (typeof raw!=='string' || raw.length>512) throw Error();
+      s=JSON.parse(raw);
+      if (!s || s.v!==1 || !Number.isSafeInteger(s.sessionId) || s.sessionId<0 ||
+          (s.name!==undefined && (typeof s.name!=='string' || !s.name.length || s.name.length>49))) throw Error();
+    } catch (_) { resetHud(); return; }
+    // Forward only the explicitly public fields; never pass account metadata through to CEF.
+    const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour)});
+    if (normalized===snapshot) return;
+    snapshot=normalized; drawHud();
+  });
+  mp.events.add('browserDomReady',b=>{
+    if (!hud || b!==hud) return;
+    if (hudTimer!==null) clearTimeout(hudTimer);
+    hudTimer=null; hudReady=true; drawHud();
+  });
+  function close() {
+    const b=browser;
+    browser=null; ready=false;
+    if (loadTimer!==null) clearTimeout(loadTimer);
+    loadTimer=null;
+    try { if (b) b.destroy(); }
+    finally { if (ownsCursor) mp.gui.cursor.show(false,false); ownsCursor=false; }
+  }
+  function failed() {
+    close();
+    mp.gui.chat.push('Regal: экран персонажей не загрузился. Переподключитесь к тестовому серверу.');
+  }
+  // The server also opens the modal on its own playerReady. This one-shot handshake covers reversed event order.
+  let greeted=false;
+  mp.events.add('playerReady',()=>{ if (!greeted) { greeted=true;mp.events.callRemote(P+'hello'); } });
+  mp.events.add(P+'open',()=>{
+    if (browser) return;
+    resetHud();
+    try {
+      browser=mp.browsers.new('http://package/regal/characters/index.html');
+      if (!mp.gui.cursor.visible) { mp.gui.cursor.show(true,true); ownsCursor=true; }
+      // A broken CEF page must not leave the player captured indefinitely.
+      loadTimer=setTimeout(()=>{if (browser && !ready) failed();},15000);
+    } catch (e) { failed(); }
+  });
+  mp.events.add('browserLoadingFailed',(which)=>{if (browser && which===browser) failed(); else if (hud && which===hud) resetHud();});
+  mp.events.add(U+'ready',()=>{
+    if (!browser || ready) return;
+    clearTimeout(loadTimer); loadTimer=null;
+    ready=true; mp.events.callRemote(P+'list');
+  });
+  ['list','create','select'].forEach((action)=>{
+    mp.events.add(U+action,(...args)=>{
+      if (!browser || !ready || !({list:[0],create:[3],select:[2,3]})[action].includes(args.length)) return;
+      if (!args.every(v=>typeof v==='string' && v.length>0 && v.length<=64)) return;
+      mp.events.callRemote(P+action,...args);
+    });
+  });
+  mp.events.add(P+'state',(raw)=>{
+    if (!browser || !ready || typeof raw!=='string' || raw.length>8192) return;
+    let state;try {state=JSON.parse(raw);} catch(e){return;}
+    if (!state || !['ready','error','selected'].includes(state.status)) return;
+    if (state.status==='selected') {close();drawHud();return;}
+    browser.call(U+'state',raw);
+  });
+}());
