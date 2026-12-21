@@ -50,7 +50,7 @@ test('welcome endpoint only accepts a spawned live character on foot at the pick
   adapter.showPoint(player);
   await Promise.all([click(),click()]);
   assert.deepEqual(writes,[{owner:'own',characterId:'7',eventKey:'system:welcome-supply:v1',item:'water',quantity:1}]);
-  assert.ok(messages.some(s=>typeof s==='string' && /Добавлено/.test(s)));
+  assert.ok(messages.some(s=>typeof s==='string' && /добавлено в инвентарь/i.test(s)));
   time+=1000;
   let ready;const gate=new Promise(r=>{ready=r;});
   const ev={};install({events:{add:(k,f)=>ev[k]=f}},{getContext:()=>context,now:()=>time,getStore:()=>gate,
