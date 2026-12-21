@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Regal RP · разработка</title>
+<style>
+:root{color-scheme:dark;--red:#ff304f;--graphite:#101014;--ink:#08090c;--sub:#a1a1aa;color:#fff;font-family:"Segoe UI",Inter,system-ui,sans-serif}
+*,*::before,*::after{box-sizing:border-box}body{margin:0;background:#08090c;min-height:100vh;display:grid;place-items:start center;padding:8px}main{width:min(100%,386px);background:#101014;border:1px solid #2b2b35;border-radius:20px;padding:22px;position:relative;overflow:hidden}main::before{content:"";position:absolute;inset:0 auto auto 22px;width:62px;height:2px;background:var(--red)}header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.brand{display:flex;gap:10px;align-items:center;font-size:23px;font-weight:800;letter-spacing:-.06em;line-height:1}.brand em{font-size:.6em;color:var(--red);font-style:normal}.brand svg{width:26px;height:28px;fill:var(--red)}.label{font-size:10px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:var(--sub);margin-top:7px}.commit{margin:21px 0 16px}.head{display:flex;gap:10px;align-items:center;color:#ff8b9b;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}.head code{font:inherit}.message{margin:5px 0 0;font-size:17px;font-weight:650;line-height:1.28;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;min-height:2.55em}.signals{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #30303a;padding-top:12px;gap:14px}.signals .label{margin-top:0}.value{margin-top:5px;font-size:17px;font-weight:750}.value[data-ci=success]{color:#64dcaf}.value[data-ci=failure]{color:#ff8696}.value[data-ci=running]{color:#f4c778}.value[data-ci=unknown]{color:#c3c4ca}.bottom{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--sub);font-size:11px;margin-top:16px}.bottom p{margin:0}a,button{color:#fff;font:inherit}a{text-decoration:none}a:hover{text-decoration:underline}button{background:#1b1b22;border:1px solid #383844;border-radius:8px;padding:6px 9px;min-height:32px;cursor:pointer}button:disabled{opacity:.5;cursor:default}a:focus-visible,button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+</style></head>
+<body><main aria-label="Виджет разработки Regal RP">
+<header><div><div class="brand"><svg viewBox="0 0 42 38" aria-hidden="true"><path d="M2 3h34l5 8-7 9h-8l15 14H29L15 22 1 36l8-21h19l3-4H7z"/></svg> REGAL <em>RP</em></div><div class="label">Разработка проекта</div></div><button id="refresh" type="button" aria-label="Обновить статус" title="Обновить">↻</button></header>
+<section class="commit"><div class="head">MAIN <a id="hash" href="https://github.com/eduardovich1909/server" target="_blank" rel="noopener noreferrer"><code id="sha">—</code></a></div><p class="message" id="message">Запрашиваю GitHub…</p></section>
+<div class="signals"><div><div class="label">Проверки main</div><div class="value" id="ci" data-ci="unknown">—</div></div><div><div class="label">Открытые PR</div><a id="prs" class="value" href="https://github.com/eduardovich1909/server/pulls" target="_blank" rel="noopener noreferrer">—</a></div></div>
+<div class="bottom"><p id="fresh" aria-live="polite">Запуск…</p><a href="https://github.com/eduardovich1909/server" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+</main><script>
+'use strict';
+(()=>{
+ const api='https://api.github.com/repos/eduardovich1909/server', repo='https://github.com/eduardovich1909/server';
+ const key='regal-development-snapshot-v1', ttl=24*3600000, delay=15*60000, minimum=60000;
+ const shaRx=/^[0-9a-f]{40}$/; const $=id=>document.getElementById(id);
+ const states={success:'Прошли',failure:'Ошибка',running:'Идут',unknown:'Нет данных'};
+ let busy=false,lastTry=0,latest=read();
+ function read(){
+   try{const x=JSON.parse(localStorage.getItem(key));if(x&&shaRx.test(x.sha)&&typeof x.message==='string'&&Number.isFinite(x.at)&&x.at<=Date.now()&&Date.now()-x.at<=ttl)return x;}catch{}
+   return null;
+ }
+ function write(x){try{localStorage.setItem(key,JSON.stringify(x));}catch{}}
+ function render(x,mode){
+   if(x){$('sha').textContent=x.sha.slice(0,7);$('hash').href=repo+'/commit/'+x.sha;
+     $('message').textContent=x.message||'Изменение без заголовка';
+     const ci=Object.prototype.hasOwnProperty.call(states,x.ci)?x.ci:'unknown';
+     $('ci').textContent=states[ci];$('ci').dataset.ci=ci;
+     $('prs').textContent=Number.isInteger(x.prs)&&x.prs>=0?String(x.prs)+(x.more?'+':''):'—';
+     const at=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit'}).format(new Date(x.at));
+     $('fresh').textContent=(mode==='offline'?'Кэш ':x.partial?'Часть данных · ':'Проверено ')+at;
+   } else {
+     $('sha').textContent='—';$('hash').href=repo;$('message').textContent='GitHub недоступен';
+     $('ci').textContent='—';$('ci').dataset.ci='unknown';$('prs').textContent='—';$('fresh').textContent='Нажмите «Обновить»';
+   }
+ }
+ async function get(path){
+   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8500);
+   try{const reply=await fetch(api+path,{headers:{Accept:'application/vnd.github+json'},credentials:'omit',cache:'no-store',redirect:'error',signal:ctrl.signal});
+     if(!reply.ok)throw Error('GitHub '+reply.status);
+     return await reply.json();
+   }finally{clearTimeout(timer);}
+ }
+ function status(sha,data){
+   const runs=Array.isArray(data?.workflow_runs)?data.workflow_runs:null;
+   if(!runs||!Number.isInteger(data.total_count)||data.total_count>runs.length)return 'unknown';
+   const byId=new Map();
+   for(const x of runs.filter(x=>x&&x.head_sha===sha&&x.head_branch==='main'&&x.event==='push'&&Number.isInteger(x.workflow_id)).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id||b.run_attempt-a.run_attempt)){
+     if(!byId.has(x.workflow_id))byId.set(x.workflow_id,x);
+   }
+   const rows=[...byId.values()];
+   if(rows.some(x=>x.status==='completed'&&['failure','timed_out','startup_failure','action_required'].includes(x.conclusion)))return 'failure';
+   if(rows.some(x=>x.status!=='completed'))return 'running';
+   return rows.length&&rows.every(x=>x.conclusion==='success')?'success':'unknown';
+ }
+ async function update(){
+   if(busy||Date.now()-lastTry<minimum)return;
+   busy=true;lastTry=Date.now();$('refresh').disabled=true;$('fresh').textContent='Проверяю GitHub…';
+   try{
+     const head=await get('/commits/main');if(!shaRx.test(head?.sha??''))throw Error('Missing head');
+     const [checks,pulls]=await Promise.allSettled([
+       get('/actions/runs?event=push&branch=main&per_page=100&head_sha='+head.sha),
+       get('/pulls?state=open&per_page=100')
+     ]);
+     const prs=pulls.status==='fulfilled'&&Array.isArray(pulls.value)?pulls.value.length:null;
+     latest={sha:head.sha,message:String(head?.commit?.message??'').split('\n')[0].replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,160),
+       ci:checks.status==='fulfilled'?status(head.sha,checks.value):'unknown',prs,more:prs===100,partial:checks.status!=='fulfilled'||prs===null,at:Date.now()};
+     write(latest);render(latest,'online');
+   }catch{if(latest&&Date.now()-latest.at>ttl)latest=null;render(latest,'offline');}
+   finally{busy=false;setTimeout(()=>{$('refresh').disabled=false;},Math.max(0,minimum-(Date.now()-lastTry)));}
+ }
+ $('refresh').addEventListener('click',update);
+ if(latest)render(latest,'offline');
+ update();setInterval(update,delay);
+})();
+</script></body></html>

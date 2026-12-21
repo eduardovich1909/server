@@ -29,6 +29,8 @@ jobs:
         run: node tools/build-client.cjs --check
       - name: Run unit and preflight tests
         run: npm test
+      - name: Check iPhone development widget
+        run: node --test widgets/iphone/check-iPhone.cjs
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
         with:
           node-version: '14.10.1'
