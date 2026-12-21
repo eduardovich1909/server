@@ -14,6 +14,11 @@
   <symbol viewBox="0 0 40 40" id="item-generic"><path d="m8 14 12-6 12 6v13l-12 6-12-6zM8 14l12 6 12-6M20 20v13M14 11l12 6"/></symbol>
 </svg>
 <main class="inventory-shell" role="dialog" aria-modal="true" aria-labelledby="heading">
+<section id="ground-panel" class="ground-panel" aria-labelledby="ground-title" hidden>
+  <div class="ground-heading"><h2 id="ground-title">Окружение</h2><strong id="ground-count"></strong></div>
+  <div id="ground-slots" class="slots" role="group" aria-label="Предметы рядом"></div>
+  <div class="ground-actions"><span id="ground-name"></span><button id="pick-ground" type="button" hidden>Подобрать</button></div>
+</section>
 <section id="backpack-panel" class="backpack-panel" aria-labelledby="bag-title" hidden>
   <div class="bag-heading">
     <svg viewBox="0 0 40 40" class="item-glyph" aria-hidden="true"><use href="#item-field_backpack"/></svg>
@@ -49,6 +54,7 @@
       <h2 id="detail-name">Выберите ячейку</h2>
       <p class="detail-quantity" id="detail-quantity"></p>
       <button id="drink" class="drink" type="button" aria-describedby="drink-reason" hidden disabled>Выпить</button>
+      <button id="drop-ground" class="bag-button secondary" type="button" hidden>Положить на землю</button>
       <p id="drink-reason" class="drink-reason" hidden></p>
       <button id="wear-bag" class="bag-button" type="button" hidden disabled>Надеть рюкзак</button>
     </aside>

@@ -63,7 +63,7 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
     const prev=sessions.get(player);
     if(prev && (prev.busy || now()-prev.opened < 700)) return;
     sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
-    player.call(NS+'open',[]);
+    player.call(NS+'open',allowGround?[true]:[]);
   }
   mp.events.addCommand('inv',open);
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});

@@ -8,14 +8,18 @@
   const drinkButton=get('drink'),drinkReason=get('drink-reason');
   const panel=get('backpack-panel'),bagGrid=get('bag-slots'),bagCount=get('bag-count');
   const wearButton=get('wear-bag'),stowButton=get('stow-bag'),stowReason=get('stow-reason'),claimButton=get('claim-bag');
+  const groundPanel=get('ground-panel'),groundGrid=get('ground-slots'),groundCount=get('ground-count');
+  const groundName=get('ground-name'),pickGround=get('pick-ground'),dropGround=get('drop-ground');
+  const ground='ground',groundSize=30;
   const personal='personal',bag='backpack',bagKey='field_backpack',bagSize=30;
   const namespace='http://www.w3.org/2000/svg', icons=new Set(['water','bandage','toolkit',bagKey]);
   const size=100, columns=5;
   let current=null, pending=false, source=null, drag=null, cells=[], focusSlot=1, drinkSlot=null, drinkFocus=false, drinkRequested=false;
   let bagCells=[],bagFocus=1,wearSlot=null,bagAction=null;
-  const cellsIn=c=>c===bag?bagCells:cells;
+  let groundCells=[],groundFocus=1,selectedDrop=null,explicitGround=false,dropSlot=null,groundAction=null;
+  const cellsIn=c=>c===bag?bagCells:c===ground?groundCells:cells;
   const itemsIn=c=>c===bag?current?.bagSlots:current?.slots;
-  const slotLimit=c=>c===bag?bagSize:size;
+  const slotLimit=c=>c===bag?bagSize:c===ground?groundSize:size;
   const freePersonal=()=>{for(let n=1;n<=size;n++)if(!current?.slots.has(n))return n;return null;};
   const slotLabel=n=>String(n).padStart(2,'0');
   function icon(item) {
@@ -33,8 +37,8 @@
     drinkSlot=allowAction && container===personal && current?.canDrink && item?.item==='water'?n:null;
     wearSlot=allowAction && container===personal && current?.canBackpack && !current.equipped &&
       item?.item===bagKey && item.quantity===1?n:null;
-    renderDrink();renderBag();
-
+    dropSlot=allowAction && container===personal && current?.groundRows && item?n:null;
+    renderDrink();renderBag();renderGround();
   }
   function renderDrink(){
     drinkButton.hidden=drinkSlot===null;
@@ -55,6 +59,32 @@
     stowButton.disabled=!visible || pending || !!reason;
     stowReason.hidden=!reason;stowReason.textContent=reason;
   }
+  function renderGround(){
+    const visible=!!current?.groundRows;
+    groundPanel.hidden=!visible;
+    document.body?.classList?.toggle('has-ground',visible);
+    groundCount.textContent=visible?current.groundRows.length+' / '+groundSize:'';
+    const item=visible?current.groundRows.find(row=>row.dropId===selectedDrop):null;
+    groundName.textContent=item?item.label+' ×'+item.quantity:visible && !current.groundRows.length?'Рядом ничего нет':'';
+    pickGround.hidden=!item;pickGround.disabled=pending || freePersonal()===null;
+    dropGround.hidden=dropSlot===null;dropGround.disabled=pending;
+    groundGrid.setAttribute('aria-busy',String(visible && pending));
+  }
+  function selectGround(id){
+    explicitGround=id!==null;
+    if(selectedDrop===id)return;
+    selectedDrop=id;
+    current?.groundRows?.forEach((row,i)=>groundCells[i]?.setAttribute('aria-pressed',String(row.dropId===id)));
+    renderGround();
+  }
+  function groundMove(action,slot,id){
+    if(!current?.groundRows || pending || !Number.isInteger(slot) || slot<1 || slot>size)return;
+    if(action==='groundPick'){
+      if(!targetAvailable(personal,slot) || !current.groundRows.some(row=>row.dropId===id))return;
+    }else if(!current.slots.has(slot))return;
+    groundAction=action;
+    submit(action,action==='groundPick'?[current.version,slot,id]:[current.version,slot]);
+  }
   function report(text=''){
     status.textContent=text;
     feedback.hidden=!text;
@@ -62,6 +92,7 @@
   function message(text,retryable){
     current=null;pending=false;source=null;drag=null;cells=[];drinkFocus=false;drinkRequested=false;
     bagCells=[];wearSlot=null;bagAction=null;bagGrid.replaceChildren();bagGrid.setAttribute('aria-busy','false');
+    groundCells=[];selectedDrop=null;dropSlot=null;groundAction=null;groundGrid.replaceChildren();
     grid.replaceChildren();grid.hidden=true;grid.setAttribute('aria-busy','false');
     count.textContent='—';report(text);retry.hidden=!retryable;detail(null);
   }
@@ -93,6 +124,10 @@
     if(!current || pending)return;
     const item=itemsIn(container).get(n);
     detail(n,true,container);
+    if(!item && container===personal && explicitGround && selectedDrop && !source){
+      groundMove('groundPick',n,selectedDrop);return;
+    }
+    if(item)selectGround(null);
     if(item) {
       if(!canSelect(container,item))return;
       const wasSelected=source?.slot===n && source.container===container;
@@ -149,8 +184,8 @@
     cell.addEventListener('pointerenter',()=>{if(drinkSlot===null && wearSlot===null)detail(n,false,container);});
     cell.addEventListener('click',()=>activate(n,container));
     cell.addEventListener('keydown',e=>navigate(e,n,container));
-    if(writable || current.equipped) {
-      if(item && canSelect(container,item)){
+    if(writable || current.equipped || current.groundRows) {
+      if(item && (canSelect(container,item) || (current.groundRows && container===personal))){
         cell.setAttribute('aria-pressed','false');cell.draggable=true;
         cell.addEventListener('dragstart',e=>{
           if(pending){e.preventDefault();return;}
@@ -161,14 +196,17 @@
         });
       } else if(!item) {
         cell.addEventListener('dragover',e=>{
-          if(!pending && drag && drag.version===current?.version && validTransfer(drag.container,drag.from,container,n)){
+          if(!pending && drag && drag.version===current?.version && (drag.container===ground?container===personal:validTransfer(drag.container,drag.from,container,n))){
             e.preventDefault();cell.classList.add('drop-target');
           }
         });
         cell.addEventListener('dragleave',()=>cell.classList.remove('drop-target'));
         cell.addEventListener('drop',e=>{
           e.preventDefault();cell.classList.remove('drop-target');
-          if(!pending && drag && drag.version===current?.version)move(drag.container,drag.from,container,n);
+          if(!pending && drag && drag.version===current?.version){
+            if(drag.container===ground){if(container===personal)groundMove('groundPick',n,drag.dropId);}
+            else move(drag.container,drag.from,container,n);
+          }
           drag=null;
         });
       }
@@ -186,12 +224,48 @@
     }
     return slots;
   }
+  function readGround(m,versioned){
+    if(!versioned || m?.status!=='ready' || !Array.isArray(m.items) || m.items.length>groundSize)return null;
+    const ids=new Set();
+    for(const row of m.items){
+      const id=row?.dropId;
+      if(typeof id!=='string' || !/^[1-9][0-9]{0,18}$/.test(id) || (id.length===19 && id>'9223372036854775807') || ids.has(id) ||
+        typeof row.label!=='string' || row.label.length<1 || row.label.length>64 ||
+        !Number.isInteger(row.quantity) || row.quantity<1 || row.quantity>9999)return null;
+      ids.add(id);
+    }
+    return m.items;
+  }
+  function groundCell(n){
+    const row=current.groundRows[n-1],cell=document.createElement('button');
+    cell.type='button';cell.tabIndex=n===groundFocus?0:-1;cell.className=row?'slot used':'slot';
+    cell.setAttribute('aria-label',row?row.label+', '+row.quantity:'Окружение, пусто');
+    cell.addEventListener('keydown',e=>navigate(e,n,ground));
+    cell.addEventListener('focus',()=>{
+      if(groundCells[groundFocus-1])groundCells[groundFocus-1].tabIndex=-1;
+      groundFocus=n;cell.tabIndex=0;
+    });
+    if(!row)return cell;
+    cell.setAttribute('aria-pressed',String(row.dropId===selectedDrop));
+    cell.append(icon(row),span('qty','×'+row.quantity));cell.draggable=true;
+    cell.addEventListener('click',()=>{if(!pending){clearSource();selectGround(row.dropId);}});
+    cell.addEventListener('dragstart',e=>{
+      if(pending){e.preventDefault();return;}
+      drag={container:ground,dropId:row.dropId,version:current.version};
+      if(e.dataTransfer){e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(n));}
+    });
+    cell.addEventListener('dragend',()=>{
+      drag=null;for(const entry of cells)entry.classList.remove('drop-target');
+    });
+    return cell;
+  }
   function state(raw){
     let m;try{m=JSON.parse(raw);}catch{error();return;}
     const slots=readSlots(m?.items,size);
     if(m?.status!=='ready' || !slots){error();return;}
     const before=document.activeElement,restoreFocus=cells.includes(before)||before===retry;
-    const restoreBag=bagCells.includes(before);
+    const restoreBag=bagCells.includes(before),restoreGround=groundCells.includes(before)||before===pickGround;
+    const previousGroundAction=groundAction;groundAction=null;explicitGround=false;
     const previousBagAction=bagAction;
     bagAction=null;
     const restoreDrink=!restoreFocus && (document.activeElement===drinkButton || (drinkFocus && document.activeElement!==close));
@@ -201,7 +275,9 @@
     const bagSlots=readSlots(m.backpack?.items,bagSize);
     const canBackpack=m.canBackpack===true && versioned && bagSlots!==null &&
       typeof m.backpack.equipped==='boolean' && (m.backpack.equipped || !bagSlots.size);
-    current={version:m.version,slots,writable:m.canMove===true && versioned,canBackpack,
+    const groundRows=readGround(m.ground,versioned);
+    if(!groundRows?.some(row=>row.dropId===selectedDrop))selectedDrop=groundRows?.[0]?.dropId??null;
+    current={groundRows,version:m.version,slots,writable:m.canMove===true && versioned,canBackpack,
       bagSlots:canBackpack?bagSlots:new Map(),equipped:canBackpack && m.backpack.equipped,
       claimAvailable:canBackpack && m.backpack.claimAvailable===true,
       canDrink:m.canDrink===true && versioned && thirst!==null,thirst};
@@ -209,19 +285,25 @@
     pending=false;source=null;drag=null;
     cells=Array.from({length:size},(_,i)=>makeCell(i+1));
     bagCells=current.equipped?Array.from({length:bagSize},(_,i)=>makeCell(i+1,bag)):[];
+    groundCells=groundRows?Array.from({length:groundSize},(_,i)=>groundCell(i+1)):[];
+    groundGrid.replaceChildren(...groundCells);
     bagGrid.replaceChildren(...bagCells);bagGrid.setAttribute('aria-busy','false');
     grid.replaceChildren(...cells);grid.hidden=false;grid.setAttribute('aria-busy','false');retry.hidden=true;count.textContent=slots.size+' / '+size;
     const notes={stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':'Сейчас нельзя выпить воду.',
       not_backpack:'В этой ячейке нет рюкзака.',already_equipped:'Рюкзак уже надет.',
       not_equipped:'Рюкзак не надет.',not_empty:'Сначала освободите рюкзак.',
       no_slot:'Нужна свободная ячейка в инвентаре.',nested:'Нельзя положить рюкзак в рюкзак.'};
-    report(m.outcome==='full' && previousBagAction?'Нужна свободная ячейка в инвентаре.':
+    const groundNotes={full:'Достигнут лимит оставленных предметов.',missing:'Предмета больше нет рядом.',
+      out_of_range:'Подойдите ближе к предмету.',unavailable:'Сейчас нельзя взаимодействовать с предметами на земле.'};
+    report(previousGroundAction && Object.prototype.hasOwnProperty.call(groundNotes,m.outcome)?groundNotes[m.outcome]:
+      m.outcome==='full' && previousBagAction?'Нужна свободная ячейка в инвентаре.':
       m.outcome==='empty' && drinkRequested?'В этой ячейке больше нет воды.':
       Object.prototype.hasOwnProperty.call(notes,m.outcome)?notes[m.outcome]:'');
     drinkRequested=false;
     detail(restoreDrink && previousDrinkSlot!==null?previousDrinkSlot:
       slots.has(focusSlot)?focusSlot:slots.keys().next().value);
-    if(restoreFocus)cells[focusSlot-1]?.focus();
+    if(restoreGround){if(groundRows)groundCells[groundFocus-1]?.focus();else close.focus();}
+    else if(restoreFocus)cells[focusSlot-1]?.focus();
     else if(restoreBag && current.equipped)bagCells[bagFocus-1]?.focus();
     else if(previousBagAction && (before===document.body || before===previousBagAction.button)){
       if(current.equipped && previousBagAction.button===wearButton)bagCells[0]?.focus();
@@ -235,8 +317,8 @@
   }
   function submit(action,args,button=null,slot=null){
     if(!bridge || !current || pending)return;
-    if(action!=='move')bagAction={button,slot};
-    clearSource();pending=true;renderDrink();renderBag();grid.setAttribute('aria-busy','true');
+    if(['bagMove','wear','stow','claimBag'].includes(action))bagAction={button,slot};
+    clearSource();pending=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
     if(current.equipped)bagGrid.setAttribute('aria-busy','true');
     report();
     try{bridge.trigger(ui+action,...args);}catch(_){error();}
@@ -246,6 +328,16 @@
     if(from===personal && to===personal)submit('move',[current.version,a,b]);
     else submit('bagMove',[current.version,from,a,to,b]);
   }
+  pickGround.addEventListener('click',()=>groundMove('groundPick',freePersonal(),selectedDrop));
+  dropGround.addEventListener('click',()=>groundMove('groundDrop',dropSlot));
+  groundPanel.addEventListener('dragover',e=>{
+    if(current?.groundRows && !pending && drag?.container===personal && drag.version===current.version)e.preventDefault();
+  });
+  groundPanel.addEventListener('drop',e=>{
+    if(current?.groundRows && !pending && drag?.container===personal && drag.version===current.version){
+      e.preventDefault();groundMove('groundDrop',drag.from);drag=null;
+    }
+  });
   wearButton.addEventListener('click',()=>{
     if(!current?.canBackpack || current.equipped || wearSlot===null)return;
     submit('wear',[current.version,wearSlot],wearButton,wearSlot);
@@ -262,7 +354,7 @@
   drinkButton.addEventListener('click',()=>{
     if(!bridge || !current?.canDrink || pending || current.thirst===100 || current.slots.get(drinkSlot)?.item!=='water')return;
     drinkFocus=document.activeElement===drinkButton;drinkRequested=true;
-    clearSource();pending=true;renderDrink();renderBag();grid.setAttribute('aria-busy','true');
+    clearSource();pending=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
     report();
     try{bridge.trigger(ui+'drink',current.version,drinkSlot);}catch(_){error();}
   });
