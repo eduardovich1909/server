@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "testing",
-  "task": "Суточная проверка базы и сборки",
-  "detail": "9 из 9 наборов прошли на временной PostgreSQL. Добавляю проверку в GitHub Actions.",
-  "updatedAt": "2026-12-21T23:04:59.610Z"
+  "phase": "done",
+  "task": "Проверка PostgreSQL добавлена в CI",
+  "detail": "Транзакции «Окружения» и подключение Node 14 проверяются на временной базе GitHub.",
+  "updatedAt": "2026-12-21T23:08:40.359Z"
 }
