@@ -21,8 +21,9 @@
 (()=>{
  const api='https://api.github.com/repos/eduardovich1909/server', repo='https://github.com/eduardovich1909/server';
  const feed='https://raw.githubusercontent.com/eduardovich1909/server/refs/heads/status/regal-public/widgets/progress.json';
+ const directFeed=api+'/contents/widgets/progress.json?ref=status%2Fregal-public';
  const phaseLabels={planning:'Подготовка',coding:'Разработка',testing:'Проверка',reviewing:'Ревью',waiting:'На паузе',done:'Готово'};
- let currentProgress=null, liveInFlight=false, liveDelay=15000, liveTimer=null;
+ let currentProgress=null, liveInFlight=false, liveDelay=15000, liveTimer=null, lastDirect=0;
  const key='regal-development-snapshot-v1' , ttl=24*3600000, delay=15*60000, minimum=60000;
  const shaRx=/^[0-9a-f]{40}$/; const $=id=>document.getElementById(id);
  const states={success:'Прошли',failure:'Ошибка',running:'Идут',unknown:'Нет данных'};
@@ -98,12 +99,20 @@
    liveInFlight=true;
    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),6500);
    try{
-     const reply=await fetch(feed+'?v='+Math.floor(Date.now()/15000),{credentials:'omit',cache:'no-store',redirect:'error',signal:ctrl.signal});
+     const canCheckDirect=Date.now()-lastDirect>=90000;
+     const opts={credentials:'omit',cache:'no-store',redirect:'error',signal:ctrl.signal};
+     let reply;
+     if(canCheckDirect){
+       lastDirect=Date.now();
+       reply=await fetch(directFeed+'&v='+Math.floor(Date.now()/15000),{...opts,headers:{Accept:'application/vnd.github.raw+json'}}).catch(()=>null);
+     }
+     if(!reply?.ok)reply=await fetch(feed+'?v='+Math.floor(Date.now()/15000),opts);
      if(!reply.ok)throw Error('Feed unavailable');
      const d=await reply.json(),at=Date.parse(d?.updatedAt??'');
      if(d?.schema!==1||d.project!=='Regal RP'||typeof d.task!=='string'||!d.task.trim()||
        !Object.prototype.hasOwnProperty.call(phaseLabels,d.phase)||!Number.isFinite(at)||at>Date.now()+5*60000||Date.now()-at>48*3600000)throw Error('Feed validation');
-     currentProgress={d,at};renderProgress(false);liveDelay=15000;
+     if(!currentProgress||at>=currentProgress.at)currentProgress={d,at};
+     renderProgress(false);liveDelay=15000;
    }catch{renderProgress(true);liveDelay=Math.min(120000,liveDelay*2);}
    finally{clearTimeout(timer);liveInFlight=false;liveTimer=setTimeout(updateProgress,liveDelay);}
  }

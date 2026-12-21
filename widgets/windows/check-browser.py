@@ -25,7 +25,7 @@ with sync_playwright() as pw:
          if (url.protocol !== 'https:' || options.credentials !== 'omit') throw Error('unexpected auth');
          if (mode === 'offline') throw Error('offline test');
          let data;
-         if (url.hostname === 'raw.githubusercontent.com') {
+         if (url.hostname === 'raw.githubusercontent.com' || url.pathname.endsWith('/contents/widgets/progress.json')) {
            data={schema:1,project:'Regal RP',phase:'coding',task:'Новая задача проекта',detail:'Тестовая отметка',updatedAt:new Date().toISOString()};
          } else if (url.hostname==='api.github.com' && url.pathname.endsWith('/commits/main')) {
            data={sha,commit:{message:'Merge PR #6: cinematic character editor and contextual HUD'}};
