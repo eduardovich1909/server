@@ -132,3 +132,7 @@ html, body { margin:0;width:100%;height:100%;overflow:hidden;background:transpar
 .location .world-info .game-weather {display:flex;align-items:center;gap:5px;min-width:0;}
 #game-clock:not([hidden]) + .game-weather {border-left:1px solid #fff6;padding-left:clamp(7px,.65vw,14px);}
 .weather-glyph {flex:none;width:clamp(14px,1.72vh,29px);height:clamp(14px,1.72vh,29px);fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+
+#belt-state {display:inline-flex;align-items:center;gap:4px;color:#ff768a;}
+#belt-state.active {color:var(--hud-white);}
+#belt-state kbd {font:650 clamp(10px,1.15vh,19px) RegalInter,Inter,sans-serif;line-height:1;border:1px solid currentColor;border-radius:3px;padding:2px 3px;}

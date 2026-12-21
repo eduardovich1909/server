@@ -37,7 +37,9 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
   let browser=null, ready=false, ownsCursor=false, loadTimer=null;
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
-  const sampleLocal = require('./regal/hud-telemetry.js')(mp);
+  const createTelemetry=require('./regal/hud-telemetry.js');
+  const readSeatbelt=require('./regal/seatbelt-client.js')(mp,()=>locked,createTelemetry.driverVehicle);
+  const sampleLocal=createTelemetry(mp,Date.now,readSeatbelt);
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
     if(visible){drawHud();drawContext();}

@@ -5,7 +5,7 @@ module.exports=function installWelcome(mp,now=Date.now) {
     if(!point || !mp.keys || typeof mp.keys.bind!=='function')return false;
     try {
       const p=mp.players.local;
-      if(!p || p.vehicle || mp.gui.cursor.visible || mp.gui.chat.active===true || mp.game.ui.isPauseMenuActive() || mp.game.ui.isTextChatActive?.()===true)return false;
+      if(!p || p.vehicle || p.isTypingInTextChat===true || mp.gui.cursor.visible || mp.gui.chat.active===true || mp.game.ui.isPauseMenuActive() || mp.game.ui.isTextChatActive?.()===true)return false;
       const v=p.position;
       return !!v && (v.x-point.x)**2+(v.y-point.y)**2+(v.z-point.z)**2<=3**2;
     } catch(_) { return false; }

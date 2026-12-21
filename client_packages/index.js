@@ -252,7 +252,7 @@ module.exports=function installWelcome(mp,now=Date.now) {
     if(!point || !mp.keys || typeof mp.keys.bind!=='function')return false;
     try {
       const p=mp.players.local;
-      if(!p || p.vehicle || mp.gui.cursor.visible || mp.gui.chat.active===true || mp.game.ui.isPauseMenuActive() || mp.game.ui.isTextChatActive?.()===true)return false;
+      if(!p || p.vehicle || p.isTypingInTextChat===true || mp.gui.cursor.visible || mp.gui.chat.active===true || mp.game.ui.isPauseMenuActive() || mp.game.ui.isTextChatActive?.()===true)return false;
       const v=p.position;
       return !!v && (v.x-point.x)**2+(v.y-point.y)**2+(v.z-point.z)**2<=3**2;
     } catch(_) { return false; }
@@ -271,6 +271,68 @@ module.exports=function installWelcome(mp,now=Date.now) {
   return nearby;
 };
   };
+  factories["./regal/seatbelt-client.js"]=function(module,exports,require){
+'use strict';
+// GTA ped flag: allow fly-through-windscreen. Only the local player's flag is changed.
+const WINDSCREEN=32, KEY_B=0x42;
+const safely=f=>{try{return f();}catch(_){return undefined;}};
+function supportsBelt(kind) {
+  // Start with ordinary enclosed road vehicle classes; no bikes, quads or open-wheel cars.
+  return Number.isInteger(kind)&&(kind>=0&&kind<=7||kind>=10&&kind<=12||kind>=17&&kind<=20);
+}
+function getFlag(p) {
+  const value=safely(()=>p.getConfigFlag(WINDSCREEN,true));
+  return typeof value==='boolean'?value:undefined;
+}
+function setFlag(p,value) {
+  try { p.setConfigFlag(WINDSCREEN,value); return getFlag(p)===value; }
+  catch(_) { return false; }
+}
+function typing(p) {
+  const value=safely(()=>p.isTypingInTextChat);
+  const state=typeof value==='function'?safely(()=>value.call(p)):value;
+  return typeof state==='boolean'?state:undefined;
+}
+module.exports=function installSeatbelt(mp,isMenuOpen,findDriver,now=Date.now) {
+  if(typeof mp.keys?.bind!=='function')return ()=>undefined;
+  let belt=null,last=-Infinity;
+  function release(p,clear) {
+    if(!belt)return;
+    const valid=p===belt.ped && safely(()=>p.handle)===belt.pedHandle;
+    const current=valid?getFlag(p):undefined;
+    // Do not write to a dropped/reused handle, or overwrite a flag another feature changed.
+    if(!valid || current!==false || belt.baseline===false || setFlag(p,belt.baseline) || clear)belt=null;
+  }
+  function status(p,drive) {
+    const car=drive?.car;
+    const supported=!!car&&supportsBelt(drive.kind)&&typeof p?.setConfigFlag==='function';
+    if(belt && (!supported || p!==belt.ped || safely(()=>p.handle)!==belt.pedHandle ||
+      car!==belt.car || safely(()=>car.handle)!==belt.carHandle))release(p,true);
+    if(!supported || typing(p)===undefined)return undefined;
+    const current=getFlag(p);
+    if(current===undefined)return undefined;
+    if(belt && current!==false)belt=null;
+    return belt!==null;
+  }
+  mp.keys.bind(KEY_B,false,()=>{
+    const p=safely(()=>mp.players.local), game=mp.game;
+    if(!p || isMenuOpen() || safely(()=>mp.gui.cursor.visible)===true ||
+      safely(()=>game.ui.isPauseMenuActive())===true || typing(p)!==false)return;
+    const drive=findDriver(game,p);
+    const previous=status(p,drive), at=now();
+    if(previous===undefined || at-last<250)return;
+    last=at;
+    if(previous){release(p,false);return;}
+    const baseline=getFlag(p);
+    if(baseline!==undefined && setFlag(p,false))belt={ped:p,pedHandle:p.handle,car:drive.car,carHandle:drive.car.handle,baseline};
+  });
+  const reset=()=>release(safely(()=>mp.players.local),true);
+  mp.events.add('playerLeaveVehicle',reset);
+  mp.events.add('playerDeath',p=>{if(!p || p===safely(()=>mp.players.local))reset();});
+  for(const name of ['regal:auth:open','regal:characters:open','playerReady'])mp.events.add(name,reset);
+  return status;
+};
+  };
   factories["./regal/hud-telemetry.js"]=function(module,exports,require){
 'use strict';
 
@@ -282,7 +344,7 @@ function label(v) {
   const s=v.replace(/~[^~]{1,24}~/g,'').trim();
   return s && s.length<=72 && !/^(?:null|undefined|invalid)$/i.test(s) ? s : undefined;
 }
-function readCar(game, local) {
+function driverVehicle(game, local) {
   const car=safely(()=>local.vehicle);
   if (!car || !Number.isInteger(car.handle) || car.handle===0 || !Number.isInteger(local.handle) || local.handle===0) return;
   const kind=safely(()=>car.getClass());
@@ -290,6 +352,13 @@ function readCar(game, local) {
   // Do not call getPedInSeat on unseatable models (the native is unsafe on trailers).
   const seats=safely(()=>game.vehicle.getVehicleModelNumberOfSeats(car.model));
   if (!Number.isInteger(seats) || seats<1 || safely(()=>car.getPedInSeat(-1))!==local.handle) return;
+  return {car,kind};
+}
+function readCar(game, local, seatbelt) {
+  const drive=driverVehicle(game,local);
+  const belted=typeof seatbelt==='function'?seatbelt(local,drive):undefined;
+  if(!drive)return;
+  const {car}=drive;
   const rawSpeed=safely(()=>car.getSpeed());
   if (!Number.isFinite(rawSpeed) || rawSpeed<0 || rawSpeed>320) return;
   const gear=safely(()=>car.gear), engine=safely(()=>car.getIsEngineRunning()), rpm=safely(()=>car.rpm);
@@ -298,7 +367,8 @@ function readCar(game, local) {
   return {speed:Math.round(rawSpeed*3.6),gear:Number.isInteger(gear)&&gear>0&&gear<=16?gear:undefined,
     rpm:Number.isFinite(rpm)&&rpm>=0&&rpm<=1?Math.round(rpm*100):undefined,
     engine:typeof engine==='boolean'?engine:undefined,locked:lock===2?true:lock===1?false:undefined,
-    lights:high===true?'high':low===true?'low':high===false&&low===false?'off':undefined};
+    lights:high===true?'high':low===true?'low':high===false&&low===false?'off':undefined,
+    ...(typeof belted==='boolean'?{belted}:{})};
 }
 function readLocation(game, local) {
   const pos=safely(()=>local.position);
@@ -328,7 +398,7 @@ function readWorld(game) {
   const weather=current && target && current!==target?'changing':current;
   return {...(clock?{clock}:{}),...(weather?{weather}:{})};
 }
-module.exports=function createHudTelemetry(mp, now=Date.now) {
+module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
   let context={}, nextContext=-Infinity;
   return function sample() {
     const local=safely(()=>mp.players.local), game=mp.game;
@@ -345,10 +415,11 @@ module.exports=function createHudTelemetry(mp, now=Date.now) {
     const talking=muted===false?safely(()=>local.isVoiceActive):undefined;
     const mic=muted===true?'muted':talking===true?'speaking':talking===false?'ready':undefined;
     const radarHidden=safely(()=>game.ui.isRadarHidden());
-    return {vehicle:readCar(game,local),...context,...(mic?{mic}:{}),
+    return {vehicle:readCar(game,local,seatbelt),...context,...(mic?{mic}:{}),
       ...(typeof radarHidden==='boolean'?{radarHidden}:{}),paused:false};
   };
 };
+module.exports.driverVehicle=driverVehicle;
   };
   function load(id){
     if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);
@@ -398,7 +469,9 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
   let browser=null, ready=false, ownsCursor=false, loadTimer=null;
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
-  const sampleLocal = require('./regal/hud-telemetry.js')(mp);
+  const createTelemetry=require('./regal/hud-telemetry.js');
+  const readSeatbelt=require('./regal/seatbelt-client.js')(mp,()=>locked,createTelemetry.driverVehicle);
+  const sampleLocal=createTelemetry(mp,Date.now,readSeatbelt);
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
     if(visible){drawHud();drawContext();}

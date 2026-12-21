@@ -8,7 +8,7 @@ function label(v) {
   const s=v.replace(/~[^~]{1,24}~/g,'').trim();
   return s && s.length<=72 && !/^(?:null|undefined|invalid)$/i.test(s) ? s : undefined;
 }
-function readCar(game, local) {
+function driverVehicle(game, local) {
   const car=safely(()=>local.vehicle);
   if (!car || !Number.isInteger(car.handle) || car.handle===0 || !Number.isInteger(local.handle) || local.handle===0) return;
   const kind=safely(()=>car.getClass());
@@ -16,6 +16,13 @@ function readCar(game, local) {
   // Do not call getPedInSeat on unseatable models (the native is unsafe on trailers).
   const seats=safely(()=>game.vehicle.getVehicleModelNumberOfSeats(car.model));
   if (!Number.isInteger(seats) || seats<1 || safely(()=>car.getPedInSeat(-1))!==local.handle) return;
+  return {car,kind};
+}
+function readCar(game, local, seatbelt) {
+  const drive=driverVehicle(game,local);
+  const belted=typeof seatbelt==='function'?seatbelt(local,drive):undefined;
+  if(!drive)return;
+  const {car}=drive;
   const rawSpeed=safely(()=>car.getSpeed());
   if (!Number.isFinite(rawSpeed) || rawSpeed<0 || rawSpeed>320) return;
   const gear=safely(()=>car.gear), engine=safely(()=>car.getIsEngineRunning()), rpm=safely(()=>car.rpm);
@@ -24,7 +31,8 @@ function readCar(game, local) {
   return {speed:Math.round(rawSpeed*3.6),gear:Number.isInteger(gear)&&gear>0&&gear<=16?gear:undefined,
     rpm:Number.isFinite(rpm)&&rpm>=0&&rpm<=1?Math.round(rpm*100):undefined,
     engine:typeof engine==='boolean'?engine:undefined,locked:lock===2?true:lock===1?false:undefined,
-    lights:high===true?'high':low===true?'low':high===false&&low===false?'off':undefined};
+    lights:high===true?'high':low===true?'low':high===false&&low===false?'off':undefined,
+    ...(typeof belted==='boolean'?{belted}:{})};
 }
 function readLocation(game, local) {
   const pos=safely(()=>local.position);
@@ -54,7 +62,7 @@ function readWorld(game) {
   const weather=current && target && current!==target?'changing':current;
   return {...(clock?{clock}:{}),...(weather?{weather}:{})};
 }
-module.exports=function createHudTelemetry(mp, now=Date.now) {
+module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
   let context={}, nextContext=-Infinity;
   return function sample() {
     const local=safely(()=>mp.players.local), game=mp.game;
@@ -71,7 +79,8 @@ module.exports=function createHudTelemetry(mp, now=Date.now) {
     const talking=muted===false?safely(()=>local.isVoiceActive):undefined;
     const mic=muted===true?'muted':talking===true?'speaking':talking===false?'ready':undefined;
     const radarHidden=safely(()=>game.ui.isRadarHidden());
-    return {vehicle:readCar(game,local),...context,...(mic?{mic}:{}),
+    return {vehicle:readCar(game,local,seatbelt),...context,...(mic?{mic}:{}),
       ...(typeof radarHidden==='boolean'?{radarHidden}:{}),paused:false};
   };
 };
+module.exports.driverVehicle=driverVehicle;

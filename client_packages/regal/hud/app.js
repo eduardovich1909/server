@@ -15,7 +15,7 @@
   const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
   const welcome=node('welcome-prompt');
   const gear=node('gear'), gearValue=node('gear-value');
-  const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), mic=node('mic');
+  const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), mic=node('mic'), belt=node('belt-state');
   const indicators=['health','armour'].map(key=>({
     key,row:node(key+'-row'),bar:node(key+'-bar'),number:node(key+'-value')
   }));
@@ -67,7 +67,9 @@
     setSignal(engine,isEngine,isEngine?'Двигатель работает':'Двигатель выключен');
     setSignal(lights,beams,({off:'Фары выключены',low:'Ближний свет',high:'Дальний свет'})[beams]);
     setSignal(lock,isLocked,isLocked?'Двери заперты':'Двери открыты');
-    signals.hidden=engine.hidden&&lights.hidden&&lock.hidden;
+    const belted=typeof car.belted==='boolean'?car.belted:undefined;
+    setSignal(belt,belted,belted?'Ремень пристёгнут':'Ремень не пристёгнут');
+    signals.hidden=engine.hidden&&lights.hidden&&lock.hidden&&belt.hidden;
   }
   const shortLabel=v=>typeof v==='string'&&v.length<=72?v:undefined;
   function renderLocation(value) {
