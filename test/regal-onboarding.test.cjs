@@ -17,14 +17,17 @@ test('new account drafts appearance before persistence and chooses a spawn after
   const on=(map,k,f)=>map.set(k,[...(map.get(k)||[]),f]);
   const emit=(map,k,...a)=>(map.get(k)||[]).map(f=>f(...a));
   let cursor=false;
-  const player={id:4,rgscId:'70101',spawn:p=>spawns.push(p),outputChatBox(){},call:(k,a)=>emit(client,k,...a)};
+  const clothes=new Map();
+  const player={id:4,rgscId:'70101',spawn:p=>spawns.push(p),outputChatBox(){},call:(k,a)=>emit(client,k,...a),
+    getClothes:n=>clothes.get(n)||{drawable:0,texture:0,palette:0},
+    setClothes:(n,drawable,texture,palette)=>clothes.set(n,{drawable,texture,palette})};
   const serverMp={events:{add:(k,f)=>on(server,k,f),addCommand:(k,f)=>commands.set(k,f)},joaat:()=>1,Vector3:class{
     constructor(x,y,z){Object.assign(this,{x,y,z});}
   }};
   const fromServer=k=>k==='./characters/database'?{connect:()=>({store:async()=>store})}:require('../packages/rp/'+k);
   vm.runInNewContext(source('packages/rp/index.js'),{mp:serverMp,require:fromServer,console,process:{env:{
     REGAL_TEST_DATABASE_URL:'loopback-fixture',REGAL_AUTH_ENABLED:'1',REGAL_SPAWN_SELECTION:'1',
-    REGAL_APPEARANCE_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1'
+    REGAL_APPEARANCE_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1'
   }}});
   const mp={keys:{bind:(k,down,f)=>keys.set(k,f)},players:{local:{isTypingInTextChat:false}},
     game:{ui:{isPauseMenuActive:()=>false}},events:{
@@ -79,6 +82,22 @@ test('new account drafts appearance before persistence and chooses a spawn after
   await action('render'); // Client releases the character modal lock on the next frame.
   keys.get(0x49)();await flush();
   assert.match(views.at(-1).url,/inventory\/index/);
+  const inventoryBrowser=views.at(-1);
+  player.health=100;
+  const invState=()=>inventoryBrowser.calls.filter(([k])=>k==='regal:inventoryUI:state').at(-1)?.[1];
+  await action('regal:inventoryUI:ready');
+  assert.equal(invState().backpack.equipped,false);
+  await action('regal:inventoryUI:claimBag');
+  const bagSlot=invState().items.find(item=>item.item==='field_backpack').slot;
+  await action('regal:inventoryUI:wear',invState().version,bagSlot);
+  assert.equal(invState().backpack.equipped,true);
+  assert.deepEqual(clothes.get(5),{drawable:53,texture:9,palette:0});
+  clothes.delete(5);emit(server,'playerSpawn',player);
+  for(let i=0;i<60&&!clothes.has(5);i++)await new Promise(r=>setTimeout(r,25));
+  assert.deepEqual(clothes.get(5),{drawable:53,texture:9,palette:0});
+  await action('regal:inventoryUI:stow',invState().version,bagSlot);
+  assert.equal(invState().backpack.equipped,false);
+  assert.deepEqual(clothes.get(5),{drawable:0,texture:0,palette:0});
   const appearance=commands.get('style');
   // Arrival may still be loading the saved appearance; wait for its isolated SQL read.
   for(let i=0;i<100 && !views.some(v=>v!==studio&&/appearance\/index/.test(v.url));i++){
