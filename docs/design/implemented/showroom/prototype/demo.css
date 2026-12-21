@@ -1,0 +1,11 @@
+html[data-view=demo] {
+  background:#18191c;
+}
+html[data-view=demo] body::before {
+  content:"";
+  position:fixed;inset:0;
+  background:center center / cover no-repeat url("scene.webp");
+}
+html[data-view=demo][data-light=night] body::before { filter:brightness(.46) saturate(.87) }
+.demo-note { z-index:2; position:fixed; bottom:.63vh; left:50%; transform:translateX(-50%); color:#e4e6eb; font-size:clamp(10px,1.14vh,18px); font-weight:650; letter-spacing:.075em; text-transform:uppercase; text-shadow:0 1px 5px #000; white-space:nowrap; pointer-events:none; }
+.demo-reopen { z-index:3; padding:0 18px; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); min-height:44px; font-size:16px; }
