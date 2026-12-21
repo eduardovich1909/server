@@ -2,9 +2,11 @@
 
 Оба виджета читают только публичный репозиторий eduardovich1909/server. Токен не нужен. Видны текущий коммит main, открытые PR, включая черновики, и GitHub Actions только для события push на точном актуальном SHA main. «Нет данных» не означает «проверки прошли». Это не монитор статуса или версии игрового сервера.
 
+Текущий этап разработки приходит из публичной ветки `status/regal-public`, файл `widgets/progress.json`. Репозиторный исполнитель обновляет его на старте и при значимых переходах. Формат v1: `schema: 1`, `project: "Regal RP"`, `phase` из `planning/coding/testing/reviewing/waiting/done`, короткие `task` и `detail`, время `updatedAt` в UTC ISO 8601. Данные не содержат секретов, не меняют main и не означают, что игровой сервер запущен. При задержке более 45 минут незакрытая работа помечается как последняя отметка.
+
 - **iPhone:** [инструкция Scriptable](iphone/README-iPhone.md) и [скрипт](iphone/Regal-RP-iPhone.js). Фактическое расписание виджета определяет iOS.
-- **Windows x64:** нативное окно Win32, без установки, без прав администратора и без автозапуска. [Инструкция](windows/README-Windows.txt). Исходники и тесты в [windows/native](windows/native/). Неподписанный бинарник в Git не хранится.
-- **Браузерный запасной вариант:** [Regal-Widget.html](windows/Regal-Widget.html) и [отдельное окно Edge](windows/Open-Regal-Widget.cmd). Оба файла должны лежать рядом. HTML можно открыть и непосредственно. Никаких изменений ExecutionPolicy, SmartScreen или прав доступа не требуется.
+- **Windows:** [Regal-Widget.html](windows/Regal-Widget.html) и [запуск отдельного окна Edge](windows/Open-Regal-Widget.cmd). Текущий этап опрашивается каждые 15 секунд в открытом окне. Нативный Win32-эксперимент в [windows/native](windows/native/) показывает только статистику GitHub; он не является сборкой живого виджета.
+- Оба Windows-файла должны лежать рядом. HTML можно открыть и непосредственно. Никаких изменений ExecutionPolicy, SmartScreen или прав доступа не требуется.
 
 ## Воспроизводимая проверка
 

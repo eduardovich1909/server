@@ -4,11 +4,18 @@ const assert=require('node:assert/strict');
 const filename=require('node:path').join(__dirname,'Regal-RP-iPhone.js');
 const source=fs.readFileSync(filename,'utf8');
 assert.match(source,/await runWidget\(\);\s*$/);
-const P=new Function(source.replace(/await runWidget\(\);\s*$/,"\nreturn {refresh,ciState,openCount};"))();
+const P=new Function(source.replace(/await runWidget\(\);\s*$/,"\nreturn {refresh,ciState,openCount,liveStatus,localizedTitle};"))();
 
 async function run(P){
  const ok=(p,msg)=>{if(!p)throw Error(msg)};
  const h='0123456789abcdef0123456789abcdef01234567';
+ const tm=Date.now();
+ const live={schema:1,project:'Regal RP',phase:'testing',task:'Проверяю HUD',updatedAt:new Date(tm).toISOString()};
+ ok(P.liveStatus(live,tm).phase==='Проверка','live progress shown');
+ ok(P.liveStatus(live,tm+46*60000).phase==='Последняя отметка','stale progress marked');
+ ok(P.liveStatus({...live,phase:'unsupported'},tm)===null,'unknown status rejected');
+ ok(P.localizedTitle('Merge PR #6: cinematic character editor and contextual HUD')==='Новое ателье и игровой HUD','known commit translated');
+
  const run=(s,c)=>({id:1,workflow_id:20,event:'push',head_branch:'main',head_sha:h,status:s,conclusion:c});
  const paths=[];const fetch=async path=>{paths.push(path); if(path.startsWith('/commits'))return {data:{sha:h,commit:{message:'Заголовок\n\nТело',committer:{date:'2026-01-01T10:00:00Z'}}}};if(path.startsWith('/pulls'))return {data:[{}],link:'<https://api.github.com/repos/eduardovich1909/server/pulls?page=2>; rel="next", <https://api.github.com/repos/eduardovich1909/server/pulls?page=7>; rel="last"'};return {data:{total_count:1,workflow_runs:[run('completed','success')]}}};
  const fresh=await P.refresh(fetch,null,()=>1234567);ok(fresh.sha===h&&fresh.title==='Заголовок'&&fresh.ci==='success'&&fresh.prCount===7&&fresh.fetchedAt===1234567&&!fresh.cached,'main + title + exact CI + open PR pagination');

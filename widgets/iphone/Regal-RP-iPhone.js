@@ -5,6 +5,8 @@
 const REGAL_REPO = "eduardovich1909/server";
 const REGAL_GITHUB = "https://github.com/" + REGAL_REPO;
 const REGAL_API = "https://api.github.com/repos/" + REGAL_REPO;
+const REGAL_PROGRESS = "https://raw.githubusercontent.com/eduardovich1909/server/refs/heads/status/regal-public/widgets/progress.json";
+const REGAL_PHASE = { planning: "Подготовка", coding: "Разработка", testing: "Проверка", reviewing: "Ревью", waiting: "На паузе", done: "Готово" };
 const REGAL_SHA = /^[a-f0-9]{40}$/i;
 const REGAL_STATES = ["success", "failed", "pending", "missing", "unknown"];
 function openCount(result) {
@@ -42,6 +44,25 @@ function titleFrom(message) {
   const title = message.split(/\r?\n/, 1)[0].replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, " ").trim();
   return [...title].slice(0, 90).join("") || "Без заголовка";
 }
+function localizedTitle(title) {
+  if (!title) return "Нет данных GitHub";
+  if (/[А-Яа-яЁё]/.test(title)) return title;
+  const known = {
+    "1": "Запуск сервера и создание персонажей",
+    "2": "Вход, ателье, выбор спавна и инвентарь",
+    "3": "Здоровье и броня в HUD",
+    "4": "Каталог и выдача предметов",
+    "5": "Исправление запуска клиента GTA",
+    "6": "Новое ателье и игровой HUD",
+    "7": "Виджеты разработки для iPhone и Windows"
+  };
+  const pr = title.match(/^(?:Merge PR|Merge pull request) #(\d+)/i);
+  if (pr) return known[pr[1]] || "Обновление №" + pr[1];
+  if (/^fix(?:\W|$)/i.test(title)) return "Исправление проекта";
+  if (/^docs(?:\W|$)/i.test(title)) return "Обновление документации";
+  if (/^feat(?:\W|$)/i.test(title)) return "Новая функция проекта";
+  return "Последнее обновление проекта";
+}
 async function refresh(request, cached, now = Date.now) {
   const safe = path => Promise.resolve().then(() => request(path)).catch(() => null);
   const [ref, pulls] = await Promise.all([safe("/commits/main"), safe("/pulls?state=open&per_page=1")]);
@@ -68,7 +89,23 @@ async function fromGitHub(path) {
   const name = Object.keys(headers).find(k => k.toLowerCase() === "link");
   return { data, link: name ? headers[name] : null };
 }
-function createWidget(stats, family) {
+function liveStatus(raw, now = Date.now()) {
+  if (!raw || raw.schema !== 1 || raw.project !== "Regal RP" || !Object.prototype.hasOwnProperty.call(REGAL_PHASE, raw.phase) || typeof raw.task !== "string" || !raw.task.trim()) return null;
+  const at = Date.parse(raw.updatedAt);
+  if (!Number.isFinite(at) || at > now + 5 * 60000 || now - at > 48 * 3600000) return null;
+  const old = now - at > 45 * 60000 && raw.phase !== "done";
+  return { task: [...raw.task.trim()].slice(0, 76).join(""), phase: old ? "Последняя отметка" : REGAL_PHASE[raw.phase], at };
+}
+async function fromProgress() {
+  try {
+    const request = new Request(REGAL_PROGRESS + "?v=" + Math.floor(Date.now() / 15000));
+    request.method = "GET";
+    request.timeoutInterval = 5;
+    const result = await request.loadJSON();
+    return request.response && request.response.statusCode === 200 ? liveStatus(result) : null;
+  } catch (_) { return null; }
+}
+function createWidget(stats, family, live = null) {
   const widget = new ListWidget();
   widget.url = REGAL_GITHUB;
   widget.setPadding(12, 12, 12, 12);
@@ -77,7 +114,7 @@ function createWidget(stats, family) {
   background.locations = [0, 1];
   widget.backgroundGradient = background;
   const compact = family !== "medium";
-  const red = "#ff6376";
+  const red = "#ff304f";
   const gray = "#aeb3be";
   function label(parent, title, size, tint, weight, lines = 1) {
     const node = parent.addText(title);
@@ -103,10 +140,15 @@ function createWidget(stats, family) {
   rule.backgroundColor = new Color(red);
   rule.size = new Size(25, 2);
   widget.addSpacer(8);
-  const ref = stats.sha ? "main  ·  " + stats.sha.slice(0, 7) : "main  ·  —";
+  const ref = stats.sha ? "Основная  ·  " + stats.sha.slice(0, 7) : "Основная  ·  —";
   label(widget, ref, 11, gray, "bold");
   widget.addSpacer(3);
-  label(widget, stats.title || "Нет данных GitHub", compact ? 11 : 13, "#ffffff", "bold", 2);
+  if (live) {
+    label(widget, live.phase.toUpperCase(), 9, red, "bold");
+    widget.addSpacer(2);
+    label(widget, live.task, compact ? 11 : 13, "#ffffff", "bold", 2);
+    if (!compact && stats.title) label(widget, localizedTitle(stats.title), 9, gray, "bold");
+  } else label(widget, localizedTitle(stats.title), compact ? 11 : 13, "#ffffff", "bold", 2);
   widget.addSpacer(7);
   const ci = {
     success: ["прошли", "#86e1ae"],
@@ -118,18 +160,18 @@ function createWidget(stats, family) {
   const metrics = widget.addStack();
   metrics.layoutHorizontally();
   metrics.centerAlignContent();
-  label(metrics, (compact ? "PR " : "Открыто PR: ") + (stats.prCount ?? "—"), compact ? 10 : 12, "#ffffff", "bold");
+  label(metrics, "На слияние: " + (stats.prCount ?? "—"), compact ? 10 : 12, "#ffffff", "bold");
   metrics.addSpacer(compact ? 6 : 14);
-  label(metrics, "CI: " + ci[0], compact ? 10 : 12, ci[1], "bold");
+  label(metrics, "Тесты: " + ci[0], compact ? 10 : 12, ci[1], "bold");
   widget.addSpacer();
   let stamp = "Без связи с GitHub";
-  if (stats.fetchedAt) {
+  if (stats.fetchedAt || live) {
     const format = new DateFormatter();
     format.dateFormat = "dd.MM HH:mm";
-    stamp = (stats.cached ? "Кэш · " : "Проверено · ") + format.string(new Date(stats.fetchedAt));
+    stamp = (live ? "Отметка · " : stats.cached ? "Кэш · " : "Проверено · ") + format.string(new Date(live ? live.at : stats.fetchedAt));
   }
   label(widget, stamp, 9, gray, "bold");
-  widget.refreshAfterDate = new Date(Date.now() + (stats.cached || !stats.sha ? 60 : 30) * 60000);
+  widget.refreshAfterDate = new Date(Date.now() + (live ? 5 : 15) * 60000);
   return widget;
 }
 async function runWidget() {
@@ -139,12 +181,12 @@ async function runWidget() {
     cacheFile = fm.joinPath(fm.documentsDirectory(), "regal-rp-widget-public-cache-v1.json");
     if (fm.fileExists(cacheFile)) cached = JSON.parse(fm.readString(cacheFile));
   } catch (_) { cached = null; }
-  const stats = await refresh(fromGitHub, cached);
+  const [stats, live] = await Promise.all([refresh(fromGitHub, cached), fromProgress()]);
   if (!stats.cached && stats.sha && cacheFile) {
     try { fm.writeString(cacheFile, JSON.stringify(stats)); } catch (_) { /* cache is optional */ }
   }
   const family = config.runsInWidget ? config.widgetFamily : "medium";
-  const widget = createWidget(stats, family);
+  const widget = createWidget(stats, family, live);
   if (config.runsInWidget) Script.setWidget(widget);
   else await widget.presentMedium();
   Script.complete();

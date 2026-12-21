@@ -5,7 +5,7 @@ set "WIDGET_URI=file:///%WIDGET_PATH:\=/%"
 set "EDGE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
 if not exist "%EDGE%" set "EDGE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
 if exist "%EDGE%" (
-  start "" "%EDGE%" --app="%WIDGET_URI%" --window-size=420,365
+  start "" "%EDGE%" --app="%WIDGET_URI%" --window-size=420,470
 ) else (
   start "" "%WIDGET_PATH%"
 )
