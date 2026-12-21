@@ -251,6 +251,21 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(typeof v!=='string' || !/^(?:0|[1-9][0-9]{0,18})$/.test(v) || !Number.isInteger(slot) || slot<1 || slot>100)return;
     request('drink',v,slot);
   });
+  const revision=v=>typeof v==='string' && /^(?:0|[1-9][0-9]{0,18})$/.test(v);
+  const slotIn=(container,n)=>Number.isInteger(n) && n>=1 &&
+    (container==='personal'?n<=100:container==='backpack' && n<=30);
+  for(const action of ['wear','stow']){
+    mp.events.add(ui+action,(...args)=>{
+      if(args.length===2 && revision(args[0]) && slotIn('personal',args[1]))request(action,...args);
+    });
+  }
+  mp.events.add(ui+'bagMove',(...args)=>{
+    if(args.length!==5)return;
+    const [v,from,a,to,b]=args;
+    if(!revision(v) || !slotIn(from,a) || !slotIn(to,b) || (from===to && (a===b || from==='personal')))return;
+    request('bagMove',...args);
+  });
+  mp.events.add(ui+'claimBag',(...args)=>{if(!args.length)request('claimBag');});
   let lastOpen=-Infinity;
   if(typeof mp.keys?.bind==='function')mp.keys.bind(0x49,false,()=>{
     try {

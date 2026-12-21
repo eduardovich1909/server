@@ -86,6 +86,7 @@ if(authFlag==='1' && !testUrl) throw new Error('REGAL_AUTH_ENABLED requires REGA
 const accountsEnabled=Boolean(testUrl) && authFlag==='1';
 const inventoryEnabled=accountsEnabled && process.env.REGAL_INVENTORY_ENABLED==='1';
 const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED==='1';
+const backpackEnabled=inventoryEnabled && process.env.REGAL_BACKPACK_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
 const chatReplies=new WeakMap();
@@ -127,7 +128,7 @@ if(testUrl) {
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
-        allowDrink:thirstEnabled,
+        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,
         onThirst:(p,id,next)=>{
           const hydration=hudPlayers.get(p)?.hydration;
           if(hydration){hydration.observe(id,next);return hydration.value;}
