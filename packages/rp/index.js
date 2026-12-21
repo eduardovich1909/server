@@ -45,7 +45,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance;
+let appearance, welcome;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -53,6 +53,7 @@ function spawn(player, character, context) {
   try { player.outputChatBox('Добро пожаловать! Это тестовый сервер. Команды: /help'); }
   catch (_) { /* A chat failure must not undo spawn. */ }
   showIdentity(player, character);
+  if(welcome && character)welcome.showPoint(player);
   if(appearance && character && context) void appearance.selected(player,character,context.owner)
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
 }
@@ -76,10 +77,11 @@ if(testUrl) {
     const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
-    if(process.env.REGAL_INVENTORY_ENABLED==='1') require('./inventory').install(mp,{
-      getStore,getContext:player=>flow.selectedContext(player),
-      allowMove: process.env.REGAL_INVENTORY_MOVE_ENABLED==='1'
-    });
+    if(process.env.REGAL_INVENTORY_ENABLED==='1') {
+      const inventoryOptions={getStore,getContext:player=>flow.selectedContext(player)};
+      require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1'});
+      if(process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1') welcome=require('./inventory/welcome').install(mp,inventoryOptions);
+    }
     mp.events.add('playerReady',auth.ready);
   } else {
     const flow=install(mp,getStore,spawn,Date.now,undefined,{spawnSelection});
