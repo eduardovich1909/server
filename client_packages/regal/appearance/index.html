@@ -1,13 +1,20 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src data:; base-uri 'none'; form-action 'none'">
-<title>Regal · Ателье</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="style.css"></head>
-<body><main><header><span class="monogram" aria-hidden="true">R</span><strong>REGAL</strong><span class="division">АТЕЛЬЕ</span></header>
-<p class="serial">КОЛЛЕКЦИЯ &nbsp;/&nbsp; 01</p><h1>Личный образ</h1><p class="lead">Выберите черты, причёску и комплект для своего персонажа.</p>
-<form><div id="options"></div>
-<details id="heritage"><summary>Родители и сходство</summary><div id="family"></div></details>
-<details id="sculpt"><summary>Черты лица <small>20</small></summary><div id="features"></div></details>
-<details id="view" hidden><summary>Камера</summary><div id="camera"></div></details><p id="status" role="status" aria-live="polite">Загрузка профиля…</p>
-<button type="submit" id="save" disabled>Сохранить образ <span aria-hidden="true">↗</span></button>
-<button type="button" id="cancel">Закрыть без изменений</button></form>
-<footer>REGAL ROLEPLAY <span>CHARACTER STUDIO</span></footer></main><script src="app.js"></script></body></html>
+<title>Ателье · Regal RP</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="style.css"></head>
+<body><main id="atelier" aria-label="Редактор внешности">
+<header class="brand"><svg class="logo" viewBox="0 0 42 46" aria-hidden="true"><path fill="currentColor" d="M1 4h35l5 8-7 9h-8l15 14H29L15 23 1 36l8-21h19l3-4H7z"/></svg><div><strong>REGAL<span> RP</span></strong><h1>Внешность</h1></div></header>
+<nav id="tools" aria-label="Категории редактора"><div role="tablist" aria-label="Образ персонажа" aria-orientation="vertical">
+<button id="tab-heritage" role="tab" data-page="heritage" aria-controls="controls" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3c0 11 14 7 14 18M19 3c0 11-14 7-14 18M8 7h8M8 17h8"/></svg><span>Генетика</span></button>
+<button id="tab-face" role="tab" data-page="face" aria-controls="controls" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9c0-7 12-7 12 0v5c0 3-4 7-6 7s-6-4-6-7zM9 10h1m4 0h1m-5 5h4M3 8V4h4m10 0h4v4"/></svg><span>Лицо</span></button>
+<button id="tab-hair" role="tab" data-page="hair" aria-controls="controls" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17v-6a8 8 0 0 1 16 0v6M4 12c5 0 8-2 11-6 1 4 3 6 5 6M8 18c1 2 2 3 4 4 2-1 3-2 4-4"/></svg><span>Причёска</span></button>
+<button id="tab-kit" role="tab" data-page="kit" aria-controls="controls" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a3 3 0 0 0 6 0l6 3-2 5-3-1v9H8v-9l-3 1-2-5z"/></svg><span>Одежда</span></button>
+</div></nav>
+<div id="scene" aria-hidden="true"></div>
+<section id="controls" class="rail" role="tabpanel" aria-labelledby="tab-hair" tabindex="0">
+<div class="rail-header"><span id="chapter" class="chapter" hidden>03</span><h2 id="category">Причёска</h2><p id="subtitle"></p></div>
+<div id="detail"></div>
+</section>
+<div id="view" class="view" hidden><div class="view-buttons" role="group" aria-label="Ракурс камеры"><button type="button" id="view-head" aria-pressed="true" aria-label="Камера: лицо">Лицо</button><button type="button" id="view-body" aria-pressed="false" aria-label="Камера: общий вид">Общий вид</button></div><div class="hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-4 0-7 3-7 7v6a7 7 0 0 0 14 0V9c0-4-3-7-7-7zm0 4v4"/></svg><span>Тяните, чтобы повернуть <b aria-hidden="true">·</b> Колёсико: приблизить / отдалить</span></div></div>
+<footer><button type="button" id="cancel" class="quiet"><kbd>Esc</kbd> Назад</button><p id="status" role="status" aria-live="polite">Загрузка профиля…</p><button id="finish" type="button" disabled><span id="finish-label">Сохранить образ</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button></footer>
+</main><script src="app.js"></script></body></html>

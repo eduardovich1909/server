@@ -33,7 +33,7 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
     const b={url,calls:[],destroyed:false,call(k,raw){this.calls.push([k,JSON.parse(raw)]);},destroy(){this.destroyed=true;}};
     views.push(b);return b;
   }},gui:{cursor:{get visible(){return cursor;},show(_,v){cursor=v;}},chat:{push(){}}}};
-  vm.runInNewContext(source('client_packages/index.js'),{mp,console,require:k=>require('../client_packages/'+k),setTimeout:()=>1,clearTimeout(){}});
+  vm.runInNewContext(source('client_packages/index.js'),{mp,console,setTimeout:()=>1,clearTimeout(){}});
   const flush=async()=>{while(waiting.length)await waiting.shift();};
   const action=async(k,...a)=>{emit(client,k,...a);await flush();};
   await emit(server,'playerReady',player)[0]; await action('playerReady');
@@ -55,7 +55,8 @@ test('new account opens only owned characters, chooses a spawn, sees HUD and ope
   assert.equal(cursor,false);
   const hud=views.at(-1);assert.match(hud.url,/hud\/index/);
   await action('browserDomReady',hud);
-  assert.deepEqual(hud.calls.at(-1)[1],{v:1,sessionId:4,name:'Ирина Восток'});
+  assert.deepEqual(hud.calls.find(([key])=>key==='regal:hud:draw')?.[1],{v:1,sessionId:4,name:'Ирина Восток'});
+  assert.deepEqual(hud.calls.find(([key])=>key==='regal:hud:context')?.[1],{paused:false});
   await commands.get('inv')(player);
   assert.match(views.at(-1).url,/inventory\/index/);
   const appearance=commands.get('style');

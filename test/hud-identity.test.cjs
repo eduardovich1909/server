@@ -46,7 +46,7 @@ test('HUD transport failure cannot roll back the completed spawn or permit a sec
 function client(){
   const ev={},browsers=[],cursor=[],out=[];
   const mp={events:{add:(k,f)=>ev[k]=f,callRemote:(...a)=>out.push(a)},browsers:{new(url){const b={url,calls:[],destroyed:0,call(...a){this.calls.push(a);},destroy(){this.destroyed++;}};browsers.push(b);return b;}},gui:{cursor:{visible:false,show:(...a)=>cursor.push(a)},chat:{push(){}}}};
-  vm.runInNewContext(src('client_packages/index.js'),{mp,console,setTimeout:()=>1,clearTimeout(){},require:()=>()=>{}});
+  vm.runInNewContext(src('client_src/index.js'),{mp,console,setTimeout:()=>1,clearTimeout(){},require:()=>()=>{}});
   return {ev,browsers,cursor,out,fire:(k,...a)=>ev[k]?.(...a)};
 }
 const snap=JSON.stringify({v:1,sessionId:0,name:'Анна Север'});

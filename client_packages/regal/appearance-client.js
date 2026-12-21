@@ -37,7 +37,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview){
   mp.events.add(ui+'preview',raw=>{if(!page||!ready||typeof raw!=='string'||raw.length>1024)return;
     try{preview.update(JSON.parse(raw));}catch{}
   });
-  mp.events.add(ui+'camera',(angle,zoom)=>{if(page&&ready&&flags.camera)camera.move(angle,zoom);});
+  mp.events.add(ui+'camera',(angle,zoom,area)=>{if(page&&ready&&flags.camera)camera.move(angle,zoom,area);});
   mp.events.add(ui+'save',(rev,raw)=>{
     if(page&&ready&&Number.isInteger(rev)&&rev>=0&&typeof raw==='string'&&raw.length<=1024)mp.events.callRemote(n+'save',rev,raw);
   });
