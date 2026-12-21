@@ -60,3 +60,28 @@ test('welcome endpoint only accepts a spawned live character on foot at the pick
   ready({});await pending;
   assert.equal(writes.length,1);
 });
+
+test('welcome checks current position and dimension after the database becomes ready',async()=>{
+  const { install,POINT }=require('../packages/rp/inventory/welcome');
+  for(const leave of [
+    p=>{p.position.z+=4;},p=>{p.dimension=8;},p=>{p.vehicle={};}
+  ]) {
+    const events={},writes=[];
+    let entered, release;
+    const prepareEntered=new Promise(r=>{entered=r;});
+    const prepareGate=new Promise(r=>{release=r;});
+    const player={position:{...POINT},vehicle:null,dimension:0,health:100,
+      outputChatBox:()=>{},call:()=>{}};
+    install({events:{add:(k,f)=>events[k]=f}},{
+      getContext:()=>({owner:'owner',characterId:'7'}),
+      getStore:async()=>({}),prepare:()=>{entered();return prepareGate;},
+      grant:async(c,x)=>{writes.push(x);return {code:'granted'};}
+    });
+    const run=events['regal:welcome:claim'](player);
+    await prepareEntered;
+    leave(player);
+    release();
+    await run;
+    assert.deepEqual(writes,[]);
+  }
+});
