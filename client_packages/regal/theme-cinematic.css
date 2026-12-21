@@ -1,0 +1,17 @@
+/* Shared tokens only: each screen owns its layout and interaction. */
+:root {
+  color-scheme: dark;
+  --regal-red: #ff304f;
+  --regal-graphite: #101014;
+  --regal-night: #08090c;
+  --regal-white: #ffffff;
+  --regal-muted: #a1a1aa;
+  --regal-on-red: var(--regal-night);
+  --regal-focus-ring: #ffffff;
+  --regal-font: RegalInter, Inter, "Segoe UI", Arial, sans-serif;
+  --regal-enter: 180ms;
+  --regal-ease: cubic-bezier(.2,.8,.2,1);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --regal-enter: 0ms; }
+}
