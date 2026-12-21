@@ -29,7 +29,7 @@ mp.events.add('render',()=>{
 require('./regal/auth-client.js')(mp,focusMenu);
 require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
-require('./regal/inventory-client.js')(mp,focusMenu);
+require('./regal/inventory-client.js')(mp,focusMenu,()=>locked);
 const nearWelcome=require('./regal/welcome-client.js')(mp);
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {

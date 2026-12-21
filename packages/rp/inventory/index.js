@@ -46,13 +46,15 @@ function install(mp, {getContext, getStore, allowMove=false, getInventory = () =
     return c && typeof c.owner === 'string' && c.owner.length > 0 &&
       typeof c.characterId === 'string' && /^[1-9][0-9]{0,9}$/.test(c.characterId) ? c : null;
   }
-  mp.events.addCommand('inv', player => {
+  function open(player) {
     const c=valid(player); if (!c) { onNotSelected(player); return; }
     const prev=sessions.get(player);
     if(prev && (prev.busy || now()-prev.opened < 700)) return;
     sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,busy:false});
     player.call(NS+'open',[]);
-  });
+  }
+  mp.events.addCommand('inv',open);
+  mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
   async function handle(action,player,args) {
     const moving=action==='move';
     if(moving && (!allowMove || !movement.validMove(args[0],args[1],args[2],args[3])))return;
