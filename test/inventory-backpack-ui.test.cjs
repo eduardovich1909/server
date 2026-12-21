@@ -10,7 +10,7 @@ function page(){
   const nodes={},handlers={},sent=[];
   function el(){return {hidden:false,textContent:'',children:[],classList:{add(){},remove(){},toggle(){}},
     append(...children){this.children.push(...children);},
-    replaceChildren(...children){this.children=children;},setAttribute(){},
+    replaceChildren(...children){this.children=children;},replaceChild(next,prev){this.children[this.children.indexOf(prev)]=next;},setAttribute(){},
     addEventListener(key,fn){(this.events??={})[key]=fn;},focus(){document.activeElement=this;}};}
   const document={body:el(),getElementById:id=>nodes[id]??=el(),createElement:el,createElementNS:el,addEventListener(){}};
   const mp={events:{add:(key,fn)=>handlers[key]=fn},trigger:(...args)=>sent.push(args)};
