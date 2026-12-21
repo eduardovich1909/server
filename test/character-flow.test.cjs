@@ -36,7 +36,7 @@ test('client bridge and server session exchange real SQL-backed character state'
   const session = install({events:{add:(key,f)=>server.set(key,f)}}, async()=>store,
     (_, character)=>spawns.push(character), ()=>clock);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../client_packages/index.js'), 'utf8'),
-    { mp, setTimeout:()=>1, clearTimeout(){} }, { filename:'client_packages/index.js' });
+    { mp, setTimeout:()=>1, clearTimeout(){}, require:()=>()=>{} }, { filename:'client_packages/index.js' });
   async function ui(name,...args) {
     clock += 1500;
     client.get('regal:ui:'+name)(...args);

@@ -1,0 +1,12 @@
+*{box-sizing:border-box;pointer-events:none;user-select:none}
+[hidden]{display:none!important}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:RegalInter,Inter,"Segoe UI",Arial,sans-serif}
+#identity{position:fixed;top:clamp(16px,3.8vh,64px);right:clamp(16px,2.4vw,82px);max-width:calc(100vw - 32px);width:max-content;color:#f5f7fa;background:linear-gradient(108deg,rgba(12,14,18,.90),rgba(12,14,18,.78));border:1px solid rgba(255,255,255,.16);border-radius:8px;overflow:hidden}
+.sig{display:flex;align-items:center;gap:8px;padding:8px 11px}
+.sig svg{color:#ff6678;width:27px;height:24px;flex:none}
+.brand{font-size:16px;letter-spacing:.04em;font-weight:700;line-height:1;white-space:nowrap}
+.brand span{margin-left:3px;font-size:10px;vertical-align:top;letter-spacing:.03em;color:#ff8997}
+.number{display:flex;align-items:baseline;gap:5px;margin-left:auto;padding-left:9px;border-left:1px solid #676d78}
+.number span{font-size:10px;letter-spacing:.06em;font-weight:600;color:#c0c6d0}
+.number strong{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+#character-name{max-width:min(320px,80vw);padding:5px 12px 7px;border-top:1px solid rgba(255,255,255,.13);text-align:right;font-size:14px;line-height:1.35;color:#e1e4eb;overflow-wrap:anywhere}

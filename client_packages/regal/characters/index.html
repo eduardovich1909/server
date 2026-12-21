@@ -25,6 +25,11 @@
         <p id="hint" class="hint">От 2 до 24 букв в каждом поле. Кириллица или латиница, допустим дефис внутри имени.</p>
         <div class="actions"><button id="submit" class="primary" type="submit">Создать персонажа <span aria-hidden="true">→</span></button><button type="button" class="secondary" id="back">Назад</button></div>
       </form>
+      <fieldset id="spawn-wrap" class="spawn-wrap" hidden>
+        <legend>Место входа</legend>
+        <div id="spawn-options" class="spawn-options"></div>
+        <p id="spawn-hint" class="hint" aria-live="polite"></p>
+      </fieldset>
       <button id="play" class="primary full" type="button" hidden>Начать игру <span aria-hidden="true">→</span></button>
       <button id="retry" class="secondary" type="button" hidden>Обновить список</button>
     </section>

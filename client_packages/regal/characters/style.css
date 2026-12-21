@@ -5,3 +5,18 @@
 @media(max-height:600px){body{align-items:flex-start}.workspace{padding-top:20px;padding-bottom:20px}.art{min-height:360px}header{height:54px}.city{margin-top:12px}}
 @media(max-width:390px){.edition{display:none}.workspace{padding:18px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Spawn cards use native radios so Tab and arrow keys work without extra handlers. */
+.spawn-wrap{border:0;padding:0;min-width:0;margin:13px 0 2px}
+.spawn-wrap legend{color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.085em;text-transform:uppercase;margin-bottom:6px}
+.spawn-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.spawn-card{position:relative;margin:0;min-width:0;cursor:pointer}
+.spawn-card-inner{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;min-height:44px;border-radius:7px;border:1px solid var(--border);padding:7px 9px;background:linear-gradient(130deg,var(--raised),#151820);transition:border-color .15s,background .15s}
+.spawn-card:hover .spawn-card-inner{border-color:var(--muted)}
+.spawn-radio{position:absolute;width:1px;height:1px;opacity:0;margin:0;padding:0}
+.spawn-radio:checked+.spawn-card-inner{border-color:var(--accent-text);background:linear-gradient(130deg,#37202d,#25202b)}
+.spawn-radio:focus-visible+.spawn-card-inner{outline:2px solid var(--focus);outline-offset:2px}
+.spawn-radio:disabled+.spawn-card-inner{opacity:.6}
+.spawn-index{color:var(--accent-text);font-size:11px;font-variant-numeric:tabular-nums}
+.spawn-title{font-size:13px;overflow-wrap:anywhere}
+.spawn-wrap .hint{margin:5px 0 0}

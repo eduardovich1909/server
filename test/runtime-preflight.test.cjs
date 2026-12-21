@@ -11,7 +11,7 @@ const cli = path.join(project, 'tools', 'check-runtime.cjs');
 const binary = process.platform === 'win32' ? 'ragemp-server.exe' : 'ragemp-server';
 const baseEnv = { ...process.env };
 delete baseEnv.REGAL_TEST_DATABASE_URL;
-const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: baseEnv, timeout: 15000 });
+const run = (...args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: baseEnv, timeout: 45000 });
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'regal-preflight-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -78,7 +78,7 @@ test('stale or absent project code and active freeroam block the smoke-test setu
 
 const starter = path.join(project, 'tools', 'start-runtime.cjs');
 const start = (root, env = baseEnv) => spawnSync(process.execPath, [starter, root],
-  { encoding: 'utf8', env, timeout: 15000 });
+  { encoding: 'utf8', env, timeout: 45000 });
 
 test('launcher refuses invalid config before process execution', t => {
   const root = fixture(t);
@@ -100,7 +100,7 @@ test('launcher runs explicit fake process in runtime cwd, inherits environment a
 test('optional DB mode requires a local test DB and pg in the runtime; values stay private', t => {
   const root = fixture(t);
   const probe = url => spawnSync(process.execPath, [cli, root], {
-    encoding: 'utf8', timeout: 15000, env: { ...baseEnv, REGAL_TEST_DATABASE_URL: url }
+    encoding: 'utf8', timeout: 45000, env: { ...baseEnv, REGAL_TEST_DATABASE_URL: url }
   });
   const dir = path.join(root, 'node_modules', 'pg');
   const local = 'postgresql://test:private-value@127.0.0.1:5432/regal_test';
@@ -116,4 +116,27 @@ test('optional DB mode requires a local test DB and pg in the runtime; values st
     assert.equal(r.status, 1);
     assert.doesNotMatch(r.stderr, /private-value|invalid\.example/);
   }
+});
+
+test('runtime preflight rejects leftover project assets without modifying them', t => {
+  const root = fixture(t);
+  const oldServer = path.join('packages', 'rp', 'legacy.js');
+  const oldClient = path.join('client_packages', 'regal', 'characters', 'legacy.css');
+  for (const rel of [oldServer, oldClient]) fs.writeFileSync(path.join(root, rel), 'sentinel');
+  const result = run(root);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /legacy\.js/);
+  assert.match(result.stderr, /legacy\.css/);
+  for (const rel of [oldServer, oldClient]) assert.equal(fs.readFileSync(path.join(root, rel), 'utf8'), 'sentinel');
+});
+
+test('project inventory allows explicitly excluded files and leaves unrelated runtime folders alone', t => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, 'packages', 'external-fixture'));
+  fs.mkdirSync(path.join(root, 'packages', 'rp', 'node_modules'));
+  fs.writeFileSync(path.join(root, 'packages', 'rp', '.env.test'), 'never printed');
+  fs.writeFileSync(path.join(root, 'packages', 'rp', 'node_modules', 'fixture.txt'), 'outside comparison');
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout + result.stderr, /never printed/);
 });

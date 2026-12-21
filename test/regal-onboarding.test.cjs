@@ -1,0 +1,74 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const test=require('node:test');
+const { PGlite }=require('@electric-sql/pglite');
+const { Store,migrate }=require('../packages/rp/characters/store');
+const source=(p)=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+
+test('new account opens only owned characters, chooses a spawn, sees HUD and opens both in-game screens',async t=>{
+  const db=new PGlite(); t.after(()=>db.close());
+  const connection={query:(s,a)=>db.query(s,a),tx:f=>db.transaction(f)};
+  await migrate(connection);
+  const store=new Store(connection);
+  const server=new Map(),client=new Map(),commands=new Map(),waiting=[],views=[],spawns=[];
+  const on=(map,k,f)=>map.set(k,[...(map.get(k)||[]),f]);
+  const emit=(map,k,...a)=>(map.get(k)||[]).map(f=>f(...a));
+  let cursor=false;
+  const player={id:4,rgscId:'70101',spawn:p=>spawns.push(p),outputChatBox(){},call:(k,a)=>emit(client,k,...a)};
+  const serverMp={events:{add:(k,f)=>on(server,k,f),addCommand:(k,f)=>commands.set(k,f)},joaat:()=>1,Vector3:class{
+    constructor(x,y,z){Object.assign(this,{x,y,z});}
+  }};
+  const fromServer=k=>k==='./characters/database'?{connect:()=>({store:async()=>store})}:require('../packages/rp/'+k);
+  vm.runInNewContext(source('packages/rp/index.js'),{mp:serverMp,require:fromServer,console,process:{env:{
+    REGAL_TEST_DATABASE_URL:'loopback-fixture',REGAL_AUTH_ENABLED:'1',REGAL_SPAWN_SELECTION:'1',
+    REGAL_APPEARANCE_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1'
+  }}});
+  const mp={events:{
+    add:(k,f)=>on(client,k,f),
+    callRemote:(k,...a)=>waiting.push(...emit(server,k,player,...a))
+  },browsers:{new(url){
+    const b={url,calls:[],destroyed:false,call(k,raw){this.calls.push([k,JSON.parse(raw)]);},destroy(){this.destroyed=true;}};
+    views.push(b);return b;
+  }},gui:{cursor:{get visible(){return cursor;},show(_,v){cursor=v;}},chat:{push(){}}}};
+  vm.runInNewContext(source('client_packages/index.js'),{mp,console,require:k=>require('../client_packages/'+k),setTimeout:()=>1,clearTimeout(){}});
+  const flush=async()=>{while(waiting.length)await waiting.shift();};
+  const action=async(k,...a)=>{emit(client,k,...a);await flush();};
+  await emit(server,'playerReady',player)[0]; await action('playerReady');
+  assert.match(views.at(-1).url,/auth\/index/);
+  emit(server,'regal:characters:select',player,'pre','1','legion');
+  assert.equal(spawns.length,0);
+  await action('regal:authUi:ready');
+  await action('regal:authUi:submit','register','trial_regal','Fixture only password 1');
+  assert.equal(views[0].destroyed,true);
+  assert.match(views.at(-1).url,/characters\/index/);
+  assert.equal(cursor,true);
+  await action('regal:ui:ready');
+  assert.deepEqual(views.at(-1).calls.at(-1)[1].spawnPoints.map(x=>x.id),['airport','legion']);
+  await action('regal:ui:create','new-regal','Ирина','Восток');
+  const row=views.at(-1).calls.at(-1)[1].characters[0];
+  await action('regal:ui:select','spawn-regal',row.id,'legion');
+  assert.deepEqual([spawns[0].x,spawns[0].y],[195.17,-933.82]);
+  assert.equal(views[1].destroyed,true);
+  assert.equal(cursor,false);
+  const hud=views.at(-1);assert.match(hud.url,/hud\/index/);
+  await action('browserDomReady',hud);
+  assert.deepEqual(hud.calls.at(-1)[1],{v:1,sessionId:4,name:'Ирина Восток'});
+  await commands.get('inv')(player);
+  assert.match(views.at(-1).url,/inventory\/index/);
+  const appearance=commands.get('style');
+  // Arrival may still be loading the saved appearance; wait for its isolated SQL read.
+  for(let i=0;i<100 && !views.some(v=>/appearance\/index/.test(v.url));i++){
+    if(i===0) {
+      // Inventory owns the cursor; appearance must not create another modal over it.
+      await appearance(player);
+      assert.equal(views.some(v=>/appearance\/index/.test(v.url)),false);
+      const inventory=views.find(v=>/inventory\/index/.test(v.url));
+      await action('browserLoadingFailed',inventory);
+    } else await appearance(player);
+    if(!views.some(v=>/appearance\/index/.test(v.url))) await new Promise(r=>setTimeout(r,25));
+  }
+  assert.ok(views.some(v=>/appearance\/index/.test(v.url)));
+});

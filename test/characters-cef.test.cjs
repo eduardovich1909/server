@@ -32,3 +32,16 @@ test('server errors preserve draft; Escape returns to slots; timeout reload neve
  a.doc.fire('keydown',{key:'Escape'});assert.equal(a.e.form.hidden,true);
  a.e.list.children[0].fire('click');a.e.first.value='Oleg';a.e.last.value='Volkov';a.e.form.fire('submit');id=a.req[2][1];a.timeout();a.e.retry.fire('click');assert.deepEqual(a.req[3],['regal:ui:list']);a.send(ready([c],id));assert.equal(a.e.list.hidden,true);a.send(ready([c]));assert.equal(a.e.list.hidden,false);assert.equal(a.req.length,4);
 });
+test('spawn cards present authoritative labels and send only the chosen point ID',()=>{
+ const a=app();
+ a.send({...ready([c]),spawnPoints:[{id:'airport',label:'Аэропорт',hint:'Прибытие'},{id:'legion',label:'Площадь',hint:'Центр'}]});
+ a.e.list.children[0].fire('click');
+ assert.equal(a.e['spawn-wrap'].hidden,false);
+ const options=a.e['spawn-options'].children;
+ assert.equal(options.length,2);
+ assert.equal(options[0].children[0].checked,true);
+ options[1].children[0].fire('change');
+ assert.equal(a.e['spawn-hint'].textContent,'Центр');
+ a.e.play.fire('click');
+ assert.deepEqual(a.req.at(-1).slice(2),[c.id,'legion']);
+});

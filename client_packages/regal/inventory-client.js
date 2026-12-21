@@ -1,0 +1,46 @@
+'use strict';
+module.exports = function installInventory(mp) {
+  const ns='regal:inventory:', ui='regal:inventoryUI:';
+  let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null;
+  function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
+  function close() {
+    cancel(); const old=browser; browser=null; ready=false; pending=null;
+    try { if(old) old.destroy(); } finally {
+      if(ownsCursor) mp.gui.cursor.show(false,false);
+      ownsCursor=false;
+    }
+  }
+  function request(action,...args){
+    if(!browser || !ready || pending) return;
+    const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
+    pending=key; cancel();
+    timer=setTimeout(()=>{if(browser && pending===key){pending=null;browser.call(ui+'state',JSON.stringify({status:'error'}));}},8000);
+    mp.events.callRemote(ns+action,key,...args);
+  }
+  function read(){request('read');}
+  mp.events.add(ui+'move',(v,a,b)=>{
+    if(typeof v!=='string' || !/^(?:0|[1-9][0-9]{0,18})$/.test(v) || !Number.isInteger(a) || !Number.isInteger(b) ||
+      a<1 || b<1 || a>100 || b>100 || a===b)return;
+    request('move',v,a,b);
+  });
+  mp.events.add(ns+'open',()=>{
+    if(browser || mp.gui.cursor.visible) return;
+    try {
+      browser=mp.browsers.new('http://package/regal/inventory/index.html');
+      mp.gui.cursor.show(true,true); ownsCursor=true;
+      timer=setTimeout(()=>{if(!ready) close();},10000);
+    } catch { close(); }
+  });
+  mp.events.add(ui+'ready',()=>{if(!browser || ready)return;cancel();ready=true;read();});
+  mp.events.add(ui+'retry',read);
+  mp.events.add(ui+'close',close);
+  mp.events.add(ns+'state',raw=>{
+    if(!browser || !ready || typeof raw!=='string' || raw.length>25000)return;
+    let msg;try{msg=JSON.parse(raw);}catch{return;}
+    if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
+    if(msg.status==='ready' && (!Array.isArray(msg.items) || msg.items.length>100))return;
+    cancel();pending=null;browser.call(ui+'state',raw);
+  });
+  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,close);
+  mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
+};

@@ -1,20 +1,55 @@
 'use strict';
-const SPAWN=Object.freeze({x:-1037.9,y:-2737.7,z:20.2});
-function spawn(player) {
+
+// Decoration is not part of the spawn transaction. Failure must not unlock a second spawn.
+function showIdentity(player, character) {
+  if (!Number.isSafeInteger(player.id) || player.id < 0 || typeof player.call !== 'function') return;
+  const snapshot = { v: 1, sessionId: player.id };
+  if (character && [character.firstName, character.lastName].every(n => typeof n === 'string' && n.length > 0 && n.length <= 24)) {
+    snapshot.name = character.firstName + ' ' + character.lastName;
+  }
+  try { player.call('regal:hud:identity', [JSON.stringify(snapshot)]); }
+  catch (_) { /* A disconnected player or failed HUD transport cannot undo a successful spawn. */ }
+}
+let appearance;
+function spawn(player, character, context) {
+  const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
   player.spawn(new mp.Vector3(SPAWN.x,SPAWN.y,SPAWN.z));
-  player.outputChatBox('Добро пожаловать! Это тестовый сервер. Команды: /help');
+  try { player.outputChatBox('Добро пожаловать! Это тестовый сервер. Команды: /help'); }
+  catch (_) { /* A chat failure must not undo spawn. */ }
+  showIdentity(player, character);
+  if(appearance && character && context) void appearance.selected(player,character,context.owner)
+    .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
 }
-// Bootstrap-only mode never requires pg, touches storage, or opens CEF.
+// Bootstrap-only mode never requires pg, touches storage, or opens a modal.
 const testUrl=typeof process!=='undefined' && process.env.REGAL_TEST_DATABASE_URL;
+const spawnSelection=typeof process!=='undefined' && process.env.REGAL_SPAWN_SELECTION==='1';
+const authFlag=typeof process!=='undefined' && process.env.REGAL_AUTH_ENABLED;
+if(authFlag && authFlag!=='0' && authFlag!=='1') throw new Error('REGAL_AUTH_ENABLED must be 0 or 1.');
+if(authFlag==='1' && !testUrl) throw new Error('REGAL_AUTH_ENABLED requires REGAL_TEST_DATABASE_URL.');
 if(testUrl) {
   let db;
   const getStore=()=>{
     if(!db) db=require('./characters/database').connect(testUrl);
     return db.store();
   };
-  const flow=require('./characters/session').install(mp,getStore,spawn);
-  mp.events.add('playerReady',flow.ready);
+  if(process.env.REGAL_APPEARANCE_ENABLED==='1' && authFlag==='1') appearance=require('./appearance').install(mp,getStore);
+  const {install}=require('./characters/session');
+  if(authFlag==='1') {
+    // Character commands only see an initialized session after server-side authentication.
+    let auth;
+    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection});
+    const accounts=require('./accounts/store').loader(getStore);
+    auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
+    if(process.env.REGAL_INVENTORY_ENABLED==='1') require('./inventory').install(mp,{
+      getStore,getContext:player=>flow.selectedContext(player),
+      allowMove: process.env.REGAL_INVENTORY_MOVE_ENABLED==='1'
+    });
+    mp.events.add('playerReady',auth.ready);
+  } else {
+    const flow=install(mp,getStore,spawn,Date.now,undefined,{spawnSelection});
+    mp.events.add('playerReady',flow.ready);
+  }
 } else {
   mp.events.add('playerReady',spawn);
 }
