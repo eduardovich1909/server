@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="325" viewBox="0 0 460 325" fill="none">
+<!-- Original abstract district chart; decorative, not a navigational map. -->
+<defs><pattern id="grid" width="83" height="58" patternUnits="userSpaceOnUse" patternTransform="rotate(-27)">
+<rect x="3" y="3" width="34" height="21" rx="1" fill="#222935" stroke="#424d5a"/><rect x="43" y="3" width="35" height="21" rx="1" fill="#202630" stroke="#424d5a"/>
+<path d="M3 30h76v23H3z" fill="#262b34" stroke="#434955"/><path d="M24 30v23m30-23v23" stroke="#444b55"/></pattern></defs>
+<path d="M-25 79 349-30l142 100-1 178-192 112L-7 313Z" fill="url(#grid)"/>
+<path d="M-30 184 88 168q23-3 41-15L255 65q21-12 44-16L485 9m-516 292 147-87q12-9 24-23l117-146m-82 304 23-63q8-30 40-43l176-82 62-2" stroke="#121820" stroke-width="16"/>
+<path d="M-30 184 88 168q23-3 41-15L255 65q21-12 44-16L485 9m-516 292 147-87q12-9 24-23l117-146m-82 304 23-63q8-30 40-43l176-82 62-2" stroke="#556071" stroke-width="1.7"/>
+<path d="M14 284l101-70q13-8 25-23l54-68 53-37" stroke="#d83a4b" stroke-width="2.3" stroke-linecap="round"/><circle cx="247" cy="86" r="13" fill="#321e29" stroke="#b33849"/><circle cx="247" cy="86" r="4" fill="#ff6678"/><circle cx="14" cy="284" r="3" fill="#ff6678"/></svg>
