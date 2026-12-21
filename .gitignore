@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+/conf.json
+/server_files/
+/ragemp-server
+/ragemp-server.exe
+/logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+*.sql.gz
+/dumps/

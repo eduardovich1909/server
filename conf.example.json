@@ -1,0 +1,9 @@
+{
+  "name": "GTA V RP • Local Dev",
+  "bind": "127.0.0.1",
+  "port": 22005,
+  "maxplayers": 8,
+  "announce": false,
+  "gamemode": "roleplay",
+  "enable-nodejs": true
+}
