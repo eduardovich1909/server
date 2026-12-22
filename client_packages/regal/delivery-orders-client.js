@@ -1,0 +1,121 @@
+'use strict';
+// Separate closed profession; no offer, money or route is synthesized on the client.
+module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now){
+  const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:';
+  const types=new Set(['documents','food','parcel']),hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
+  const routeId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v),dollars=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&Number(v)<=Number.MAX_SAFE_INTEGER;
+  const xp=v=>Number.isInteger(v)&&v>=1&&v<=100000,address=v=>typeof v==='string'&&v.length>=1&&v.length<=64;
+  const point=v=>v&&[v.x,v.y,v.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(v.dimension)&&v.dimension>=0?{x:v.x,y:v.y,z:v.z,dimension:v.dimension}:null;
+  const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
+  const validOffer=o=>o&&routeId(o.routeId)&&types.has(o.type)&&address(o.address)&&dollars(o.reward)&&xp(o.xp);
+  const offerList=v=>Array.isArray(v)&&v.length>=1&&v.length<=3&&v.every(validOffer)&&new Set(v.map(o=>o.routeId)).size===v.length&&new Set(v.map(o=>o.type)).size===v.length;
+  const validJob=j=>j&&hex(j.jobId)&&hex(j.shiftId)&&routeId(j.routeId)&&point(j.destination)&&types.has(j.type)&&address(j.address)&&dollars(j.reward)&&xp(j.xp);
+  const unpack=j=>({jobId:j.jobId,shiftId:j.shiftId,routeId:j.routeId,destination:point(j.destination),address:j.address,type:j.type,reward:j.reward,xp:j.xp});
+  let enabled=false,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
+  let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null;
+  let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],uiError='';
+  function clearBlip(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute?.(false);}catch(_){}try{old?.destroy();}catch(_){}}
+  function distance(target){
+    try{const p=mp.players.local,v=p?.position;if(!p||p.dimension!==target.dimension||![v?.x,v?.y,v?.z].every(Number.isFinite))return null;return Math.hypot(v.x-target.x,v.y-target.y,v.z-target.z);}catch(_){return null;}
+  }
+  function at(target){
+    try{const p=mp.players.local,d=target&&distance(target);return !!p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&d!==null&&d!==false&&d<=3;}catch(_){return false;}
+  }
+  function free(){
+    try{const p=mp.players.local,t=p?.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}
+  }
+  function change(n){if(!same(state?.point,n?.point)||state?.kind!==n?.kind){clearBlip();blipRetry=-Infinity;}state=n;}
+  const readyState=p=>({kind:'warehouse',point:point(p)});
+  const jobState=j=>({kind:'delivery',point:point(j.destination),job:unpack(j)});
+  function decode(raw){try{if(typeof raw==='string'&&raw.length<=4096){const d=JSON.parse(raw);if(d&&typeof d.code==='string')return d;}}catch(_){}return null;}
+  function close(){
+    const old=browser;browser=null;browserReady=false;displayOffers=[];uiError='';loadDeadline=0;
+    if(!old&&!ownsCursor)return;
+    try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
+  }
+  function reset(){close();clearBlip();enabled=false;selected=false;state=null;pending=null;notice=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function recover(){close();change(null);notice=null;pending=null;nextSync=now()+2000;}
+  function updateBlip(){
+    const p=state?.point;if(!p||notice?.kind==='paid'||mp.players?.local?.dimension!==p.dimension){clearBlip();return;}
+    if(blip&&!same(p,blipPoint))clearBlip();
+    if(!blip){
+      if(now()-blipRetry<3000)return;blipRetry=now();
+      try{blip=mp.blips.new(1,new mp.Vector3(p.x,p.y,p.z),{name:state.kind==='warehouse'?'Склад REGAL DELIVERY':'Получатель REGAL DELIVERY',color:5,shortRange:false,dimension:p.dimension});blipPoint=p;}catch(_){clearBlip();return;}
+    }
+    if(!routeSet&&blip?.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearBlip();blipRetry=now();}
+  }
+  function request(action,arg){
+    if(!enabled||!selected||pending)return false;
+    const time=now(),last=action==='sync'?lastSync:action==='open'?lastOpen:lastMutation;
+    if(time-last<1150)return false;
+    const key='w'+time.toString(36)+'_'+(++seq).toString(36);pending={key,action,arg,deadline:time+8000};
+    if(action==='sync')lastSync=time;else if(action==='open')lastOpen=time;else lastMutation=time;
+    try{mp.events.callRemote(NS+action,key,...(arg?[arg]:[]));return true;}catch(_){recover();return false;}
+  }
+  function draw(error=''){uiError=error;if(!browser||!browserReady)return;try{browser.call(UI+'state',JSON.stringify({offers:displayOffers,error:uiError}));}catch(_){close();}}
+  function open(d){
+    if(!free()||!at(d.pickup)||!offerList(d.offers))return;
+    displayOffers=d.offers.map(o=>({routeId:o.routeId,type:o.type,address:o.address,reward:o.reward,xp:o.xp}));
+    try{focusMenu('delivery-warehouse',true);browser=mp.browsers.new('http://package/regal/delivery-warehouse/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;}
+    catch(_){focusMenu('delivery-warehouse',false);close();}
+  }
+  mp.events.add(NS+'available',()=>{enabled=true;nextSync=now();});
+  mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){selected=true;if(enabled)nextSync=now();}}catch(_){}});
+  for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
+  mp.events.add('regal:appearance:open',close);
+  mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','ended','replayed'].includes(d.code))nextSync=now();});
+  mp.events.add(NS+'result',(key,raw)=>{
+    if(!pending||pending.key!==key||!selected||!enabled)return;
+    const req=pending;pending=null;const d=decode(raw);
+    if(!d){recover();return;}nextSync=now()+15000;
+    if(d.code==='offShift'){close();change(null);notice=null;return;}
+    if(req.action==='sync'||req.action==='open'){
+      if(d.code==='ready'&&point(d.pickup)){change(readyState(d.pickup));return;}
+      if(d.code==='active'&&validJob(d.job)){change(jobState(d.job));close();return;}
+      if(req.action==='open'&&d.code==='offers'&&point(d.pickup)&&offerList(d.offers)){change(readyState(d.pickup));open(d);return;}
+      if(d.code==='position')return;recover();return;
+    }
+    if(req.action==='start'){
+      if(['started','active'].includes(d.code)&&validJob(d.job)){change(jobState(d.job));close();return;}
+      if(['full','busy','invalid','position','missing','conflict','unavailable','denied'].includes(d.code)){if(browser)draw(d.code);else nextSync=now();return;}
+      recover();return;
+    }
+    if(req.action==='finish'){
+      if(['paid','replayed','expired'].includes(d.code)){
+        if(d.code!=='expired'&&(!d.receipt||d.receipt.jobId!==req.arg||!dollars(d.receipt.reward)||!xp(d.receipt.xp)||d.receipt.reward!==state?.job?.reward||d.receipt.xp!==state?.job?.xp)){recover();return;}
+        const n=validJob(d.job)?jobState(d.job):point(d.pickup)?readyState(d.pickup):null;
+        change(n);if(!n)nextSync=now();
+        if(d.code==='paid'){notice={kind:'paid',jobId:req.arg,reward:d.receipt.reward,xp:d.receipt.xp,until:now()+3500};clearBlip();}
+        return;
+      }
+      if(d.code==='tooSoon'&&state?.kind==='delivery'){notice={kind:'early',until:now()+2200};return;}
+      if(d.code==='position')return;recover();
+    }
+  });
+  mp.events.add(UI+'ready',()=>{if(browser&&!browserReady){browserReady=true;loadDeadline=0;draw();}});
+  mp.events.add(UI+'start',(...args)=>{
+    if(args.length!==1||!browser||!browserReady||!displayOffers.some(o=>o.routeId===args[0])||state?.kind!=='warehouse'||!at(state.point))return;
+    if(request('start',args[0]))try{browser.call(UI+'pending');}catch(_){close();}
+  });
+  mp.events.add(UI+'close',()=>{if(browser)close();});mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
+  function tick(){
+    if(pending&&now()>=pending.deadline)recover();
+    if(browser&&(!at(state?.point)||loadDeadline&&now()>=loadDeadline))close();
+    if(notice&&now()>=notice.until)notice=null;
+  }
+  mp.events.add('render',tick);
+  const near=()=>!!state&&!notice&&!pending&&!browser&&free()&&at(state.point);
+  function sample(){
+    if(!enabled||!selected)return undefined;tick();
+    if(!pending&&!browser&&!isMenuOpen()&&now()>=nextSync)request('sync');
+    updateBlip();
+    if(notice?.kind==='paid')return {kind:'paid',jobId:notice.jobId,reward:notice.reward,xp:notice.xp,near:false};
+    if(!state)return undefined;
+    if(state.kind==='warehouse')return {kind:'warehouse',near:near(),route:routeSet};
+    const j=state.job;const meters=distance(state.point);
+    return {kind:notice?.kind==='early'?'early':'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet};
+  }
+  sample.near=near;
+  sample.interact=()=>{if(near())request(state.kind==='warehouse'?'open':'finish',state.job?.jobId);};
+  return sample;
+};

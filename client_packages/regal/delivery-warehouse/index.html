@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>REGAL DELIVERY • Склад</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body><main class="panel" role="dialog" aria-modal="true" aria-labelledby="title">
+  <header class="brand"><span>REGAL</span><strong>DELIVERY</strong></header>
+  <button type="button" class="escape" id="close" aria-label="Закрыть">ESC</button>
+  <h1 id="title">Выдача заказов</h1><p class="rank">СТАЖЁР</p>
+  <div id="rows" class="rows" aria-label="Виды заказов">
+    <button class="offer" type="button" data-kind="documents" disabled><strong>Документы</strong><small>Один адрес</small><span>Недоступно</span></button>
+    <button class="offer" type="button" data-kind="food" disabled><strong>Еда</strong><small>Рядом со складом</small><span>Недоступно</span></button>
+    <button class="offer" type="button" data-kind="parcel" disabled><strong>Посылка</strong><small>Обычная доставка</small><span>Недоступно</span></button>
+    <button class="offer" type="button" data-kind="fragile" disabled><strong>Хрупкий груз</strong><small>Требуется отдельная механика</small><span>Недоступно</span></button>
+    <button class="offer" type="button" data-kind="batch" disabled><strong>Оптовая доставка</strong><small>Несколько адресов</small><span>Недоступно</span></button>
+  </div>
+  <p id="status" role="status">Загрузка…</p>
+  <button class="primary" id="start" type="button" disabled>Загрузить 1 отправление</button>
+</main></body></html>

@@ -49,16 +49,16 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
     if(!d||typeof d.code!=='string'){close();return;}
     if(action==='officeOpen'){
       if(!free())return;
-      if(d.code==='ready'&&(d.shift===null||(validShift(d.shift)&&d.shift.state==='active')))state={code:'ready',shift:d.shift};
+      if(d.code==='ready'&&(d.shift===null||(validShift(d.shift)&&d.shift.state==='active')))state={code:'ready',shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{})};
       else if(d.code==='unavailable')state={code:'notReady',shift:null};
       else return;
       try{focusMenu('delivery-office',true);browser=mp.browsers.new('http://package/regal/delivery-office/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadTimer=timing.set(()=>{if(!ready)close();},10000);}
       catch(_){focusMenu('delivery-office',false);close();}return;
     }
     if(!browser||!ready)return;
-    if(action==='officeStart'&&['started','active'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift});return;}
+    if(action==='officeStart'&&['started','active'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{})});return;}
     if(action==='officeEnd'&&['ended','replayed'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='ended'&&validReport(d.report)){draw({code:d.code,shift:d.shift,report:d.report});return;}
-    if(['busy','invalid','denied','unavailable','conflict'].includes(d.code)){draw({code:d.code,shift:state?.shift??null});return;}
+    if(['busy','invalid','denied','unavailable','conflict'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{})});return;}
     close();
   });
   mp.events.add(ui+'ready',()=>{if(!browser||ready||!state)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;draw(state);});

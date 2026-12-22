@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -73,6 +73,7 @@ function spawn(player, character, context) {
   if(garageView && character && context)garageView.showPoint(player);
   if(courierView && character && context)courierView.announce(player);
   if(jobsView && character && context)jobsView.announce(player);
+  if(warehouseView && character && context)warehouseView.announce(player);
   if(appearance && character && context) void appearance.selected(player,character,context.owner)
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
 }
@@ -168,7 +169,15 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
-        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext});
+        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView});
+        if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
+          try{
+            const warehouse=require('./jobs/warehouse');
+            const settings=warehouse.options(process.env,config,office);
+            if(!settings)throw new Error('Warehouse not configured');
+            warehouseView=warehouse.install(mp,{warehouse:settings,getStore,getContext:selectedContext});
+          }catch(_){console.warn('[Regal] Склад доставки выключен: нужен закрытый профиль и настроенные короткие маршруты.');}
+        }
       } catch(_) { console.warn('[Regal] Офис доставки отключён: нужна локальная тестовая конфигурация и точка диспетчера.'); }
     }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {

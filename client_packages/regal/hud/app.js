@@ -16,6 +16,11 @@
   const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
   const welcome=node('welcome-prompt');
   const courierTask=node('courier-task'),courierAction=node('courier-action');
+  const deliveryTask=node('delivery-task'),deliveryAction=node('delivery-action');
+  if(typeof window!=='undefined'&&document.documentElement?.style){
+    const resize=()=>document.documentElement.style.setProperty('--delivery-hud-scale',String(Math.min(window.innerWidth/1440,window.innerHeight/810)));
+    resize();window.addEventListener('resize',resize);
+  }
   const gear=node('gear'), gearValue=node('gear-value');
   const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), belt=node('belt-state');
   const indicators=['health','armour'].map(key=>({
@@ -108,7 +113,27 @@
     courierAction.hidden=!near;
     text(node('courier-action-text'),near?(pickup?'Забрать посылку':'Передать посылку'):'');
   }
-  const decode=raw=>typeof raw==='string'&&raw.length<=1024?JSON.parse(raw):null;
+  function renderProfession(value,otherPrompt){
+    if(!deliveryTask||!deliveryAction)return false;
+    const warehouse=value?.kind==='warehouse',paid=value?.kind==='paid',early=value?.kind==='early',enRoute=value?.kind==='delivery'||early;
+    const typeLabel={documents:'Документы',food:'Еда',parcel:'Посылка'};
+    const receipt=typeof value?.jobId==='string'&&/^[0-9a-f]{32}$/.test(value.jobId)&&typeof value.reward==='string'&&/^[1-9][0-9]{0,15}$/.test(value.reward)&&Number(value.reward)<=Number.MAX_SAFE_INTEGER&&Number.isInteger(value.xp)&&value.xp>=1&&value.xp<=100000;
+    const valid=warehouse||receipt&&(paid||enRoute&&typeof value.address==='string'&&value.address.length>=1&&value.address.length<=64&&Object.prototype.hasOwnProperty.call(typeLabel,value.type));
+    deliveryTask.hidden=!valid;deliveryAction.hidden=true;if(!valid)return false;
+    deliveryTask.dataset.kind=value.kind;
+    text(node('delivery-number'),warehouse?'':'#'+value.jobId.slice(-6).toUpperCase());
+    text(node('delivery-address'),warehouse?'Склад доставки':paid?'Доставка выполнена':value.address);
+    const meters=Number.isFinite(value.distance)&&value.distance>=0?Math.round(value.distance):null;
+    const detail=warehouse?'Получите заказ на складе':paid?'+'+value.xp+' XP • зачислено наличными':early?'Ещё рано сдавать посылку':value.near===true?'Получатель рядом':typeLabel[value.type]+(meters===null?'':' • '+meters+' м по прямой');
+    text(node('delivery-detail'),detail);
+    text(node('delivery-price'),warehouse?'':(paid?'+ ':'')+'$'+new Intl.NumberFormat('ru-RU').format(Number(value.reward)));
+    node('delivery-track').hidden=warehouse;
+    text(node('delivery-progress'),warehouse?'Один заказ за выезд':paid?'Доставлено  1/1':'Доставлено  0/1');
+    const near=!otherPrompt&&!paid&&!early&&value.near===true;deliveryAction.hidden=!near;
+    text(node('delivery-action-text'),near?(warehouse?'Выбрать заказ':'Передать посылку'):'');
+    return true;
+  }
+  const decode=raw=>typeof raw==='string'&&raw.length<=2048?JSON.parse(raw):null;
   if (typeof mp==='undefined' || !mp.events) return;
   mp.events.add('regal:hud:draw',raw=>{
     let value;
@@ -118,7 +143,7 @@
         (value.name!==undefined && (typeof value.name!=='string' || !value.name.length || value.name.length>49))) throw Error();
     } catch (_) {
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
-      renderVitals({});renderCar();renderLocation({});renderCourier();groundVisibility();show();return;
+      renderVitals({});renderCar();renderLocation({});renderCourier();renderProfession();groundVisibility();show();return;
     }
     id.textContent=String(value.sessionId);
     text(label,value.name);
@@ -139,7 +164,8 @@
       const k=node('near-key'),title=node('near-title'),action=node('near-action');
       if(k&&title&&action){k.textContent=arrival||!garage?'E':'G';title.textContent=arrival?'Пункт прибытия':garage?'Гараж':'REGAL DELIVERY';action.textContent=arrival?'Получить воду':garage?'Открыть гараж':'Поговорить с диспетчером';}
     }
-    renderCourier(value.courier,arrival||garage||office);
+    const professional=renderProfession(value.delivery,arrival||garage||office);
+    renderCourier(professional?null:value.courier,arrival||garage||office);
     renderLocation(value);
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });

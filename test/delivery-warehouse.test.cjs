@@ -1,0 +1,68 @@
+'use strict';
+const test=require('node:test');const assert=require('node:assert/strict');
+const {PGlite}=require('@electric-sql/pglite');
+const {Store}=require('../packages/rp/characters/store');
+const {prepareCourier}=require('../packages/rp/jobs/courier');
+const {prepareShifts,startShift}=require('../packages/rp/jobs/shifts');
+const {snapshot}=require('../packages/rp/inventory/move');
+const {readCash}=require('../packages/rp/economy/cash');
+const {professionXp,prepareParcels}=require('../packages/rp/jobs/parcels');
+const {options,install}=require('../packages/rp/jobs/warehouse');
+const office={x:1,y:2,z:3,dimension:0,heading:90},pickup={x:21,y:2,z:3,dimension:0},dropoff={x:121,y:2,z:3,dimension:0};
+const route={id:'documents_local',type:'documents',address:'Адрес проверенного стенда',pickup,dropoff,reward:'150',xp:5,minSeconds:30,maxSeconds:900};
+const config={bind:'127.0.0.1',announce:false};
+const env={REGAL_DELIVERY_OFFICE_ENABLED:'1',REGAL_DELIVERY_ORDERS_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgresql://test@127.0.0.1:35432/regal_test',REGAL_DELIVERY_OFFICE_POINT:JSON.stringify(office),REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([route])};
+test('warehouse profile requires validated private office and inventory plus explicit short walking routes',()=>{
+ const o=options(env,config,office);assert.equal(o.routes.length,1);assert.deepEqual(o.pickup,pickup);
+ for(const [e,c,officePoint] of [[{...env,REGAL_DELIVERY_ORDERS_ENABLED:'0'},config,office],[{...env,REGAL_INVENTORY_ENABLED:'0'},config,office],[{...env,REGAL_COURIER_ENABLED:'1'},config,office],[{...env,REGAL_DELIVERY_OFFICE_ENABLED:'0'},config,office],[env,{...config,announce:true},office],[env,config,null],[{...env,REGAL_QA_DATABASE_URL:'bad'},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:'[]'},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,type:'batch'}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,dropoff:{...dropoff,x:1500}}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([route,{...route,id:'copy'}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,pickup:office}])},config,office]])assert.equal(options(e,c,officePoint),null);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_ORDERS_ENABLED,false);
+});
+async function fixture(t){
+ const db=new PGlite();t.after(()=>db.close());
+ const connection={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+ await prepareCourier(connection);await prepareShifts(connection);const store=new Store(connection);
+ const id=(await store.create('alice','create-a','Анна','Север')).id;
+ const events=new Map(),out=[];let now=0,ctx=null,stores=0;
+ const p={health:100,dimension:0,position:pickup,call:(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null})};
+ const api=install({events:{add:(n,f)=>events.set(n,f)}},{warehouse:options(env,config,office),getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>now});
+ const invoke=async(action,...args)=>{now+=1100;await events.get('regal:delivery:'+action)(p,...args);};
+ const setContext=value=>{ctx=value;};
+ const logIn=()=>setContext({owner:'alice',characterId:id});
+ const begin=()=>startShift(connection,{owner:'alice',characterId:id,shiftId:'a'.repeat(32),transport:'walk'});
+ return {id,p,out,api,invoke,logIn,setContext,begin,connection,stores:()=>stores};
+}
+test('real warehouse flow: no shift no order, server offer, protected parcel, reconnect, single paid receipt',async t=>{
+ const f=await fixture(t);f.api.announce(f.p);await f.invoke('sync','anon');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
+ f.logIn();f.api.announce(f.p);assert.equal(f.out.at(-1).name,'regal:delivery:available');
+ await f.invoke('sync','before');assert.equal(f.out.at(-1).value.code,'offShift');
+ await f.invoke('start','fake','documents_local');assert.equal(f.out.at(-1).value.code,'offShift');
+ await f.begin();await f.invoke('sync','ready');assert.deepEqual(f.out.at(-1).value,{code:'ready',pickup});
+ f.p.position={x:300,y:2,z:3};await f.invoke('open','far');assert.equal(f.out.at(-1).key,'ready');
+ f.p.position=pickup;await f.invoke('open','offer');const offers=f.out.at(-1).value;assert.equal(offers.code,'offers');assert.deepEqual(offers.offers,[{routeId:route.id,type:'documents',address:route.address,reward:'150',xp:5}]);
+ await f.invoke('start','fake-amount',route.id,'999999');assert.equal(f.out.at(-1).key,'offer');
+ await f.invoke('start','unknown','stranger');assert.equal(f.out.at(-1).value.code,'invalid');
+ await f.invoke('start','start',route.id);const job=f.out.at(-1).value.job;assert.equal(job.reward,'150');assert.equal(job.xp,5);assert.deepEqual(job.destination,dropoff);assert.equal(job.address,route.address);assert.equal((await snapshot(f.connection,'alice',f.id)).items[0].parcelJobId,job.jobId);
+ f.setContext(null);await f.invoke('sync','offline');assert.equal(f.out.at(-1).key,'start');f.logIn();await f.invoke('sync','resume');assert.deepEqual(f.out.at(-1).value,{code:'active',job});
+ await f.invoke('finish','wrong-place',job.jobId);assert.equal(f.out.at(-1).value.code,'position');
+ f.p.position=dropoff;await f.invoke('finish','early',job.jobId);assert.equal(f.out.at(-1).value.code,'tooSoon');
+ await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ await f.invoke('finish','paid',job.jobId);const done=f.out.at(-1).value;assert.equal(done.code,'paid');assert.equal(done.receipt.reward,'150');assert.equal(done.receipt.xp,5);assert.deepEqual(done.pickup,pickup);
+ await f.invoke('finish','again',job.jobId);assert.equal(f.out.at(-1).value.code,'replayed');assert.deepEqual(f.out.at(-1).value.receipt,done.receipt);assert.equal(await readCash(f.connection,'alice',f.id),'150');assert.equal(await professionXp(f.connection,'alice',f.id),'5');
+ assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,0);
+});
+test('warehouse rechecks native character and distance after asynchronous storage initialization',async t=>{
+ const db=new PGlite();t.after(()=>db.close());
+ const connection={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+ await prepareCourier(connection);const store=new Store(connection);
+ const id=(await store.create('alice','create-a','Анна','Север')).id;
+ await prepareParcels(connection);await startShift(connection,{owner:'alice',characterId:id,shiftId:'a'.repeat(32),transport:'walk'});
+ const events=new Map(),out=[];let ctx={owner:'alice',characterId:id},release,stores=0;
+ const p={health:100,dimension:0,position:pickup,call:(...a)=>out.push(a)};
+ const wait=new Promise(resolve=>{release=resolve;});
+ const api=install({events:{add:(n,f)=>events.set(n,f)}},{warehouse:options(env,config,office),getStore:async()=>{stores++;await wait;return {connection};},getContext:a=>a===p?ctx:null});
+ api.announce(p);out.length=0;
+ const result=events.get('regal:delivery:start')(p,'first',route.id);await Promise.resolve();ctx=null;p.position=dropoff;
+ release();await result;assert.equal(stores,1);assert.equal(out.length,0);
+ assert.equal((await connection.query('SELECT count(*)::int AS n FROM regal_courier_jobs')).rows[0].n,0);
+ assert.equal((await snapshot(connection,'alice',id)).items.length,0);
+});

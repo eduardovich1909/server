@@ -1,0 +1,39 @@
+'use strict';
+const test=require('node:test');const assert=require('node:assert/strict');
+const install=require('../client_packages/regal/delivery-orders-client');
+const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:';
+const pickup={x:21,y:2,z:3,dimension:0},dropoff={x:121,y:2,z:3,dimension:0};
+const job={jobId:'a'.repeat(32),shiftId:'b'.repeat(32),routeId:'docs',destination:dropoff,reward:'150',xp:5,address:'Адрес стенда',type:'documents'};
+const offers=[{routeId:'docs',type:'documents',address:'Адрес стенда',reward:'150',xp:5}];
+function fixture(){
+ const events=new Map(),requests=[],views=[],locks=[],blips=[];let now=1000,locked=false;
+ const player={health:100,dimension:0,position:pickup,isTypingInTextChat:false};
+ const mp={events:{add:(k,v)=>events.set(k,v),callRemote:(...a)=>requests.push(a)},players:{local:player},gui:{cursor:{visible:false,show(a){this.visible=a;}},chat:{active:false}},game:{ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false}},Vector3:class{},blips:{new(_type,_point,opts){const b={opts,handle:1,route:false,destroyed:false,setRoute(v){b.route=v;},destroy(){b.destroyed=true;}};blips.push(b);return b;}},browsers:{new(url){const b={url,calls:[],destroyed:false,call:(...a)=>b.calls.push(a),destroy:()=>{b.destroyed=true;}};views.push(b);return b;}}};
+ const sample=install(mp,(...a)=>locks.push(a),()=>locked,()=>now);
+ const fire=(n,...a)=>events.get(n)?.(...a);const reply=r=>fire(NS+'result',requests.at(-1)[1],JSON.stringify(r));
+ const ready=()=>{fire(NS+'available');fire('regal:characters:state','{"status":"selected"}');sample();};
+ return {sample,player,requests,views,locks,blips,fire,reply,ready,advance:ms=>{now+=ms;},lock:v=>{locked=v;}};
+}
+test('warehouse only appears after confirmed shift; E opens actual offers, start forwards only offered ID and native route is restored',()=>{
+ const f=fixture();assert.equal(f.sample(),undefined);f.sample.interact();assert.equal(f.requests.length,0);
+ f.ready();assert.equal(f.requests[0][0],NS+'sync');f.reply({code:'offShift'});assert.equal(f.sample(),undefined);
+ f.fire('regal:jobs:officeResult','x','{"code":"started"}');f.advance(1200);f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');f.reply({code:'ready',pickup});
+ assert.equal(f.sample().kind,'warehouse');f.sample.interact();assert.equal(f.requests.at(-1)[0],NS+'open');
+ f.reply({code:'offers',pickup,offers});assert.equal(f.views[0].url,'http://package/regal/delivery-warehouse/index.html');f.fire(UI+'ready');assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]).offers,offers);
+ const count=f.requests.length;f.fire(UI+'start','fake');f.fire(UI+'start','docs','999999');assert.equal(f.requests.length,count);
+ f.fire(UI+'start','docs');f.fire(UI+'start','docs');assert.equal(f.requests.length,count+1);assert.deepEqual(f.requests.at(-1).slice(0,1),[NS+'start']);assert.equal(f.requests.at(-1)[2],'docs');
+ f.reply({code:'started',job});assert.equal(f.views[0].destroyed,true);const state=f.sample();assert.equal(state.kind,'delivery');assert.equal(state.address,job.address);assert.equal(state.near,false);assert.equal(state.route,true);
+ f.fire('regal:auth:open');assert.equal(f.sample(),undefined);assert.equal(f.blips.at(-1).destroyed,true);
+ f.ready();f.reply({code:'active',job});assert.equal(f.sample().jobId,job.jobId);assert.equal(f.sample().route,true);
+});
+test('recipient E requests confirmed job ID; no duplicate mutation or unverified payout',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.player.position=dropoff;
+ f.sample();f.sample.interact();assert.equal(f.requests.at(-1)[0],NS+'finish');assert.equal(f.requests.at(-1)[2],job.jobId);const n=f.requests.length;f.sample.interact();assert.equal(f.requests.length,n);
+ f.reply({code:'paid',receipt:{jobId:'c'.repeat(32),reward:'999',xp:5},pickup});assert.equal(f.sample()?.kind,undefined);
+ f.advance(3000);f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');f.reply({code:'active',job});f.advance(1200);f.sample.interact();f.reply({code:'paid',receipt:{jobId:job.jobId,reward:'150',xp:5,balanceAfter:'150'},pickup});assert.equal(f.sample().kind,'paid');assert.equal(f.sample().reward,'150');f.advance(4000);assert.equal(f.sample().kind,'warehouse');
+});
+test('transport, distant warehouse, stale response, timeouts and auth reset fail closed',()=>{
+ const f=fixture();f.ready();f.reply({code:'ready',pickup});f.player.vehicle={};f.sample.interact();assert.equal(f.requests.length,1);delete f.player.vehicle;
+ f.player.position=dropoff;f.sample.interact();assert.equal(f.requests.length,1);f.player.position=pickup;f.sample.interact();f.advance(9000);f.sample();f.fire(NS+'result',f.requests[1][1],JSON.stringify({code:'offers',pickup,offers}));assert.equal(f.views.length,0);
+ f.advance(3000);f.sample();f.reply({code:'ready',pickup});f.sample.interact();f.reply({code:'offers',pickup,offers});f.fire(UI+'ready');f.fire('browserLoadingFailed',f.views[0]);assert.equal(f.views[0].destroyed,true);
+});

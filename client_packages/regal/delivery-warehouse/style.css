@@ -1,0 +1,21 @@
+/* Approved owner Figma WNkHaXgpWpwHL0PGFxkXZb frame 2:29, 1440×810. */
+:root{--lime:#e7ff39;--panel:#101116;--muted:#afb1bc;--white:#f7f8fa;--ui-scale:1;}
+*{box-sizing:border-box;}html,body{width:100%;height:100%;margin:0;overflow:hidden;font-family:var(--regal-font);color:var(--white);background:transparent;}
+body{background:rgba(9,10,16,.72);}
+.panel{position:absolute;left:50%;top:50%;width:930px;height:640px;transform:translate(-50%,-50%) scale(var(--ui-scale));background:var(--panel);border-radius:20px;overflow:hidden;}
+.brand{position:absolute;left:32px;top:28px;font-size:20px;font-weight:900;font-style:italic;white-space:nowrap;}.brand span{display:inline-block;width:74px;color:var(--lime);}.brand strong{font-weight:inherit;}
+button{border:none;font:inherit;cursor:pointer;}button:focus-visible{outline:2px solid #fff;outline-offset:3px;}button:disabled{cursor:default;}
+.escape{position:absolute;right:32px;top:26px;width:50px;height:28px;border-radius:6px;background:#34353c;color:var(--white);font-size:13px;font-weight:700;}
+h1{position:absolute;left:32px;top:80px;margin:0;font-size:38px;font-weight:800;letter-spacing:-.03em;}
+.rank{position:absolute;right:32px;top:99px;margin:0;color:var(--lime);font-weight:700;font-size:12px;letter-spacing:.08em;}
+.rows{position:absolute;left:32px;top:152px;width:866px;display:grid;gap:11px;}
+.offer{position:relative;display:block;width:866px;height:66px;background:#202127;border:1px solid transparent;border-radius:10px;color:var(--white);text-align:left;}
+.offer strong,.offer small,.offer span{position:absolute;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.offer strong{left:19px;top:19px;max-width:330px;font-size:20px;font-weight:700;}
+.offer small{left:371px;top:21px;width:365px;color:var(--muted);font-size:16px;font-weight:500;}
+.offer span{right:20px;top:19px;max-width:215px;text-align:right;font-size:20px;font-weight:700;}
+.offer[aria-pressed=true]{background:#2c3020;border-color:var(--lime);color:var(--lime);}
+.offer:disabled{color:#9698a3;}.offer:disabled small{color:#868894;}.offer:disabled span{font-size:15px;top:23px;color:#9698a3;}
+.primary{position:absolute;left:578px;top:556px;width:320px;height:52px;color:var(--panel);background:var(--lime);font-weight:700;font-size:17px;border-radius:9px;}
+.primary:disabled{opacity:.5;}
+#status{position:absolute;left:32px;top:557px;width:520px;min-height:50px;margin:0;color:var(--muted);font-size:15px;line-height:20px;display:flex;align-items:center;}
