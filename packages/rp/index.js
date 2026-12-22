@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView;
+let appearance, welcome, garageView, courierView, jobsView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -72,6 +72,7 @@ function spawn(player, character, context) {
   if(welcome && character)welcome.showPoint(player);
   if(garageView && character && context)garageView.showPoint(player);
   if(courierView && character && context)courierView.announce(player);
+  if(jobsView && character && context)jobsView.announce(player);
   if(appearance && character && context) void appearance.selected(player,character,context.owner)
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
 }
@@ -96,6 +97,7 @@ const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined |
 const groundEnabled=inventoryEnabled && process.env.REGAL_GROUND_ENABLED==='1';
 const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
 const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
+const jobsRequested=accountsEnabled && process.env.REGAL_DELIVERY_OFFICE_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 // The release manifest is authoritative even when an older launcher still requests the starter grant.
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1' && require('./gameplay-flags.json').REGAL_WELCOME_SUPPLY_ENABLED===true;
@@ -159,6 +161,15 @@ if(testUrl) {
       } catch(_) {
         console.warn('[Regal] Доставка отключена: нужна локальная тестовая конфигурация и настроенный маршрут.');
       }
+    }
+    if(jobsRequested) {
+      try {
+        const directory=require('./jobs/directory');
+        const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+        const office=directory.options(process.env,config);
+        if(!office)throw new Error('Office not configured');
+        jobsView=directory.install(mp,{office,getContext:selectedContext});
+      } catch(_) { console.warn('[Regal] Офис доставки отключён: нужна локальная тестовая конфигурация и точка диспетчера.'); }
     }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
       const qa=require('./qa/diagnostics');
