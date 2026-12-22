@@ -1,0 +1,66 @@
+'use strict';
+
+const fs=require('fs');
+const path=require('path');
+const {prepareOwnership,recordInTransaction}=require('./ownership');
+const {prepareCash,applyInTransaction}=require('../economy/cash');
+const valid=input=>input&&typeof input.owner==='string'&&input.owner.length>=1&&input.owner.length<=128&&
+  typeof input.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(input.characterId)&&Number(input.characterId)<=2147483647&&
+  typeof input.orderKey==='string'&&/^purchase:[a-zA-Z0-9_.:-]{1,87}$/.test(input.orderKey)&&
+  typeof input.model==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(input.model)&&
+  typeof input.expectedPrice==='string'&&/^[1-9][0-9]{0,15}$/.test(input.expectedPrice)&&
+  BigInt(input.expectedPrice)<=9007199254740991n;
+async function preparePurchase(c){
+  await prepareOwnership(c);
+  await prepareCash(c);
+  const sql=fs.readFileSync(path.join(__dirname,'048_vehicle_purchase.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=48')).rows.length)return;
+    for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(48)');
+  });
+}
+async function listOffers(c){
+  return (await c.query('SELECT o.model_key AS model,k.label,o.price::text AS price FROM regal_vehicle_offers o '+
+    'JOIN regal_vehicle_catalog k ON k.model_key=o.model_key ORDER BY o.model_key')).rows;
+}
+function receipt(row){
+  return {vehicle:{id:row.vehicleId,model:row.model,label:row.label},price:row.price,balanceAfter:row.balanceAfter};
+}
+class PurchaseConflict extends Error {}
+// Only trusted server code may call this service. The server assigns the
+// order key; expectedPrice compares a quote and never determines the debit.
+async function purchase(c,input){
+  if(!valid(input))return {code:'invalid'};
+  const {owner,characterId,orderKey,model,expectedPrice}=input;
+  try{
+    return await c.tx(async t=>{
+      if(!(await t.query('SELECT id FROM regal_characters WHERE owner_id=$1 AND id=$2 FOR UPDATE',[owner,characterId])).rows[0])return {code:'denied'};
+      const previous=(await t.query('SELECT character_id::text AS "characterId",vehicle_id::text AS "vehicleId",'+
+        'model_key AS model,label,price::text AS price,balance_after::text AS "balanceAfter" FROM regal_vehicle_purchases WHERE order_key=$1',[orderKey])).rows[0];
+      if(previous)return previous.characterId===characterId&&previous.model===model&&previous.price===expectedPrice?
+        {code:'replayed',receipt:receipt(previous)}:{code:'conflict'};
+      const offer=(await t.query('SELECT price::text AS price FROM regal_vehicle_offers WHERE model_key=$1 FOR SHARE',[model])).rows[0];
+      if(!offer)return {code:'unavailable'};
+      if(offer.price!==expectedPrice)return {code:'priceChanged'};
+      const paid=await applyInTransaction(t,{owner,characterId,operationKey:orderKey,source:'vehicle:purchase',delta:'-'+offer.price});
+      if(paid.code==='insufficient')return {code:'insufficient'};
+      if(paid.code!=='applied')return {code:'conflict'};
+      const acquired=await recordInTransaction(t,{owner,characterId,acquisitionKey:orderKey,model});
+      // A replay of an unrelated pre-existing acquisition is not a purchase.
+      // Throw instead of returning to roll back the debit and ledger receipt.
+      if(acquired.code!=='recorded')throw new PurchaseConflict();
+      const row={vehicleId:acquired.vehicle.id,model,label:acquired.vehicle.label,price:offer.price,balanceAfter:paid.receipt.balanceAfter};
+      const recorded=await t.query('INSERT INTO regal_vehicle_purchases(order_key,character_id,vehicle_id,model_key,label,price,balance_after) '+
+        'VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING order_key',
+        [orderKey,characterId,row.vehicleId,model,row.label,row.price,row.balanceAfter]);
+      if(!recorded.rows[0])throw new PurchaseConflict();
+      return {code:'purchased',receipt:receipt(row)};
+    });
+  }catch(error){
+    if(error instanceof PurchaseConflict)return {code:'conflict'};
+    throw error;
+  }
+}
+module.exports={preparePurchase,listOffers,purchase};
