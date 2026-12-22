@@ -144,3 +144,17 @@ html, body { margin:0;width:100%;height:100%;overflow:hidden;background:transpar
 .map-context .location { position:relative;left:auto;bottom:auto;margin-top:0; }
 .hydration { margin-left:6px; }
 .hydration .icon { filter:drop-shadow(0 1px 2px #08090c); }
+
+/* Figma courier A — a passive HUD overlay, GTA renders world and route. */
+.courier-task,.courier-action {position:absolute;box-sizing:border-box;background:rgba(0,0,0,.30);border:1px solid rgba(255,255,255,.12);pointer-events:none;color:#fff;text-shadow:0 1px 2px #101114;}
+.courier-task {right:clamp(24px,2.2917vw,64px);top:41.2037%;width:clamp(246px,29.6296vh,320px);height:104px;border-radius:7px;}
+.courier-task strong,.courier-task span,.courier-task small {position:absolute;left:19px;right:10px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:normal;}
+.courier-task strong {top:15px;font-size:19px;font-weight:600;}
+.courier-task span {top:48px;font-size:16px;font-weight:500;color:rgba(255,255,255,.90);}
+.courier-task small {top:72px;font-size:13px;font-weight:400;color:rgba(255,255,255,.82);}
+.courier-task[data-kind="paid"] span {color:#fff;}
+.courier-action {left:50%;bottom:8.8889%;transform:translateX(-50%);width:272px;height:48px;border-radius:6px;display:flex;align-items:center;gap:12px;padding:7px;}
+.courier-action kbd {width:34px;height:32px;display:grid;place-items:center;flex:none;border:1px solid rgba(255,255,255,.12);border-radius:5px;background:#d6293e;color:#fff;font:600 17px RegalInter,Inter,sans-serif;}
+.courier-action span {font-size:17px;font-weight:500;line-height:normal;white-space:nowrap;}
+.courier-task[hidden],.courier-action[hidden] {display:none;}
+@media (max-height:820px) {.courier-task {height:91px;} .courier-task strong {top:12px;font-size:17px;} .courier-task span {top:41px;font-size:14px;} .courier-task small {top:62px;font-size:12px;} .courier-action {height:44px;width:250px;} .courier-action span {font-size:15px;}}

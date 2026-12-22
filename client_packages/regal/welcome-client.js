@@ -1,5 +1,5 @@
 'use strict';
-module.exports=function installWelcome(mp,now=Date.now) {
+module.exports=function installWelcome(mp,now=Date.now,bindKey=true) {
   let point=null, last=-Infinity;
   function nearby() {
     if(!point || !mp.keys || typeof mp.keys.bind!=='function')return false;
@@ -16,10 +16,12 @@ module.exports=function installWelcome(mp,now=Date.now) {
     point=p && [p.x,p.y,p.z].every(Number.isFinite)?p:null;
   });
   for(const event of ['regal:auth:open','regal:characters:open'])mp.events.add(event,()=>{point=null;last=-Infinity;});
-  if(mp.keys && typeof mp.keys.bind==='function')mp.keys.bind(0x45,false,()=>{
+  function claim(){
     const time=now();
     if(!nearby() || time-last<1000)return;
     last=time;mp.events.callRemote('regal:welcome:claim');
-  });
+  }
+  if(bindKey&&mp.keys && typeof mp.keys.bind==='function')mp.keys.bind(0x45,false,claim);
+  nearby.claim=claim;
   return nearby;
 };
