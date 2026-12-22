@@ -1,0 +1,107 @@
+'use strict';
+// Closed test profile only; no default locations, prices, or public launch.
+const {randomBytes}=require('crypto');
+const {options:officeOptions}=require('./directory');
+const {validRoute}=require('./courier');
+const {activeShift}=require('./shifts');
+const {prepareParcels,activeParcel,startParcel,finishParcel}=require('./parcels');
+const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
+const NS='regal:delivery:',TYPES=new Set(['documents','food','parcel']);
+const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
+const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
+function normalize(routes,office){
+  if(!Array.isArray(routes)||routes.length<1||routes.length>3)return null;
+  const ids=new Set(),types=new Set(),result=[];
+  let pickup;
+  for(const r of routes){
+    if(!validRoute(r)||!TYPES.has(r.type)||types.has(r.type)||ids.has(r.id)||
+      typeof r.address!=='string'||r.address!==r.address.trim()||r.address.length<1||r.address.length>64||/[\u0000-\u001f\u007f]/.test(r.address)||
+      !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||distance(r.pickup,r.dropoff)>750)return null;
+    if(!pickup)pickup=point(r.pickup);
+    if(!same(pickup,r.pickup)||office&&(pickup.dimension!==office.dimension||distance(pickup,office)<6||distance(pickup,office)>200))return null;
+    ids.add(r.id);types.add(r.type);
+    result.push(Object.freeze({id:r.id,type:r.type,address:r.address,pickup,dropoff:point(r.dropoff),reward:r.reward,xp:r.xp,minSeconds:r.minSeconds,maxSeconds:r.maxSeconds}));
+  }
+  return Object.freeze({pickup,routes:Object.freeze(result)});
+}
+function options(env,config,office){
+  if(env?.REGAL_DELIVERY_ORDERS_ENABLED!=='1'||env.REGAL_INVENTORY_ENABLED!=='1'||env.REGAL_COURIER_ENABLED==='1'||!office)return null;
+  const configured=officeOptions(env,config);
+  if(!configured||!same(configured,office))return null;
+  const raw=env.REGAL_DELIVERY_WAREHOUSE_ROUTES;
+  if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
+  try{return normalize(JSON.parse(raw),configured);}catch(_){return null;}
+}
+function install(mp,{warehouse:configured,getStore,getContext,now=Date.now}){
+  const warehouse=normalize(configured?.routes);
+  if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
+  const requests=new WeakMap();let initialization;
+  const offers=warehouse.routes.map(r=>({routeId:r.id,type:r.type,address:r.address,reward:r.reward,xp:r.xp}));
+  const routeById=new Map(warehouse.routes.map(r=>[r.id,r]));
+  function decorate(job){
+    const r=routeById.get(job.routeId);
+    // Stored coordinates and receipt are authoritative after configuration changes.
+    return {...job,address:r&&same(r.dropoff,job.destination)?r.address:'Адрес по GPS',type:r&&same(r.dropoff,job.destination)?r.type:'parcel'};
+  }
+  function connection(){
+    if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{await prepareParcels(s.connection);return s.connection;}).catch(e=>{initialization=null;throw e;});
+    return initialization;
+  }
+  function context(p){try{const c=getContext(p);return c&&p.dimension===warehouse.pickup.dimension&&Number.isFinite(p.health)&&p.health>0?c:null;}catch(_){return null;}}
+  const near=p=>isWithin(interactionOrigin(p),warehouse.pickup,3);
+  const state=async(db,identity,shift)=>{
+    const job=await activeParcel(db,identity.owner,identity.characterId,shift.shiftId);
+    if(job)return {code:'active',job:decorate(job)};
+    const again=await activeShift(db,identity.owner,identity.characterId);
+    return again?.shiftId===shift.shiftId?{code:'ready',pickup:warehouse.pickup}:{code:'offShift'};
+  };
+  async function handle(action,p,args){
+    if(args.length!==(action==='start'||action==='finish'?2:1))return;
+    const [key,arg]=args;
+    if(typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||action==='start'&&(typeof arg!=='string'||!/^[a-z][a-z0-9_-]{0,31}$/.test(arg))||action==='finish'&&!hex(arg))return;
+    if((action==='open'||action==='start')&&!near(p))return;
+    const ctx=context(p);if(!ctx)return;
+    const identity={owner:ctx.owner,characterId:ctx.characterId},time=now(),previous=requests.get(p);
+    const field=action==='sync'?'syncAt':action==='open'?'openAt':'mutationAt';
+    if(previous&&(previous.busy||time-(previous[field]??-Infinity)<1000))return;
+    const session={...previous,busy:true,[field]:time};requests.set(p,session);
+    const current=()=>{const c=context(p);return requests.get(p)===session&&c&&c.owner===identity.owner&&c.characterId===identity.characterId?p:null;};
+    let result={code:'unavailable'};
+    try{
+      const db=await connection();if(!current())return;
+      if((action==='open'||action==='start')&&!near(current())){result={code:'position'};return;}
+      const shift=await activeShift(db,identity.owner,identity.characterId);
+      if(!current())return;
+      if(!shift||shift.transport!=='walk'){result={code:'offShift'};return;}
+      if(action==='sync'||action==='open'){
+        if(action==='open'&&!near(current())){result={code:'position'};return;}
+        result=await state(db,identity,shift);
+        if(action==='open'&&result.code==='ready')result={code:'offers',pickup:warehouse.pickup,offers};
+      }else if(action==='start'){
+        const r=routeById.get(arg);
+        if(!r){result={code:'invalid'};return;}
+        result=await startParcel(db,{...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')},r,current);
+        if(result.job)result={...result,job:decorate(result.job)};
+      }else{
+        result=await finishParcel(db,{...identity,shiftId:shift.shiftId,jobId:arg},current);
+        if(['paid','replayed','expired'].includes(result.code))try{
+          const next=await state(db,identity,shift);
+          result={...result,...(next.job?{job:next.job}:next.code==='ready'?{pickup:warehouse.pickup}:{})};
+        }catch(_){/* Keep confirmed cash receipt even if resync failed. */}
+      }
+    }catch(_){/* No database details returned. */}
+    finally{
+      if(current()){
+        session.busy=false;
+        try{p.call(NS+'result',[key,JSON.stringify(result)]);}catch(_){}
+      }else if(requests.get(p)===session)requests.delete(p);
+    }
+  }
+  function announce(p){if(context(p))try{p.call(NS+'available',[]);}catch(_){};}
+  for(const action of ['sync','open','start','finish'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  mp.events.add('playerQuit',p=>requests.delete(p));
+  return {announce};
+}
+module.exports={options,install};

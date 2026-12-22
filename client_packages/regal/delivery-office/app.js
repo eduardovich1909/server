@@ -30,7 +30,7 @@
     $('options').hidden=false;$('action').hidden=!action;$('action').disabled=!action;
     $('action').textContent=active?'Завершить смену':'Выйти на смену   →';
     const error={busy:'Завершите активный заказ.',denied:'Действие недоступно.',invalid:'Транспорт недоступен.',unavailable:'Нет связи. Повторите попытку.',conflict:'Повторите попытку.'}[d.code];
-    $('status').textContent=error||(active?'Выдача заказов пока недоступна на стенде.':'');
+    $('status').textContent=error||(active?(d.ordersReady===true?'Получите заказ на складе.':'Выдача заказов пока недоступна на стенде.'):'');
   }
   $('action').addEventListener('click',()=>{if(action&&!pending&&!closed)emit(action);});
   const close=()=>{if(!closed){closed=true;emit('close');}};

@@ -11,7 +11,7 @@ function options(env,config){
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{office:configured,getContext,getStore,now=Date.now}){
+function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,now=Date.now}){
   const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
@@ -56,7 +56,7 @@ function install(mp,{office:configured,getContext,getStore,now=Date.now}){
     finally{
       if(current()){
         request.busy=false;
-        if(near(p))try{p.call(ns+'officeResult',[key,JSON.stringify(result)]);}catch(_){}
+        if(near(p))try{p.call(ns+'officeResult',[key,JSON.stringify(ordersAvailable()?{...result,ordersReady:true}:result)]);}catch(_){}
       }else if(officeRequests.get(p)===request)officeRequests.delete(p);
     }
   }
