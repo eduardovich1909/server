@@ -116,7 +116,12 @@
     try { value=decode(raw)||{}; } catch (_) { value={}; }
     paused=value.paused===true;
     radarHidden=value.radarHidden===true;
-    welcome.hidden=value.welcome!==true;
+    const arrival=value.welcome===true,garage=value.garage===true;
+    welcome.hidden=!arrival&&!garage;
+    if(!welcome.hidden){
+      const k=node('near-key'),title=node('near-title'),action=node('near-action');
+      if(k&&title&&action){k.textContent=arrival?'E':'G';title.textContent=arrival?'Пункт прибытия':'Гараж';action.textContent=arrival?'Получить воду':'Открыть гараж';}
+    }
     renderLocation(value);
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });

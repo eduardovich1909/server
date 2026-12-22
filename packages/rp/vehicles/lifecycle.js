@@ -25,6 +25,13 @@ function createLifecycle(store,{isCurrent,spawn,destroy,limit=128}){
   }
 
   return {
+    // Internal projection for an already owner-scoped database row.
+    stateForOwned(owner,characterId,id){
+      const entry=entries.get(id);
+      if(!entry)return 'stored';
+      if(entry.owner!==owner||entry.characterId!==characterId||entry.state==='uncertain')return 'unavailable';
+      return entry.state==='active'?'active':'busy';
+    },
     spawn:claim=>authorize(claim,async(p,vehicle)=>{
       const entry=entries.get(vehicle.id);
       if(entry){

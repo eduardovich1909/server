@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Личный транспорт</title>
+<link rel="stylesheet" href="../characters/fonts.css">
+<link rel="stylesheet" href="../theme-cinematic.css">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<main role="dialog" aria-modal="true" aria-labelledby="heading">
+  <header class="masthead">
+    <strong class="brand">REGAL</strong>
+    <h1 id="heading">Личный транспорт</h1>
+    <p>Гараж</p>
+  </header>
+  <button type="button" class="close" id="close"><span>Esc</span> Закрыть</button>
+  <section class="list panel" aria-labelledby="list-title">
+    <div class="list-title"><h2 id="list-title">Мои автомобили</h2><span id="count"></span></div>
+    <div id="rows" class="rows" role="group" aria-label="Выбор автомобиля"></div>
+    <p id="empty" role="status">Загрузка…</p>
+    <div class="pagination" id="pagination" hidden>
+      <button id="first" type="button" hidden>В начало</button>
+      <button id="next" type="button" hidden>Далее</button>
+    </div>
+    <button id="retry" type="button" hidden>Обновить</button>
+  </section>
+  <section id="detail" class="detail panel" aria-labelledby="model" hidden>
+    <h2 id="model"></h2>
+    <p id="state"></p>
+    <p id="instruction" aria-live="polite"></p>
+    <button type="button" class="primary" id="action" hidden></button>
+  </section>
+</main>
+</body></html>

@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome;
+let appearance, welcome, garageView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -70,6 +70,7 @@ function spawn(player, character, context) {
   showIdentity(player, character,context);
   if(backpackLook && character)void backpackLook.refresh(player,character.id);
   if(welcome && character)welcome.showPoint(player);
+  if(garageView && character && context)garageView.showPoint(player);
   if(appearance && character && context) void appearance.selected(player,character,context.owner)
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
 }
@@ -140,7 +141,7 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const bay=garage.options(process.env,config);
         if(!bay)throw new Error('Garage not configured');
-        garage.install(mp,{bay,getStore,getContext:selectedContext});
+        garageView=garage.install(mp,{bay,getStore,getContext:selectedContext});
       } catch(_) {
         console.warn('[Regal] Гараж отключён: нужна локальная тестовая конфигурация и настроенная площадка.');
       }

@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8').replace(/\r\n/g,'\n').trimEnd();
-const modules=['auth-client','appearance-client','atelier-camera','atelier-preview','inventory-client','welcome-client','seatbelt-client','hud-telemetry'];
+const modules=['auth-client','appearance-client','atelier-camera','atelier-preview','inventory-client','garage-client','welcome-client','seatbelt-client','hud-telemetry'];
 const wrappers=modules.map(name=>{
   const id='./regal/'+name+'.js';
   return factoriesEntry(id,read('client_packages/'+id.slice(2)));
