@@ -66,6 +66,12 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add('regal:appearance:open',close);
   mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','ended','replayed'].includes(d.code))nextSync=now();});
+  mp.events.add(NS+'handoff',(key,raw)=>{
+    if(!enabled||!selected||pending?.action!=='finish'||pending.key!==key||pending.handoff||state?.kind!=='delivery')return;
+    let d;try{if(typeof raw==='string'&&raw.length<=256)d=JSON.parse(raw);}catch(_){return;}
+    if(d?.jobId!==pending.arg||d.jobId!==state.job.jobId||d.durationMs!==1400)return;
+    pending.handoff=true;
+  });
   mp.events.add(NS+'result',(key,raw)=>{
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
@@ -108,6 +114,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
         return;
       }
       if(d.code==='tooSoon'&&state?.kind==='delivery'){notice={kind:'early',until:now()+2200};return;}
+      if(['interrupted','animationUnavailable'].includes(d.code)&&state?.kind==='delivery'){notice={kind:d.code,until:now()+2200};return;}
       if(d.code==='position')return;recover();
     }
   });
@@ -140,7 +147,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     const j=state.job;
     if(notice?.kind==='restored'&&notice.jobId===j.jobId&&seconds(j)>0)return {kind:'restored',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),near:resumeAvailable(),route:routeSet};
     const meters=distance(state.point);
-    return {kind:notice?.kind==='early'?'early':'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet};
+    return {kind:pending?.handoff?'handoff':['early','interrupted','animationUnavailable'].includes(notice?.kind)?notice.kind:'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet};
   }
   sample.lookupParcel=(id,callback)=>{
     if(!hex(id)||typeof callback!=='function'||!request('sync'))return false;

@@ -82,9 +82,8 @@ async function activeParcel(c,owner,id,shiftId){
     return existing&&await slotFor(t,id,existing.jobId)?job(existing):null;
   });
 }
-async function finishParcel(c,input,current){
-  if(!valid(input)||typeof current!=='function')return {code:'invalid'};
-  return guardedTransaction(c,async t=>{
+// Shared authority for preflight and final transaction; preflight never debits or consumes.
+async function checkHandoffLocked(t,input,current){
     const id=input.characterId;
     if(await lockInventory(t,input.owner,id)===null)return {code:'denied'};
     const order=await byId(t,input.jobId);
@@ -98,6 +97,21 @@ async function finishParcel(c,input,current){
     if(!parcel)return {code:'missing'};
     if(!at(current,order.destination))return {code:'position'};
     if(order.age<order.minSeconds)return {code:'tooSoon'};
+    return {code:'ready',order};
+}
+async function prepareHandoff(c,input,current){
+  if(!valid(input)||typeof current!=='function')return {code:'invalid'};
+  return guardedTransaction(c,async t=>{
+    const checked=await checkHandoffLocked(t,input,current);
+    return checked.code==='ready'?{code:'ready',destination:checked.order.destination}:checked;
+  });
+}
+async function finishParcel(c,input,current){
+  if(!valid(input)||typeof current!=='function')return {code:'invalid'};
+  return guardedTransaction(c,async t=>{
+    const checked=await checkHandoffLocked(t,input,current);
+    if(checked.code!=='ready')return checked;
+    const id=input.characterId,order=checked.order;
     const paid=await applyInTransaction(t,{owner:input.owner,characterId:id,operationKey:'delivery:'+order.jobId,source:'job:delivery',delta:order.reward});
     if(paid.code!=='applied')return {code:paid.code==='overflow'?'overflow':'conflict'};
     if(!at(current,order.destination))throw rollbackPosition;
@@ -113,4 +127,4 @@ async function professionXp(c,owner,id){
   const r=(await c.query("SELECT COALESCE(SUM(j.delivery_xp::numeric),0)::text AS xp FROM regal_characters ch LEFT JOIN regal_courier_jobs j ON j.character_id=ch.id AND j.delivery_shift_id IS NOT NULL AND j.state='paid' WHERE ch.owner_id=$1 AND ch.id=$2 GROUP BY ch.id",[owner,id])).rows[0];
   return r?r.xp:null;
 }
-module.exports={prepareParcels,startParcel,activeParcel,finishParcel,professionXp,expireAttachedLocked,ITEM};
+module.exports={prepareParcels,startParcel,activeParcel,prepareHandoff,finishParcel,professionXp,expireAttachedLocked,ITEM};

@@ -4,8 +4,10 @@ const {randomBytes}=require('crypto');
 const {options:officeOptions}=require('./directory');
 const {validRoute}=require('./courier');
 const {activeShift}=require('./shifts');
-const {prepareParcels,activeParcel,startParcel,finishParcel}=require('./parcels');
+const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel}=require('./parcels');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
+const HANDOFF_MS=1400,HANDOFF_TICK=100;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const NS='regal:delivery:',TYPES=new Set(['documents','food','parcel']);
 const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
 const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
@@ -34,7 +36,7 @@ function options(env,config,office){
   if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
   try{return normalize(JSON.parse(raw),configured);}catch(_){return null;}
 }
-function install(mp,{warehouse:configured,getStore,getContext,now=Date.now}){
+function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep}){
   const warehouse=normalize(configured?.routes);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const requests=new WeakMap();let initialization;
@@ -57,6 +59,26 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now}){
     const again=await activeShift(db,identity.owner,identity.characterId);
     return again?.shiftId===shift.shiftId?{code:'ready',pickup:warehouse.pickup}:{code:'offShift'};
   };
+  // Only the server starts, times and ends the animation. Do not retain a DB lock during it.
+  async function handoff(p,key,jobId,destination,current){
+    const origin=interactionOrigin(current());
+    const present=()=>{const location=interactionOrigin(current());return isWithin(location,destination,3)&&isWithin(location,origin,1);};
+    if(!present())return {code:'interrupted'};
+    if(typeof p.playAnimation!=='function'||typeof p.stopAnimation!=='function')return {code:'animationUnavailable'};
+    let started=false,result={code:'ready'};
+    try{
+      if(p.playAnimation('mp_common','givetake1_a',8,48)===false)return {code:'animationUnavailable'};started=true;
+      p.call(NS+'handoff',[key,JSON.stringify({jobId,durationMs:HANDOFF_MS})]);
+      for(let elapsed=0;elapsed<HANDOFF_MS;elapsed+=HANDOFF_TICK){
+        await pause(HANDOFF_TICK);if(!present()){result={code:'interrupted'};break;}
+      }
+    }catch(_){result={code:'animationUnavailable'};}
+    finally{
+      if(started&&current())try{if(p.stopAnimation()===false)result={code:'animationUnavailable'};}catch(_){result={code:'animationUnavailable'};}
+    }
+    if(result.code==='ready'&&!present())return {code:'interrupted'};
+    return result;
+  }
   async function handle(action,p,args){
     if(args.length!==(action==='start'||action==='finish'?2:1))return;
     const [key,arg]=args;
@@ -85,7 +107,13 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now}){
         result=await startParcel(db,{...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')},r,current);
         if(result.job)result={...result,job:decorate(result.job)};
       }else{
-        result=await finishParcel(db,{...identity,shiftId:shift.shiftId,jobId:arg},current);
+        const input={...identity,shiftId:shift.shiftId,jobId:arg};
+        result=await prepareHandoff(db,input,current);
+        if(result.code==='ready'){
+          const destination=result.destination;
+          result=await handoff(p,key,arg,destination,current);
+          if(result.code==='ready')result=await finishParcel(db,input,current);
+        }
         if(['paid','replayed','expired'].includes(result.code))try{
           const next=await state(db,identity,shift);
           result={...result,...(next.job?{job:next.job}:next.code==='ready'?{pickup:warehouse.pickup}:{})};
