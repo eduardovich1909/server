@@ -37,3 +37,13 @@ test('transport, distant warehouse, stale response, timeouts and auth reset fail
  f.player.position=dropoff;f.sample.interact();assert.equal(f.requests.length,1);f.player.position=pickup;f.sample.interact();f.advance(9000);f.sample();f.fire(NS+'result',f.requests[1][1],JSON.stringify({code:'offers',pickup,offers}));assert.equal(f.views.length,0);
  f.advance(3000);f.sample();f.reply({code:'ready',pickup});f.sample.interact();f.reply({code:'offers',pickup,offers});f.fire(UI+'ready');f.fire('browserLoadingFailed',f.views[0]);assert.equal(f.views[0].destroyed,true);
 });
+test('parcel lookup performs a fresh sync even while inventory is locked and never routes a different order',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.lock(true);f.advance(1200);
+ const got=[];assert.equal(f.sample.lookupParcel(job.jobId,(v,route)=>got.push([v,route])),true);
+ assert.equal(f.requests.at(-1)[0],NS+'sync');
+ f.reply({code:'active',job});assert.equal(got[0][0].address,job.address);
+ assert.equal(got[0][1](),true);assert.equal(f.blips.at(-1).route,true);assert.equal(got[0][1](),false);
+ f.advance(1200);assert.equal(f.sample.lookupParcel(job.jobId,v=>got.push([v])),true);
+ f.reply({code:'active',job:{...job,jobId:'d'.repeat(32)}});assert.equal(got.at(-1)[0],null);
+ f.advance(1200);f.sample.lookupParcel(job.jobId,v=>got.push([v]));f.fire('regal:auth:open');assert.equal(got.at(-1)[0],null);
+});

@@ -29,10 +29,10 @@ mp.events.add('render',()=>{
 require('./regal/auth-client.js')(mp,focusMenu);
 const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
-require('./regal/inventory-client.js')(mp,focusMenu,()=>locked);
 require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
+require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
 const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);

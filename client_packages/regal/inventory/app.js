@@ -5,6 +5,26 @@
   const grid=get('slots'),status=get('status'),count=get('count'),retry=get('retry'),close=get('close');
   const feedback=get('inventory-feedback');
   const detailSlot=get('detail-slot'),detailIcon=get('detail-icon'),detailName=get('detail-name'),detailQuantity=get('detail-quantity');
+  const parcelButton=get('parcel-info'),parcelOverlay=get('parcel-overlay'),parcelClose=get('parcel-close'),parcelAddress=get('parcel-address'),parcelTitle=get('parcel-title'),parcelRoute=get('parcel-route'),parcelStatus=get('parcel-status'),shell=get('inventory-shell');
+  const isParcel=i=>i?.item==='delivery_parcel', validParcel=i=>isParcel(i)&&i.quantity===1&&typeof i.parcelJobId==='string'&&/^[0-9a-f]{32}$/.test(i.parcelJobId);
+  function resizeParcel(){document.documentElement?.style.setProperty('--parcel-scale',String(Math.min(window.innerWidth/1440,window.innerHeight/810)));}
+  if(typeof window.addEventListener==='function'){window.addEventListener('resize',resizeParcel);resizeParcel();}
+  let parcelSlot=null,openParcel=null,parcelWaiting=false,parcelConfirmed=false;
+  function hideParcel(restore=false){if(openParcel&&bridge)try{bridge.trigger(ui+'parcelCancel');}catch(_){}openParcel=null;parcelConfirmed=false;parcelWaiting=false;parcelOverlay.hidden=true;shell.hidden=false;document.body?.classList?.remove('parcel-open');if(restore)parcelButton.focus();}
+  function showParcel(){const item=current?.slots.get(parcelSlot);if(!bridge||pending||!validParcel(item))return;
+    clearSource();openParcel=item.parcelJobId;parcelWaiting=true;parcelTitle.textContent='Посылка #'+openParcel.slice(-6).toUpperCase();
+    parcelAddress.textContent='Проверяем адрес…';parcelStatus.textContent='';parcelRoute.disabled=true;parcelOverlay.hidden=false;shell.hidden=true;document.body?.classList?.add('parcel-open');parcelClose.focus();
+    try{bridge.trigger(ui+'parcelInfo',openParcel);}catch(_){parcelResult(JSON.stringify({jobId:openParcel,status:'unavailable'}));}
+  }
+  function parcelResult(raw){let result;try{result=JSON.parse(raw);}catch(_){return;}
+    if(!openParcel||result?.jobId!==openParcel||!parcelWaiting)return;
+    parcelWaiting=false;
+    if(result.status==='busy'&&parcelConfirmed){parcelStatus.textContent='Подождите немного и повторите.';parcelRoute.disabled=false;return;}
+    const ok=result.status==='ready'&&typeof result.address==='string'&&result.address.length>=1&&result.address.length<=64;
+    parcelConfirmed=ok;parcelAddress.textContent=ok?result.address:'Адрес не подтверждён';
+    parcelStatus.textContent=ok?'':'Не удалось проверить заказ. Закройте карточку и попробуйте снова.';
+    parcelRoute.disabled=!ok;
+  }
   const drinkButton=get('drink'),drinkReason=get('drink-reason');
   const panel=get('backpack-panel'),bagGrid=get('bag-slots'),bagCount=get('bag-count');
   const wearButton=get('wear-bag'),stowButton=get('stow-bag'),stowReason=get('stow-reason'),claimButton=get('claim-bag');
@@ -37,7 +57,9 @@
     drinkSlot=allowAction && container===personal && current?.canDrink && item?.item==='water'?n:null;
     wearSlot=allowAction && container===personal && current?.canBackpack && !current.equipped &&
       item?.item===bagKey && item.quantity===1?n:null;
-    dropSlot=allowAction && container===personal && current?.groundRows && item?n:null;
+    parcelSlot=allowAction&&container===personal&&validParcel(item)?n:null;
+    parcelButton.hidden=parcelSlot===null;parcelButton.disabled=pending||parcelSlot===null;
+    dropSlot=allowAction && container===personal && current?.groundRows && item&&!isParcel(item)?n:null;
     renderDrink();renderBag();renderGround();
   }
   function renderDrink(){
@@ -81,7 +103,7 @@
     if(!current?.groundRows || pending || !Number.isInteger(slot) || slot<1 || slot>size)return;
     if(action==='groundPick'){
       if(!targetAvailable(personal,slot) || !current.groundRows.some(row=>row.dropId===id))return;
-    }else if(!current.slots.has(slot))return;
+    }else if(!current.slots.has(slot)||isParcel(current.slots.get(slot)))return;
     groundAction=action;
     submit(action,action==='groundPick'?[current.version,slot,id]:[current.version,slot]);
   }
@@ -90,7 +112,7 @@
     feedback.hidden=!text;
   }
   function message(text,retryable){
-    current=null;pending=false;source=null;drag=null;cells=[];drinkFocus=false;drinkRequested=false;
+    hideParcel();current=null;pending=false;source=null;drag=null;cells=[];drinkFocus=false;drinkRequested=false;
     bagCells=[];wearSlot=null;bagAction=null;bagGrid.replaceChildren();bagGrid.setAttribute('aria-busy','false');
     groundCells=[];selectedDrop=null;dropSlot=null;groundAction=null;groundGrid.replaceChildren();
     grid.replaceChildren();grid.hidden=true;grid.setAttribute('aria-busy','false');
@@ -111,14 +133,14 @@
   }
   function canSelect(container,item){
     return (allowedRoute(container,personal) && current.slots.size<size) ||
-      (allowedRoute(container,bag) && item.item!==bagKey && current.bagSlots.size<bagSize);
+      (allowedRoute(container,bag) && item.item!==bagKey && !isParcel(item) && current.bagSlots.size<bagSize);
   }
   function targetAvailable(container,n){
     return itemsIn(container) && !itemsIn(container).has(n);
   }
   function validTransfer(from,a,to,b){
     const item=itemsIn(from)?.get(a);
-    return !!item && allowedRoute(from,to) && targetAvailable(to,b) && (from!==to || a!==b) && (to!==bag || item.item!==bagKey);
+    return !!item && allowedRoute(from,to) && targetAvailable(to,b) && (from!==to || a!==b) && (to!==bag || (item.item!==bagKey&&!isParcel(item)));
   }
   function activate(n,container) {
     if(!current || pending)return;
@@ -136,6 +158,7 @@
       source={slot:n,container};cellsIn(container)[n-1].setAttribute('aria-pressed','true');
       report(item.label+': выберите свободную ячейку.');
     } else if(source){
+      if(container===bag && isParcel(itemsIn(source.container).get(source.slot))){report('Посылку нельзя положить в рюкзак.');return;}
       if(container===bag && itemsIn(source.container).get(source.slot)?.item===bagKey){
         report('Нельзя положить рюкзак в рюкзак.');return;
       }
@@ -170,7 +193,7 @@
   function slotMode(container,item){
     if(!(current.writable || current.equipped || current.groundRows))return 'fixed';
     if(!item)return 'target';
-    return canSelect(container,item) || (current.groundRows && container===personal)?'source':'fixed';
+    return canSelect(container,item) || (current.groundRows && container===personal&&!isParcel(item))?'source':'fixed';
   }
   function makeCell(n,container,item,mode) {
     const cell=document.createElement('button');
@@ -223,6 +246,7 @@
       if(!i || !Number.isInteger(i.slot) || i.slot<1 || i.slot>limit || slots.has(i.slot) ||
         typeof i.label!=='string' || i.label.length<1 || i.label.length>64 ||
         !Number.isInteger(i.quantity) || i.quantity<1 || i.quantity>9999)return null;
+      if(isParcel(i)&&(!validParcel(i)||limit!==size)||!isParcel(i)&&i.parcelJobId!==undefined)return null;
       slots.set(i.slot,i);
     }
     return slots;
@@ -270,7 +294,7 @@
       const mode=container===ground?'ground':slotMode(container,row);
       // The key describes the rendered item and handlers, not the snapshot revision.
       // Drag callbacks read the current revision when the player starts the action.
-      const key=row?JSON.stringify([mode,row.label,row.quantity,row.item,row.dropId]):mode;
+      const key=row?JSON.stringify([mode,row.label,row.quantity,row.item,row.dropId,row.parcelJobId]):mode;
       const previous=old[i];
       let cell=previous;
       if(!sameLength || renderKeys.get(previous)!==key){
@@ -288,6 +312,7 @@
     let m;try{m=JSON.parse(raw);}catch{error();return;}
     const slots=readSlots(m?.items,size);
     if(m?.status!=='ready' || !slots){error();return;}
+    if(openParcel&&!Array.from(slots.values()).some(i=>i.parcelJobId===openParcel))hideParcel();
     const before=document.activeElement,restoreFocus=cells.includes(before)||before===retry;
     const restoreBag=bagCells.includes(before),restoreGround=groundCells.includes(before)||before===pickGround;
     const previousGroundAction=groundAction;groundAction=null;explicitGround=false;
@@ -316,7 +341,7 @@
     const notes={stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':'Сейчас нельзя выпить воду.',
       not_backpack:'В этой ячейке нет рюкзака.',already_equipped:'Рюкзак уже надет.',
       not_equipped:'Рюкзак не надет.',not_empty:'Сначала освободите рюкзак.',
-      no_slot:'Нужна свободная ячейка в инвентаре.',nested:'Нельзя положить рюкзак в рюкзак.'};
+      no_slot:'Нужна свободная ячейка в инвентаре.',nested:'Нельзя положить рюкзак в рюкзак.',protected:'Посылку нельзя передать, открыть или выбросить.'};
     const groundNotes={full:'Достигнут лимит оставленных предметов.',missing:'Предмета больше нет рядом.',
       out_of_range:'Подойдите ближе к предмету.',unavailable:'Сейчас нельзя взаимодействовать с предметами на земле.'};
     report(previousGroundAction && Object.prototype.hasOwnProperty.call(groundNotes,m.outcome)?groundNotes[m.outcome]:
@@ -346,7 +371,7 @@
   function submit(action,args,button=null,slot=null){
     if(!bridge || !current || pending)return;
     if(['bagMove','wear','stow','claimBag'].includes(action))bagAction={button,slot};
-    clearSource();pending=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
+    clearSource();pending=true;parcelButton.disabled=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
     if(current.equipped)bagGrid.setAttribute('aria-busy','true');
     report();
     try{bridge.trigger(ui+action,...args);}catch(_){error();}
@@ -359,7 +384,7 @@
   pickGround.addEventListener('click',()=>groundMove('groundPick',freePersonal(),selectedDrop));
   dropGround.addEventListener('click',()=>groundMove('groundDrop',dropSlot));
   groundPanel.addEventListener('dragover',e=>{
-    if(current?.groundRows && !pending && drag?.container===personal && drag.version===current.version)e.preventDefault();
+    if(current?.groundRows && !pending && drag?.container===personal && drag.version===current.version&&!isParcel(current.slots.get(drag.from)))e.preventDefault();
   });
   groundPanel.addEventListener('drop',e=>{
     if(current?.groundRows && !pending && drag?.container===personal && drag.version===current.version){
@@ -382,12 +407,16 @@
   drinkButton.addEventListener('click',()=>{
     if(!bridge || !current?.canDrink || pending || current.thirst===100 || current.slots.get(drinkSlot)?.item!=='water')return;
     drinkFocus=document.activeElement===drinkButton;drinkRequested=true;
-    clearSource();pending=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
+    clearSource();pending=true;parcelButton.disabled=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
     report();
     try{bridge.trigger(ui+'drink',current.version,drinkSlot);}catch(_){error();}
   });
+  parcelButton.addEventListener('click',showParcel);
+  parcelClose.addEventListener('click',()=>hideParcel(true));
+  parcelRoute.addEventListener('click',()=>{if(!bridge||!openParcel||parcelWaiting||parcelRoute.disabled)return;parcelWaiting=true;parcelRoute.disabled=true;parcelStatus.textContent='Проверяем маршрут…';try{bridge.trigger(ui+'parcelRoute',openParcel);}catch(_){parcelResult(JSON.stringify({jobId:openParcel,status:'unavailable'}));}});
+  hideParcel();
   close.addEventListener('click',()=>{if(bridge)bridge.trigger(ui+'close');});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(bridge)bridge.trigger(ui+'close');}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(openParcel){hideParcel(true);return;}if(bridge)bridge.trigger(ui+'close');}});
   retry.addEventListener('click',()=>{if(bridge){message('',false);close.focus();bridge.trigger(ui+'retry');}});
   function updateThirst(value){
     if(!current?.canDrink || !Number.isInteger(value) || value<0 || value>100)return;
@@ -397,6 +426,7 @@
   if(bridge && bridge.events && typeof bridge.trigger==='function'){
     bridge.events.add(ui+'state',state);
     bridge.events.add(ui+'thirst',updateThirst);
+    bridge.events.add(ui+'parcelResult',parcelResult);
     bridge.trigger(ui+'ready');
   }
   else message('Нет подключения к игровому клиенту.',false);

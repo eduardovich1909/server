@@ -1,7 +1,9 @@
 'use strict';
-module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now) {
+module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
+  let parcels=new Set(), parcelPending=null;
+  const parcelId=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
   let groundEnabled=false, ground=null, queued=null, lastGround=-Infinity;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
   function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
@@ -11,6 +13,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function close() {
     cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;buffered=null;
+    parcels.clear();parcelPending=null;
     const notify=groundEnabled;groundEnabled=false;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
@@ -19,10 +22,10 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     }
   }
   function request(action,...args){
-    if(!browser || (!ready && action!=='read') || pending || queued!==null) return;
+    if(parcelPending || !browser || (!ready && action!=='read') || pending || queued!==null) return;
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
     pending=key; cancel();
-    timer=setTimeout(()=>{if(browser && pending===key){pending=null;ground=null;deliver(JSON.stringify({status:'error'}));}},8000);
+    timer=setTimeout(()=>{if(browser && pending===key){pending=null;ground=null;parcels.clear();deliver(JSON.stringify({status:'error'}));}},8000);
     mp.events.callRemote(ns+action,key,...args);
   }
   function read(){request('read');}
@@ -64,6 +67,24 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     request('bagMove',...args);
   });
   mp.events.add(ui+'claimBag',(...args)=>{if(!args.length)request('claimBag');});
+  mp.events.add(ui+'parcelCancel',()=>{parcelPending=null;});
+  for(const action of ['parcelInfo','parcelRoute'])mp.events.add(ui+action,(...args)=>{
+    const id=args[0];
+    if(args.length!==1||!browser||!ready||!parcelId(id)||!parcels.has(id))return;
+    if(pending||parcelPending){browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'busy'}));return;}
+    const owner=browser, token={};parcelPending=token;
+    const respond=(info,route)=>{
+      if(browser!==owner||parcelPending!==token)return;
+      parcelPending=null;
+      if(!parcels.has(id)||info?.jobId!==id){browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));return;}
+      if(action==='parcelRoute'){
+        if(typeof route==='function'&&route()){close();return;}
+        browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));return;
+      }
+      browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'ready',address:info.address}));
+    };
+    if(!delivery?.lookupParcel(id,respond)){parcelPending=null;browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'busy'}));}
+  });
   let lastOpen=-Infinity;
   if(typeof mp.keys?.bind==='function')mp.keys.bind(0x49,false,()=>{
     try {
@@ -107,6 +128,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     let msg;try{msg=JSON.parse(raw);}catch{return;}
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
     if(msg.status==='ready' && (!Array.isArray(msg.items) || msg.items.length>100))return;
+    parcels=new Set(msg.status==='ready'?msg.items.filter(i=>i?.item==='delivery_parcel'&&i.quantity===1&&parcelId(i.parcelJobId)).map(i=>i.parcelJobId):[]);
     ground=null;
     if(groundEnabled && msg.status==='ready' && revision(msg.version) && msg.ground?.status==='ready' &&
       Array.isArray(msg.ground.items) && msg.ground.items.length<=30 && msg.ground.items.every(item=>dropId(item?.dropId))){

@@ -203,3 +203,17 @@ footer{justify-content:flex-start;gap:8px;align-items:baseline;border-top:1px so
 .has-ground .close:hover{text-decoration:underline}
 .has-ground .close span{display:none}
 .has-ground .close::after{content:"Закрыть"}
+/* REGAL DELIVERY owner Figma 2:138: scoped lime, native game scene behind the modal. */
+.parcel-info{width:100%;margin-top:.7rem;border:1px solid #e7ff3970;color:#e7ff39;border-radius:5px;font-size:.73rem;font-weight:700;padding:.5rem}
+.parcel-overlay{position:fixed;inset:0;display:grid;place-items:center;background:#090a10a1;padding:16px;z-index:10}
+.parcel-card{position:absolute;left:50%;top:50%;width:524px;height:444px;transform:translate(-50%,-50%) scale(var(--parcel-scale,1));overflow:auto;background:#101116;border-radius:20px;padding:26px 32px 32px;color:#f7f8fa;display:flex;flex-direction:column}
+.parcel-card header{display:flex;justify-content:space-between;align-items:center}
+.parcel-brand{font-size:20px;font-weight:900;font-style:italic;line-height:28px;letter-spacing:-.03em}.parcel-brand b{color:#e7ff39}
+#parcel-close{background:#34353c;border-radius:6px;width:50px;height:28px;font-size:13px;font-weight:700}
+.parcel-description{margin-top:70px}.parcel-description h2{margin:0;font-size:34px;font-weight:800;line-height:1.2;letter-spacing:-.03em;overflow-wrap:anywhere}
+#parcel-address{margin:13px 0 0;color:#afb1bc;font-size:18px;font-weight:500;line-height:1.3;overflow-wrap:anywhere}
+.parcel-restrictions{background:#202127;border-radius:10px;padding:20px 18px;font-weight:500;font-size:17px;line-height:1.4;margin:29px 0 0;min-height:89px}
+#parcel-status{font-size:12px;color:#afb1bc;margin:6px 0;min-height:17px;flex:1}
+#parcel-route{flex-shrink:0;height:52px;background:#e7ff39;color:#101116;border-radius:9px;font-size:17px;font-weight:700;margin-top:auto}
+#parcel-route:disabled{opacity:.45;cursor:default}
+body.parcel-open{background:transparent}
