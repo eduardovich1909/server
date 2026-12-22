@@ -223,9 +223,11 @@ module.exports=function makePreview(mp,camera,notify) {
   };
   factories["./regal/inventory-client.js"]=function(module,exports,require){
 'use strict';
-module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now) {
+module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
+  let parcels=new Set(), parcelPending=null;
+  const parcelId=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
   let groundEnabled=false, ground=null, queued=null, lastGround=-Infinity;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
   function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
@@ -235,6 +237,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function close() {
     cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;buffered=null;
+    parcels.clear();parcelPending=null;
     const notify=groundEnabled;groundEnabled=false;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
@@ -243,10 +246,10 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     }
   }
   function request(action,...args){
-    if(!browser || (!ready && action!=='read') || pending || queued!==null) return;
+    if(parcelPending || !browser || (!ready && action!=='read') || pending || queued!==null) return;
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
     pending=key; cancel();
-    timer=setTimeout(()=>{if(browser && pending===key){pending=null;ground=null;deliver(JSON.stringify({status:'error'}));}},8000);
+    timer=setTimeout(()=>{if(browser && pending===key){pending=null;ground=null;parcels.clear();deliver(JSON.stringify({status:'error'}));}},8000);
     mp.events.callRemote(ns+action,key,...args);
   }
   function read(){request('read');}
@@ -288,6 +291,24 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     request('bagMove',...args);
   });
   mp.events.add(ui+'claimBag',(...args)=>{if(!args.length)request('claimBag');});
+  mp.events.add(ui+'parcelCancel',()=>{parcelPending=null;});
+  for(const action of ['parcelInfo','parcelRoute'])mp.events.add(ui+action,(...args)=>{
+    const id=args[0];
+    if(args.length!==1||!browser||!ready||!parcelId(id)||!parcels.has(id))return;
+    if(pending||parcelPending){browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'busy'}));return;}
+    const owner=browser, token={};parcelPending=token;
+    const respond=(info,route)=>{
+      if(browser!==owner||parcelPending!==token)return;
+      parcelPending=null;
+      if(!parcels.has(id)||info?.jobId!==id){browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));return;}
+      if(action==='parcelRoute'){
+        if(typeof route==='function'&&route()){close();return;}
+        browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));return;
+      }
+      browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'ready',address:info.address}));
+    };
+    if(!delivery?.lookupParcel(id,respond)){parcelPending=null;browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'busy'}));}
+  });
   let lastOpen=-Infinity;
   if(typeof mp.keys?.bind==='function')mp.keys.bind(0x49,false,()=>{
     try {
@@ -331,6 +352,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     let msg;try{msg=JSON.parse(raw);}catch{return;}
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
     if(msg.status==='ready' && (!Array.isArray(msg.items) || msg.items.length>100))return;
+    parcels=new Set(msg.status==='ready'?msg.items.filter(i=>i?.item==='delivery_parcel'&&i.quantity===1&&parcelId(i.parcelJobId)).map(i=>i.parcelJobId):[]);
     ground=null;
     if(groundEnabled && msg.status==='ready' && revision(msg.version) && msg.ground?.status==='ready' &&
       Array.isArray(msg.ground.items) && msg.ground.items.length<=30 && msg.ground.items.every(item=>dropId(item?.dropId))){
@@ -503,8 +525,9 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!old&&!ownsCursor)return;
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
-  function reset(){close();clearBlip();enabled=false;selected=false;state=null;pending=null;notice=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
-  function recover(){close();change(null);notice=null;pending=null;nextSync=now()+2000;}
+  function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
+  function reset(){close();clearBlip();enabled=false;selected=false;state=null;cancelLookup();notice=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function recover(){close();change(null);notice=null;cancelLookup();nextSync=now()+2000;}
   function updateBlip(){
     const p=state?.point;if(!p||notice?.kind==='paid'||mp.players?.local?.dimension!==p.dimension){clearBlip();return;}
     if(blip&&!same(p,blipPoint))clearBlip();
@@ -537,6 +560,18 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add(NS+'result',(key,raw)=>{
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
+    if(req.lookup){
+      const {id,callback}=req.lookup;
+      if(d?.code==='active'&&validJob(d.job)&&d.job.jobId===id&&distance(d.job.destination)!==null&&mp.players?.local?.health>0){
+        change(jobState(d.job));nextSync=now()+15000;
+        const confirmed=state,confirmedAt=now();let used=false;
+        callback({jobId:id,address:state.job.address},()=>{
+          if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed||distance(confirmed.point)===null||!(mp.players?.local?.health>0))return false;
+          used=true;clearBlip();blipRetry=-Infinity;updateBlip();return !!blip;
+        });return;
+      }
+      callback(null);
+    }
     if(!d){recover();return;}nextSync=now()+15000;
     if(d.code==='offShift'){close();change(null);notice=null;return;}
     if(req.action==='sync'||req.action==='open'){
@@ -585,6 +620,10 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     const j=state.job;const meters=distance(state.point);
     return {kind:notice?.kind==='early'?'early':'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet};
   }
+  sample.lookupParcel=(id,callback)=>{
+    if(!hex(id)||typeof callback!=='function'||!request('sync'))return false;
+    pending.lookup={id,callback};return true;
+  };
   sample.near=near;
   sample.interact=()=>{if(near())request(state.kind==='warehouse'?'open':'finish',state.job?.jobId);};
   return sample;
@@ -1043,10 +1082,10 @@ mp.events.add('render',()=>{
 require('./regal/auth-client.js')(mp,focusMenu);
 const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
-require('./regal/inventory-client.js')(mp,focusMenu,()=>locked);
 require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
+require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
 const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);

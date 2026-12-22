@@ -115,3 +115,13 @@ test('confirmed ground and backpack state replace only changed cells or controls
   assert.equal(p.nodes.slots.children[0].draggable,undefined);
   assert.equal(p.nodes.slots.children[1].events.drop,undefined);
 });
+test('sealed parcel displays info action but cannot enter backpack or ground; personal moves stay available',()=>{
+ const p=page(),parcel={slot:1,item:'delivery_parcel',label:'Запечатанная посылка',quantity:1,parcelJobId:'a'.repeat(32)};
+ ready(p,[parcel],{canBackpack:true,backpack:{equipped:true,items:[]},ground:{status:'ready',items:[]}});
+ action(p,1,'focus');assert.equal(p.nodes['parcel-info'].hidden,false);assert.equal(p.nodes['drop-ground'].hidden,true);
+ action(p,1,'dragstart');p.nodes['ground-panel'].events.drop({preventDefault(){}});assert.equal(p.sent.length,1);
+ action(p,1,'dragstart');p.nodes['bag-slots'].children[0].events.drop({preventDefault(){}});assert.equal(p.sent.length,1);
+ p.nodes['parcel-info'].events.click();assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:parcelInfo',parcel.parcelJobId]);
+ p.events.keydown({key:'Escape',preventDefault(){}});assert.equal(p.nodes['parcel-overlay'].hidden,true);
+ action(p,1,'dragstart');action(p,2,'drop');assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:move','2',1,2]);
+});
