@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView;
+let appearance, welcome, garageView, courierView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -71,6 +71,7 @@ function spawn(player, character, context) {
   if(backpackLook && character)void backpackLook.refresh(player,character.id);
   if(welcome && character)welcome.showPoint(player);
   if(garageView && character && context)garageView.showPoint(player);
+  if(courierView && character && context)courierView.announce(player);
   if(appearance && character && context) void appearance.selected(player,character,context.owner)
     .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
 }
@@ -94,6 +95,7 @@ const backpackVisualFlag=backpackEnabled?process.env.REGAL_BACKPACK_VISUAL_ENABL
 const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined || backpackVisualFlag==='1');
 const groundEnabled=inventoryEnabled && process.env.REGAL_GROUND_ENABLED==='1';
 const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
+const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
 const chatReplies=new WeakMap();
@@ -144,6 +146,17 @@ if(testUrl) {
         garageView=garage.install(mp,{bay,getStore,getContext:selectedContext});
       } catch(_) {
         console.warn('[Regal] Гараж отключён: нужна локальная тестовая конфигурация и настроенная площадка.');
+      }
+    }
+    if(courierRequested) {
+      try {
+        const courier=require('./jobs/session');
+        const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+        const route=courier.options(process.env,config);
+        if(!route)throw new Error('Courier not configured');
+        courierView=courier.install(mp,{route,getStore,getContext:selectedContext});
+      } catch(_) {
+        console.warn('[Regal] Доставка отключена: нужна локальная тестовая конфигурация и настроенный маршрут.');
       }
     }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
