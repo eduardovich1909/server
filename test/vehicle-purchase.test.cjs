@@ -2,7 +2,7 @@
 
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {preparePurchase,listOffers,purchase}=require('../packages/rp/vehicles/purchase');
+const {preparePurchase,listOffers,purchase,purchaseAt}=require('../packages/rp/vehicles/purchase');
 const {readCash,applyCash}=require('../packages/rp/economy/cash');
 const {listOwned,recordAcquisition}=require('../packages/rp/vehicles/ownership');
 const {PGlite}=require('@electric-sql/pglite');
@@ -58,4 +58,24 @@ test('preexisting acquisition and cash keys cannot create a partial charge or re
   assert.equal(await readCash(c,'alice',a),'35');
   assert.equal((await listOwned(c,'alice',a)).vehicles.length,1);
   assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,0);
+});
+
+test('dealer disconnect before transaction completion rolls back debit, ownership and receipt',async t=>{
+  const {c,a}=await fixture(t); await offer(c); await credit(c,a);
+  const point={x:1,y:2,z:3,dimension:0};
+  let player={position:{...point},dimension:0,health:100};
+  const guarded={tx:fn=>c.tx(t=>fn({query:async(sql,params)=>{
+    const result=await t.query(sql,params);
+    if(sql.startsWith('INSERT INTO regal_vehicle_purchases'))player=null;
+    return result;
+  }}))};
+  const input=order(a,'purchase:dealer-rollback');
+  assert.deepEqual(await purchaseAt(guarded,input,point,()=>player),{code:'position'});
+  assert.equal(await readCash(c,'alice',a),'100');
+  assert.equal((await listOwned(c,'alice',a)).vehicles.length,0);
+  assert.equal((await c.query("SELECT count(*)::int AS n FROM regal_vehicle_purchases WHERE order_key=$1",[input.orderKey])).rows[0].n,0);
+  player={position:{...point},dimension:0,health:100};
+  const paid=await purchaseAt(c,input,point,()=>player);
+  assert.equal(paid.code,'purchased');
+  assert.equal(await readCash(c,'alice',a),'35');
 });
