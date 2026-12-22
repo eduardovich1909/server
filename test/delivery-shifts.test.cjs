@@ -43,3 +43,12 @@ test('report counts only attached paid jobs; active jobs block ending and expire
  assert.equal((await c.query('SELECT state FROM regal_courier_jobs WHERE job_id=$1',[expired.jobId])).rows[0].state,'expired');
  assert.deepEqual(await endShift(c,first),{...done,code:'replayed'});
 });
+test('native authorization rechecked after storage lock and before mutation',async t=>{
+ const {c,a}=await fixture(t);await prepareShifts(c);let permits=0;
+ assert.deepEqual(await startShift(c,shift(a),()=>++permits===1),{code:'denied'});
+ assert.equal(await activeShift(c,'alice',a),null);
+ const opened=await startShift(c,shift(a));
+ assert.equal(opened.code,'started');
+ assert.deepEqual(await endShift(c,shift(a),()=>false),{code:'denied'});
+ assert.deepEqual(await activeShift(c,'alice',a),opened.shift);
+});

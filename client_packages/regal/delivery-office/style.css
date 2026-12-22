@@ -1,0 +1,32 @@
+/* Approved owner Figma WNkHaXgpWpwHL0PGFxkXZb, 2:2 and 2:87 at 1440x810. */
+:root{--lime:#e7ff39;--panel:#101116;--muted:#afb1bc;--white:#f7f8fa;--ui-scale:1;}
+*{box-sizing:border-box;}html,body{width:100%;height:100%;margin:0;overflow:hidden;font-family:var(--regal-font);color:var(--white);background:transparent;}
+body{background:rgba(9,10,16,.72);}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--ui-scale));background:var(--panel);border-radius:20px;overflow:hidden;}
+.dispatcher{width:972px;height:610px;}.report{width:660px;height:636px;}
+.brand{position:absolute;left:32px;top:28px;font-size:20px;font-weight:900;font-style:italic;line-height:normal;white-space:nowrap;}.brand span{display:inline-block;width:74px;color:var(--lime);}.brand strong{font-weight:inherit;}
+.portrait{position:absolute;top:0;right:0;width:432px;height:610px;object-fit:cover;pointer-events:none;}
+button{border:none;font:inherit;cursor:pointer;}button:focus-visible{outline:2px solid #fff;outline-offset:3px;}button:disabled{opacity:.55;cursor:default;}
+.escape{position:absolute;right:23px;top:22px;width:50px;height:28px;border-radius:6px;background:#34353c;color:var(--white);font-size:13px;font-weight:700;}.report .escape{right:32px;top:26px;}
+.rank{position:absolute;left:32px;top:96px;margin:0;font-size:12px;letter-spacing:.08em;font-weight:700;color:var(--lime);}
+h1{position:absolute;left:32px;top:122px;margin:0;font-weight:800;font-size:40px;letter-spacing:-.03em;line-height:normal;}
+#description{position:absolute;left:32px;top:184px;width:476px;margin:0;color:var(--muted);font-size:17px;font-weight:500;line-height:normal;}
+.option{position:absolute;left:32px;width:476px;height:76px;border-radius:10px;background:#202127;}.option.active{top:231px;background:#2c3020;border:1px solid var(--lime);color:var(--lime);}
+.option.scooter{top:319px;}.option.van{top:407px;}
+.option strong{position:absolute;left:18px;top:12px;font-size:19px;font-weight:700;}
+.option small{position:absolute;left:18px;top:41px;color:var(--muted);font-size:14px;font-weight:500;}
+.option span{position:absolute;right:20px;top:26px;font-size:16px;font-weight:700;color:var(--muted);}
+.option.active span{color:var(--lime);}
+#status{position:absolute;left:32px;top:493px;width:476px;margin:0;color:var(--muted);font-weight:500;font-size:13px;line-height:16px;}
+.primary{position:absolute;left:32px;top:526px;width:476px;height:52px;color:var(--panel);background:var(--lime);border-radius:9px;font-size:17px;font-weight:700;}
+.report h2{position:absolute;left:32px;top:82px;margin:0;font-size:38px;letter-spacing:-.03em;font-weight:800;}
+.report-subtitle{position:absolute;left:32px;top:140px;margin:0;color:var(--muted);font-size:17px;font-weight:500;}
+.earnings{position:absolute;left:32px;top:194px;width:596px;height:120px;background:#202127;border-radius:12px;}
+.earnings span{position:absolute;left:20px;top:20px;color:#89f6bb;font-size:12px;letter-spacing:.08em;font-weight:700;}
+.earnings strong{position:absolute;left:20px;top:43px;max-width:370px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:46px;font-weight:800;letter-spacing:-.03em;}
+.earnings b{position:absolute;right:20px;top:52px;max-width:165px;text-align:right;font-size:24px;letter-spacing:-.03em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.stat{position:absolute;left:32px;width:596px;display:flex;justify-content:space-between;font-size:18px;}.stat span{color:var(--muted);font-weight:500;}.stat b{font-weight:700;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.stat-deliveries{top:342px;}.stat-duration{top:383px;}.stat-xp{top:424px;}
+.progress-note{position:absolute;left:32px;top:489px;margin:0;font-size:15px;color:var(--muted);}
+.report .primary{top:554px;width:596px;}
+[hidden]{display:none!important;}

@@ -27,29 +27,32 @@ async function activeShift(c,owner,characterId){
 // Trusted internal domain only. The future office adapter must resolve the
 // authenticated native character and assign the shift ID; transport options
 // stay blocked until their license/availability contract is implemented.
-async function startShift(c,input){
+async function startShift(c,input,authorize=()=>true){
   if(!valid(input)||input.transport!=='walk')return {code:'invalid'};
   return c.tx(async t=>{
-    if(!await lock(t,input))return {code:'denied'};
+    if(!await lock(t,input)||!authorize())return {code:'denied'};
     const prior=await read(t,'WHERE shift_id=$1',[input.shiftId]);
     if(prior)return prior.characterId===input.characterId&&prior.transport===input.transport?{code:'replayed',shift:record(prior)}:{code:'conflict'};
     const current=await read(t,"WHERE character_id=$1 AND state='active'",[input.characterId]);
     if(current)return {code:'active',shift:record(current)};
+    if(!authorize())return {code:'denied'};
     const created=(await t.query('INSERT INTO regal_delivery_shifts(shift_id,character_id,transport) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING '+fields,[input.shiftId,input.characterId,input.transport])).rows[0];
     return created?{code:'started',shift:record(created)}:{code:'conflict'};
   });
 }
-async function endShift(c,input){
+async function endShift(c,input,authorize=()=>true){
   if(!valid(input))return {code:'invalid'};
   return c.tx(async t=>{
-    if(!await lock(t,input))return {code:'denied'};
+    if(!await lock(t,input)||!authorize())return {code:'denied'};
     const current=await read(t,'WHERE shift_id=$1 AND character_id=$2',[input.shiftId,input.characterId]);
     if(!current)return {code:'denied'};
     if(current.state==='ended')return {code:'replayed',shift:record(current),report:report(current)};
+    if(!authorize())return {code:'denied'};
     // Expiration only applies to jobs attached to this shift. Legacy jobs are unaffected.
     await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE delivery_shift_id=$1 AND state='active' AND clock_timestamp()>=started_at+max_seconds*interval '1 second'",[input.shiftId]);
     if((await t.query("SELECT 1 FROM regal_courier_jobs WHERE delivery_shift_id=$1 AND state='active' LIMIT 1",[input.shiftId])).rows[0])return {code:'busy'};
     const totals=(await t.query("SELECT COUNT(*)::int AS deliveries, COALESCE(SUM(reward::numeric),0)::text AS earned, COALESCE(SUM(delivery_xp::numeric),0)::text AS xp FROM regal_courier_jobs WHERE delivery_shift_id=$1 AND state='paid'",[input.shiftId])).rows[0];
+    if(!authorize())return {code:'denied'};
     const ended=(await t.query("UPDATE regal_delivery_shifts SET state='ended',ended_at=GREATEST(started_at,clock_timestamp()),report_deliveries=$2,report_earned=$3::numeric,report_xp=$4::numeric WHERE shift_id=$1 RETURNING "+fields,[input.shiftId,totals.deliveries,totals.earned,totals.xp])).rows[0];
     return {code:'ended',shift:record(ended),report:report(ended)};
   });

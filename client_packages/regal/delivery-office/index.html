@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>REGAL DELIVERY • Диспетчер</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body>
+<main class="panel dispatcher" role="dialog" aria-modal="true" aria-labelledby="title" id="dispatcher">
+  <header class="brand"><span>REGAL</span><strong>DELIVERY</strong></header>
+  <img class="portrait" src="dispatcher.webp" alt="" width="1024" height="1280">
+  <button type="button" class="escape" id="close" aria-label="Закрыть">ESC</button>
+  <p class="rank">СТАЖЁР</p>
+  <h1 id="title">Начать смену</h1>
+  <p id="description">Униформа пока недоступна на стенде.</p>
+  <div id="options" hidden>
+    <div class="option active"><strong>Пешком</strong><small>Без прав &nbsp;•&nbsp; Рядом с офисом</small><span>Доступно</span></div>
+    <div class="option scooter" aria-disabled="true"><strong>Скутер</strong><small>Требуются права и уровень 2</small><span>Ур. 2</span></div>
+    <div class="option van" aria-disabled="true"><strong>Фургон</strong><small>Крупные грузы</small><span>Ур. 4</span></div>
+  </div>
+  <p id="status" role="status">Загрузка…</p>
+  <button class="primary" id="action" disabled hidden>Выйти на смену &nbsp; →</button>
+</main>
+<main class="panel report" role="dialog" aria-modal="true" aria-labelledby="report-title" id="report" hidden>
+  <header class="brand"><span>REGAL</span><strong>DELIVERY</strong></header>
+  <button type="button" class="escape" id="report-close" aria-label="Закрыть">ESC</button>
+  <h2 id="report-title">Смена завершена</h2>
+  <p class="report-subtitle">Пешая смена закрыта диспетчером</p>
+  <div class="earnings"><span>ЗАРАБОТАНО</span><strong id="earned"></strong><b id="rate"></b></div>
+  <div class="stat stat-deliveries"><span>Выполнено заказов</span><b id="deliveries"></b></div>
+  <div class="stat stat-duration"><span>Время на смене</span><b id="duration"></b></div>
+  <div class="stat stat-xp"><span>Опыт профессии</span><b id="xp"></b></div>
+  <p class="progress-note">Ранги и пороги опыта пока недоступны на стенде.</p>
+  <button type="button" class="primary" id="done">Готово</button>
+</main>
+</body></html>

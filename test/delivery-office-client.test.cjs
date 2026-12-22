@@ -1,0 +1,37 @@
+'use strict';
+const test=require('node:test');const assert=require('node:assert/strict');
+const install=require('../client_packages/regal/delivery-office-client');
+const NS='regal:jobs:',UI='regal:deliveryOfficeUI:',point={x:1,y:2,z:3,dimension:0};
+const shift={shiftId:'a'.repeat(32),transport:'walk',state:'active',startedAt:'2026-12-22T13:00:00.000Z',endedAt:null};
+function fixture(){
+ const events=new Map(),requests=[],views=[],locks=[],timers=new Map();let now=1000,id=0,locked=false;
+ const player={health:100,dimension:0,position:point,isTypingInTextChat:false};
+ const mp={events:{add:(k,v)=>events.set(k,v),callRemote:(...a)=>requests.push(a)},players:{local:player},gui:{cursor:{visible:false,show(a){this.visible=a;}},chat:{active:false}},game:{ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false}},browsers:{new(url){const b={url,calls:[],destroyed:false,call:(...a)=>b.calls.push(a),destroy:()=>{b.destroyed=true;}};views.push(b);return b;}}};
+ const office=install(mp,(...a)=>locks.push(a),()=>locked,()=>now,{set:(cb,ms)=>{timers.set(++id,{cb,ms});return id;},clear:id=>timers.delete(id)});
+ const fire=(n,...a)=>events.get(n)?.(...a);const reply=(r)=>fire(NS+'officeResult',requests.at(-1)[1],JSON.stringify(r));
+ return {office,player,mp,requests,views,locks,fire,reply,advance:ms=>{now+=ms;for(const [i,t] of [...timers])if(t.ms<=ms&&timers.has(i)){timers.delete(i);t.cb();}},lock:v=>{locked=v;}};
+}
+function ready(f){f.fire(NS+'officeLocation',JSON.stringify(point));f.fire('regal:characters:state','{"status":"selected"}');}
+test('E is a single guarded request only near a server-confirmed office; stale responses do not open',()=>{
+ const f=fixture();f.office.interact();assert.equal(f.requests.length,0);ready(f);f.player.vehicle={};f.office.interact();assert.equal(f.requests.length,0);delete f.player.vehicle;
+ f.player.position={x:100,y:2,z:3};f.office.interact();assert.equal(f.requests.length,0);f.player.position=point;f.lock(true);f.office.interact();assert.equal(f.requests.length,0);f.lock(false);
+ assert.equal(f.office(),true);f.office.interact();f.office.interact();assert.equal(f.requests.length,1);assert.equal(f.requests[0][0],NS+'officeOpen');f.fire(NS+'officeResult','wrong','{"code":"ready","shift":null}');assert.equal(f.views.length,0);
+ f.reply({code:'ready',shift:null});const b=f.views[0];assert.equal(b.url,'http://package/regal/delivery-office/index.html');f.fire(UI+'ready');assert.deepEqual(JSON.parse(b.calls.at(-1)[1]),{code:'ready',shift:null});assert.equal(f.mp.gui.cursor.visible,true);
+ f.fire(UI+'close');assert.equal(b.destroyed,true);assert.equal(f.mp.gui.cursor.visible,false);
+});
+test('start supports walk only and end uses only confirmed shift ID; auth reset closes the dialog',()=>{
+ const f=fixture();ready(f);f.office.interact();f.reply({code:'ready',shift:null});f.fire(UI+'ready');
+ f.fire(UI+'start','scooter');f.fire(UI+'start','walk','fake');assert.equal(f.requests.length,1);
+ f.fire(UI+'start');f.fire(UI+'start');assert.equal(f.requests.length,2);assert.equal(f.requests[1][0],NS+'officeStart');assert.equal(f.requests[1][2],'walk');
+ f.reply({code:'started',shift});assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]),{code:'started',shift});f.advance(1200);
+ f.fire(UI+'end','b'.repeat(32));assert.equal(f.requests.length,2);f.fire(UI+'end');assert.equal(f.requests[2][2],shift.shiftId);
+ f.reply({code:'ended',shift:{...shift,state:'ended',endedAt:'2026-12-22T13:01:00.000Z'},report:{deliveries:0,earned:'0',xp:'0',seconds:60}});assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).report.seconds,60);
+ f.fire('regal:auth:open');assert.equal(f.views[0].destroyed,true);assert.equal(f.office(),false);
+});
+test('walking away or timeout cannot open or keep a stale response or cursor',()=>{
+ const f=fixture();ready(f);f.office.interact();f.player.position={x:100,y:2,z:3};f.reply({code:'ready',shift:null});assert.equal(f.views.length,0);
+ f.player.position=point;f.advance(1200);f.office.interact();f.advance(9000);f.reply({code:'ready',shift:null});assert.equal(f.views.length,0);f.office.interact();f.reply({code:'ready',shift:null});f.fire(UI+'ready');f.fire('browserLoadingFailed',f.views[0]);assert.equal(f.mp.gui.cursor.visible,false);
+});
+test('failed office read shows a read-only error and cannot submit a shift',()=>{
+ const f=fixture();ready(f);f.office.interact();f.reply({code:'unavailable'});assert.equal(f.views.length,1);f.fire(UI+'ready');assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]),{code:'notReady',shift:null});f.fire(UI+'start');assert.equal(f.requests.length,1);f.fire(UI+'close');assert.equal(f.mp.gui.cursor.visible,false);
+});
