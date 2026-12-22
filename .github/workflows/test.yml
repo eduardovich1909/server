@@ -66,6 +66,15 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_vehicle_fixture'
           docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
           node --test test/economy-cash-postgres.test.cjs
+      - name: Check real PostgreSQL vehicle purchases
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          REGAL_DISPOSABLE_PURCHASE_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
+        run: |
+          # Preserve cash fixture; purchase tests require an empty regal_test.
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_cash_fixture'
+          docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
+          node --test test/vehicle-purchase-postgres.test.cjs
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
