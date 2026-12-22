@@ -104,6 +104,18 @@ function createTemporaryFleet(mp,{catalog,getContext,now=Date.now,limit=64}){
     const r=byPlayer.get(p);
     return !!r&&r.vehicle===v&&r.config.id===key&&live(r);
   }
+  function entryAllowed(p,v,seat){
+    for(const r of byPlayer.values())if(r.vehicle===v&&status(r)==='present')return r.player===p&&seat===0&&live(r);
+    return null; // No authority over personal or unrelated vehicles.
+  }
+  function rejectForeign(r){
+    try{
+      if(!r.vehicle||status(r)!=='present')return;
+      for(const p of r.vehicle.getOccupants()||[]){
+        if(p&&p.vehicle===r.vehicle&&(p!==r.player||r.state==='active'&&p.seat!==0))p.removeFromVehicle?.();
+      }
+    }catch(_){}
+  }
   function returnVehicle(p,key){
     const r=byPlayer.get(p);
     if(!r||!current(r)||r.config.id!==key||!atKiosk(p,r.config.bay))return result('denied');
@@ -121,10 +133,11 @@ function createTemporaryFleet(mp,{catalog,getContext,now=Date.now,limit=64}){
   }
   function sweep(){
     for(const r of byPlayer.values()){
+      rejectForeign(r);
       if(r.state==='active'&&!live(r))retire(r);
       else if(r.state==='retiring')cleanup(r);
     }
   }
-  return {allocate,owns,returnVehicle,revoke,sweep};
+  return {allocate,owns,entryAllowed,returnVehicle,revoke,sweep};
 }
 module.exports={createTemporaryFleet};
