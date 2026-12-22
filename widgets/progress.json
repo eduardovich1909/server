@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "Атомарная покупка авто в main",
-  "detail": "PR №40: 188 тестов, PostgreSQL и Node 14. Следом игровой заработок и цены.",
-  "updatedAt": "2026-12-22T05:06:02.399Z"
+  "phase": "reviewing",
+  "task": "Курьерская доставка — PR №41",
+  "detail": "192 теста прошли локально. Проверяется конкурентная оплата в PostgreSQL.",
+  "updatedAt": "2026-12-22T06:07:29.379Z"
 }
