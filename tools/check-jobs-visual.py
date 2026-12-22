@@ -9,7 +9,7 @@ SCENE=os.environ.get('REGAL_FIGMA_SCENE')
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('REGAL_CHROMIUM') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
     for w,h in [(1920,1080),(1280,720),(1366,768),(2560,1080)]:
-        page=browser.new_page(viewport={'width':w,'height':h},device_scale_factor=1)
+        page=browser.new_page(viewport={'width':w,'height':h},device_scale_factor=1,bypass_csp=True)
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.add_init_script("window.events={};window.sent=[];window.mp={events:{add:(n,f)=>window.events[n]=f},trigger:(...args)=>window.sent.push(args)};")
         page.goto((ROOT/'client_packages/regal/jobs/index.html').as_uri())
@@ -18,15 +18,21 @@ with sync_playwright() as p:
             page.evaluate("url=>{document.documentElement.style.backgroundImage='url('+url+')';document.documentElement.style.backgroundSize='cover';document.documentElement.style.backgroundPosition='center';}",scene)
         else: page.evaluate("document.documentElement.style.background='#6a7175'")
         assert not page.locator('#mark').is_visible()
-        page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:'courier'}))")
+        page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:'courier',nativeMap:true}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#mark').is_visible() and page.locator('#mark').is_enabled()
         assert page.locator('.office img').evaluate('e=>e.complete&&e.naturalWidth===1024&&e.naturalHeight===1024')
-        assert page.locator('.office-label').inner_text()=='Офис доставки'
+        assert page.locator('#native-map').inner_text()=='Открыть карту GTA'
+        assert page.locator('#native-map').is_enabled() and page.locator('.dot').count()==0
         box=page.locator('.panel').bounding_box();scale=min(w/1440,h/810)
         assert abs(box['width']-964*scale)<2 and abs(box['height']-580*scale)<2,box
         assert box['x']>=0 and box['y']>=0 and box['x']+box['width']<=w+1 and box['y']+box['height']<=h+1
         page.screenshot(path=str(OUT/f'jobs-{w}x{h}.png'))
+        page.locator('#native-map').click()
+        assert page.locator('#native-map').is_disabled() and page.locator('#mark').is_disabled()
+        assert page.evaluate("window.sent.filter(x=>x[0]==='regal:jobsUI:map').length")==1
+        page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:'courier',nativeMap:false}))")
+        assert not page.locator('#native-map').is_visible()
         page.locator('#mark').click();assert page.locator('#mark').is_disabled()
         assert page.evaluate("window.sent.filter(x=>x[0]==='regal:jobsUI:mark').length")==1
         page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'unavailable'}))")

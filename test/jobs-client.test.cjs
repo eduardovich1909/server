@@ -2,12 +2,43 @@
 const test=require('node:test');const assert=require('node:assert/strict');
 const install=require('../client_packages/regal/jobs-client');const NS='regal:jobs:',UI='regal:jobsUI:';
 const result=JSON.stringify({status:'ready',jobs:[{id:'courier',office:{x:1,y:2,z:3,dimension:0}}]});
-function fixture(){const events=new Map(),keys=new Map(),requests=[],views=[],locks=[],waypoints=[],timers=new Map();let now=1000,id=0,locked=false;
- const player={health:100,dimension:0,isTypingInTextChat:false};const mp={events:{add:(k,v)=>events.set(k,v),callRemote:(...a)=>requests.push(a)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:player},gui:{cursor:{visible:false,show(a){this.visible=a;}},chat:{active:false,push(){}}},game:{ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false,setNewWaypoint:(...a)=>waypoints.push(a)}},browsers:{new(url){const b={url,calls:[],destroyed:false,call:(...a)=>b.calls.push(a),destroy:()=>{b.destroyed=true;}};views.push(b);return b;}}};
+function fixture(){const events=new Map(),keys=new Map(),requests=[],views=[],locks=[],waypoints=[],blips=[],pauses=[],timers=new Map();let now=1000,id=0,locked=false,paused=false;
+ const player={health:100,dimension:0,isTypingInTextChat:false};const mp={events:{add:(k,v)=>events.set(k,v),callRemote:(...a)=>requests.push(a)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:player},gui:{cursor:{visible:false,show(a){this.visible=a;}},chat:{active:false,push(){}}},game:{ui:{isPauseMenuActive:()=>paused,setPauseMenuActive:v=>{paused=v;pauses.push(v);},isTextChatActive:()=>false,setNewWaypoint:(...a)=>waypoints.push(a)}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},blips:{new(sprite,point,options){const blip={sprite,point,options,handle:1,display:null,destroyed:false,setDisplay(n){this.display=n;},destroy(){this.destroyed=true;}};blips.push(blip);return blip;}},browsers:{new(url){const b={url,calls:[],destroyed:false,call:(...a)=>b.calls.push(a),destroy:()=>{b.destroyed=true;}};views.push(b);return b;}}};
  install(mp,(name,yes)=>{locks.push([name,yes]);},()=>locked,()=>now,{set:(cb,ms)=>{timers.set(++id,{cb,ms});return id;},clear:id=>timers.delete(id)});
- return {mp,player,events,requests,views,locks,waypoints,fire:(k,...a)=>events.get(k)?.(...a),key:()=>keys.get(0x72)(),lock:v=>{locked=v;},advance:ms=>{now+=ms;for(const [id,t] of [...timers])if(t.ms<=ms&&timers.has(id)){timers.delete(id);t.cb();}}};}
+ return {mp,player,events,requests,views,locks,waypoints,blips,pauses,pause:v=>{paused=v;},fire:(k,...a)=>events.get(k)?.(...a),key:()=>keys.get(0x72)(),lock:v=>{locked=v;},advance:ms=>{now+=ms;for(const [id,t] of [...timers])if(t.ms<=ms&&timers.has(id)){timers.delete(id);t.cb();}}};}
 function available(f){f.fire(NS+'available');f.fire('regal:characters:state','{"status":"selected"}');}
 test('F3 waits for server available and selected character; no open while chat or modal active',()=>{const f=fixture();f.key();f.fire(NS+'available');f.key();assert.equal(f.requests.length,0);f.fire('regal:characters:state','{"status":"selected"}');f.lock(true);f.key();f.lock(false);f.player.isTypingInTextChat=true;f.key();assert.equal(f.requests.length,0);f.player.isTypingInTextChat=false;f.key();assert.equal(f.requests[0][0],NS+'request');assert.equal(f.views.length,0);});
-test('accepts correlated office response and routes only to server point, then releases cursor',()=>{const f=fixture();available(f);f.key();const id=f.requests[0][1];f.fire(NS+'result','wrong',result);assert.equal(f.views.length,0);f.fire(NS+'result',id,result);assert.equal(f.views.length,1);const b=f.views[0];assert.equal(b.url,'http://package/regal/jobs/index.html');assert.equal(b.calls.length,0);f.fire(UI+'ready');assert.deepEqual(JSON.parse(b.calls[0][1]),{status:'ready',job:'courier'});f.fire(UI+'mark',100,200);assert.equal(f.waypoints.length,0);f.fire(UI+'mark');assert.deepEqual(f.waypoints,[[1,2]]);assert.deepEqual(f.locks,[['jobs',true],['jobs',false]]);assert.equal(f.mp.gui.cursor.visible,false);assert.equal(b.destroyed,true);});
+test('accepts correlated office response and routes only to server point, then releases cursor',()=>{const f=fixture();available(f);f.key();const id=f.requests[0][1];f.fire(NS+'result','wrong',result);assert.equal(f.views.length,0);f.fire(NS+'result',id,result);assert.equal(f.views.length,1);const b=f.views[0];assert.equal(b.url,'http://package/regal/jobs/index.html');assert.equal(b.calls.length,0);f.fire(UI+'ready');assert.deepEqual(JSON.parse(b.calls[0][1]),{status:'ready',job:'courier',nativeMap:true});f.fire(UI+'mark',100,200);assert.equal(f.waypoints.length,0);f.fire(UI+'mark');assert.deepEqual(f.waypoints,[[1,2]]);assert.deepEqual(f.locks,[['jobs',true],['jobs',false]]);assert.equal(f.mp.gui.cursor.visible,false);assert.equal(b.destroyed,true);});
 test('stale result, wrong dimension, browser failure, and auth reset do not navigate or leave controls locked',()=>{for(const scenario of ['timeout','dimension','auth','failure']){const f=fixture();available(f);f.key();const id=f.requests[0][1];if(scenario==='timeout'){f.advance(9000);f.fire(NS+'result',id,result);assert.equal(f.views.length,0);}else{f.fire(NS+'result',id,result);f.fire(UI+'ready');if(scenario==='dimension')f.player.dimension=1;else if(scenario==='auth')f.fire('regal:auth:open');else f.fire('browserLoadingFailed',f.views[0]);f.fire(UI+'mark');assert.equal(f.waypoints.length,0);assert.equal(f.mp.gui.cursor.visible,false);assert.equal(f.views[0].destroyed,true);}}});
 test('dead player cannot open; a stale directory snapshot cannot navigate',()=>{const f=fixture();available(f);f.player.health=0;f.key();assert.equal(f.requests.length,0);f.player.health=100;f.key();f.fire(NS+'result',f.requests[0][1],result);f.fire(UI+'ready');f.advance(31000);f.fire(UI+'mark');assert.equal(f.waypoints.length,0);assert.equal(f.views[0].destroyed,true);});
+
+function open(f){available(f);f.key();f.fire(NS+'result',f.requests[0][1],result);f.fire(UI+'ready');}
+test('native directory opens after CEF focus unlock with server-only selectable main-map blip and no automatic waypoint',()=>{
+ const f=fixture();open(f);f.fire(UI+'map',999,999);assert.equal(f.blips.length,0);f.lock(true);
+ f.fire(UI+'map');assert.equal(f.views[0].destroyed,true);assert.equal(f.mp.gui.cursor.visible,false);
+ f.fire('render');assert.equal(f.blips.length,0);f.lock(false);f.fire('render');
+ assert.equal(f.blips.length,1);const b=f.blips[0];assert.deepEqual({...b.point},{x:1,y:2,z:3});assert.equal(b.options.dimension,0);assert.equal(b.display,3);
+ assert.deepEqual(f.pauses,[true]);assert.deepEqual(f.waypoints,[]);f.fire('render');assert.equal(b.destroyed,false);
+ f.pause(false);f.fire('render');assert.equal(b.destroyed,true);
+});
+test('native directory cleans markers on reset or changed dimension, and never opens a stale/invalid request',()=>{
+ for(const mode of ['auth','dimension','dead','expired','before-render']){const f=fixture();open(f);
+ if(mode==='expired'){f.advance(31000);f.fire(UI+'map');f.fire('render');assert.equal(f.blips.length,0);continue;}
+ f.fire(UI+'map');if(mode!=='before-render'){f.fire('render');assert.equal(f.blips.length,1);}
+ if(mode==='auth'||mode==='before-render')f.fire('regal:auth:open');else if(mode==='dimension')f.player.dimension=1;else f.player.health=0;
+ f.fire('render');assert.equal(f.blips.filter(b=>!b.destroyed).length,0);if(mode==='before-render')assert.deepEqual(f.pauses,[]);
+ }
+});
+test('unavailable native API is omitted, while direct GPS remains available',()=>{
+ const f=fixture();delete f.mp.game.ui.setPauseMenuActive;open(f);assert.equal(JSON.parse(f.views[0].calls[0][1]).nativeMap,false);
+ f.fire(UI+'map');assert.equal(f.views[0].destroyed,false);f.fire(UI+'mark');assert.deepEqual(f.waypoints,[[1,2]]);
+});
+
+test('failed or delayed native blip/pause never leaks a temporary marker or a route',()=>{
+ for(const mode of ['handle','throw','pause-timeout']){const f=fixture();open(f);
+ const create=f.mp.blips.new;f.mp.blips.new=(...args)=>{const b=create(...args);if(mode==='handle')b.handle=0;if(mode==='throw')b.setDisplay=()=>{throw Error('native');};return b;};
+ if(mode==='pause-timeout')f.mp.game.ui.setPauseMenuActive=()=>{};
+ f.fire(UI+'map');f.fire('render');assert.equal(f.blips.length,1);f.advance(2100);f.fire('render');
+ assert.equal(f.blips[0].destroyed,true);assert.deepEqual(f.waypoints,[]);assert.deepEqual(f.pauses,[]);
+ }
+});

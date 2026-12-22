@@ -11,8 +11,7 @@ h1{position:absolute;margin:0;left:32px;top:249px;width:336px;text-align:center;
 .primary{position:absolute;left:32px;top:496px;width:376px;height:52px;background:var(--delivery-lime);border-radius:9px;color:var(--delivery-panel);font-weight:700;font-size:17px;}
 .office{position:absolute;left:442px;top:80px;width:490px;height:468px;overflow:hidden;border-radius:12px;}
 .office img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;}
-.office-label{position:absolute;left:135px;top:188px;width:195px;height:44px;background:var(--delivery-lime);color:var(--delivery-panel);border-radius:9px;display:grid;place-items:center;font-size:17px;font-weight:700;}
-.dot{position:absolute;left:222px;top:240px;width:20px;height:20px;border-radius:10px;background:var(--delivery-lime);}
+.office-label{position:absolute;left:128px;top:212px;width:234px;height:44px;background:var(--delivery-lime);color:var(--delivery-panel);border-radius:9px;display:grid;place-items:center;font-size:17px;font-weight:700;}
 .map-note{position:absolute;bottom:8px;right:8px;background:rgba(16,17,22,.86);color:var(--delivery-muted);padding:4px 6px;border-radius:5px;font-size:12px;}
 #status{position:absolute;left:32px;top:450px;margin:0;width:376px;text-align:center;color:var(--delivery-muted);font-size:15px;}
 [hidden]{display:none!important;}
