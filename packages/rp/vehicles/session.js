@@ -1,7 +1,7 @@
 'use strict';
 
 const {testConfig}=require('../characters/domain');
-const {prepareOwnership,vehicleId}=require('./ownership');
+const {prepareOwnership,vehicleId,listOwned}=require('./ownership');
 const {createLifecycle}=require('./lifecycle');
 const {createNativeAdapter,normalizeBay,atKiosk}=require('./native');
 const NS='regal:garage:';
@@ -20,7 +20,7 @@ function options(env,config){
 function install(mp,{bay:configuredBay,getStore,getContext,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership}){
   const bay=normalizeBay(configuredBay);
   if(!bay)throw new TypeError('Invalid garage bay');
-  const requests=new WeakMap(),actors=new WeakMap();
+  const requests=new WeakMap(),actors=new WeakMap(),opens=new WeakMap();
   let initialization;
   function connection(){
     if(!initialization){
@@ -47,7 +47,7 @@ function install(mp,{bay:configuredBay,getStore,getContext,now=Date.now,createAd
   async function handle(action,player,args){
     if(args.length!==2)return;
     const [requestId,id]=args;
-    if(typeof requestId!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(requestId)||!vehicleId(id))return;
+    if(typeof requestId!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(requestId)||!vehicleId(id,action==='list'))return;
     if(!atKiosk(player,bay))return;
     const c=getContext(player);
     if(!c)return;
@@ -57,24 +57,43 @@ function install(mp,{bay:configuredBay,getStore,getContext,now=Date.now,createAd
     const claim={owner:c.owner,characterId:c.characterId,id,session};
     requests.set(player,session);
     actors.set(session,player);
-    let code='unavailable';
+    let code='unavailable',snapshot={status:'unavailable'};
     try{
-      await connection();
+      const db=await connection();
       if(!resolvePlayer(claim)||!atKiosk(player,bay))return;
-      code=(await lifecycle[action](claim)).code;
+      if(action==='list'){
+        const result=await listOwned(db,claim.owner,claim.characterId,id);
+        if(result)snapshot={status:'ready',vehicles:result.vehicles.map(v=>({
+          ...v,state:lifecycle.stateForOwned(claim.owner,claim.characterId,v.id)
+        })),nextCursor:result.nextCursor};
+      }else code=(await lifecycle[action](claim)).code;
     } catch(_err){ /* Generic status only; no PostgreSQL or native details. */ }
     finally{
       if(resolvePlayer(claim)){
         session.active=false;
-        if(atKiosk(player,bay))try{player.call(NS+'result',[requestId,code]);}catch(_err){}
+        if(atKiosk(player,bay))try{
+          if(action==='list')player.call(NS+'snapshot',[requestId,JSON.stringify(snapshot)]);
+          else player.call(NS+'result',[requestId,code]);
+        }catch(_err){}
       }else if(requests.get(player)===session)requests.delete(player);
       actors.delete(session);
     }
   }
 
+  function showPoint(player){
+    try{player.call(NS+'point',[JSON.stringify({...bay.kiosk,dimension:bay.dimension})]);}catch(_err){}
+  }
+  mp.events.add(NS+'requestOpen',(p,...args)=>{
+    if(args.length||!getContext(p)||!atKiosk(p,bay))return;
+    const time=now(),previous=opens.get(p);
+    if(previous!==undefined&&time-previous<INTERVAL)return;
+    opens.set(p,time);try{p.call(NS+'open',[]);}catch(_err){}
+  });
+  mp.events.add(NS+'list',(p,...args)=>handle('list',p,args));
   mp.events.add(NS+'spawn',(p,...args)=>handle('spawn',p,args));
   mp.events.add(NS+'return',(p,...args)=>handle('returnVehicle',p,args));
-  mp.events.add('playerQuit',p=>requests.delete(p));
+  mp.events.add('playerQuit',p=>{requests.delete(p);opens.delete(p);});
+  return {showPoint};
 }
 
 module.exports={options,install};

@@ -31,6 +31,7 @@ const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked);
 const nearWelcome=require('./regal/welcome-client.js')(mp);
+const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {
   const P='regal:characters:', U='regal:ui:';
@@ -49,7 +50,8 @@ const nearWelcome=require('./regal/welcome-client.js')(mp);
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
       const current=JSON.stringify({...sampleLocal(),
-        welcome:typeof nearWelcome==='function' && nearWelcome() || undefined});
+        welcome:typeof nearWelcome==='function' && nearWelcome() || undefined,
+        garage:typeof nearGarage==='function' && nearGarage() || undefined});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
         lastContext=current;
