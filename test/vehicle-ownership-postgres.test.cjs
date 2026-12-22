@@ -41,5 +41,21 @@ test('real PostgreSQL: ownership persists and one acquisition cannot be recorded
     assert.deepEqual(mine.vehicles[0],vehicle);
     assert.equal(mine.vehicles.length+other.vehicles.length,2);
     assert.equal(await listOwned(a.connection,'bob',id),null);
+    const {createLifecycle}=require('../packages/rp/vehicles/lifecycle');
+    const session={};
+    const handle={};
+    let nativeCalls=0;
+    const lifecycle=createLifecycle(a.connection,{
+      isCurrent:p=>p.session===session,
+      spawn:()=>(nativeCalls++,handle),
+      destroy:h=>h===handle
+    });
+    const args={owner:'alice',characterId:id,id:vehicle.id,session};
+    assert.deepEqual(await lifecycle.spawn({...args,owner:'bob'}),{code:'denied'});
+    const receipts=await Promise.all([lifecycle.spawn(args),lifecycle.spawn(args)]);
+    assert.deepEqual(receipts.map(r=>r.code).sort(),['already_active','spawned']);
+    assert.equal(nativeCalls,1);
+    assert.deepEqual(await lifecycle.returnVehicle(args),{code:'returned'});
+    assert.deepEqual(await listOwned(a.connection,'alice',id),mine);
   } finally {await newPool.close();}
 });
