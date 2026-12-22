@@ -168,7 +168,7 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
-        jobsView=directory.install(mp,{office,getContext:selectedContext});
+        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext});
       } catch(_) { console.warn('[Regal] Офис доставки отключён: нужна локальная тестовая конфигурация и точка диспетчера.'); }
     }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {

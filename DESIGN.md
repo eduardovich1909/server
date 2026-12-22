@@ -77,4 +77,4 @@
 
 ## REGAL DELIVERY: эталон владельца
 
-[Все 10 экранов Figma](docs/design/concepts/delivery-owner/README.md) — обязательный локальный эталон профессии. Лайм #E7FF39 только для доставки, Inter и графит. Первый новый экран F3 из узла 2:112 сравнен в [Playwright](docs/design/comparisons/delivery-jobs/README.md); фон мира и карта маршрута GTA нативные, декоративная схема помечена.
+[Все 10 экранов Figma](docs/design/concepts/delivery-owner/README.md) — обязательный локальный эталон профессии. Лайм #E7FF39 только для доставки, Inter и графит. Первый новый экран F3 из узла 2:112 сравнен в [Playwright](docs/design/comparisons/delivery-jobs/README.md); фон мира и карта маршрута GTA нативные, декоративная схема помечена. [Диспетчер и отчёт 2:2 / 2:87](docs/design/comparisons/delivery-office/README.md): точный портрет, композиция, реальные суммы, доступна только пешая смена, визуальная проверка на четырёх разрешениях.

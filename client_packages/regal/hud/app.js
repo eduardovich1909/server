@@ -133,13 +133,13 @@
     try { value=decode(raw)||{}; } catch (_) { value={}; }
     paused=value.paused===true;
     radarHidden=value.radarHidden===true;
-    const arrival=value.welcome===true,garage=value.garage===true;
-    welcome.hidden=!arrival&&!garage;
+    const arrival=value.welcome===true,garage=value.garage===true,office=value.deliveryOffice===true;
+    welcome.hidden=!arrival&&!garage&&!office;
     if(!welcome.hidden){
       const k=node('near-key'),title=node('near-title'),action=node('near-action');
-      if(k&&title&&action){k.textContent=arrival?'E':'G';title.textContent=arrival?'Пункт прибытия':'Гараж';action.textContent=arrival?'Получить воду':'Открыть гараж';}
+      if(k&&title&&action){k.textContent=arrival||!garage?'E':'G';title.textContent=arrival?'Пункт прибытия':garage?'Гараж':'REGAL DELIVERY';action.textContent=arrival?'Получить воду':garage?'Открыть гараж':'Поговорить с диспетчером';}
     }
-    renderCourier(value.courier,arrival||garage);
+    renderCourier(value.courier,arrival||garage||office);
     renderLocation(value);
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });

@@ -1,5 +1,8 @@
 'use strict';
 const {testConfig}=require('../characters/domain');
+const {randomBytes}=require('crypto');
+const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
+const {prepareShifts,activeShift,startShift,endShift}=require('./shifts');
 const ns='regal:jobs:';
 function position(p){if(!p||![p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||!Number.isSafeInteger(p.dimension)||p.dimension<0)return null;return {x:p.x,y:p.y,z:p.z,dimension:p.dimension};}
 function normalize(raw){const p=position(raw);return p&&Number.isFinite(raw.heading)&&raw.heading>=0&&raw.heading<360?Object.freeze({...p,heading:raw.heading}):null;}
@@ -8,7 +11,7 @@ function options(env,config){
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{office:configured,getContext,now=Date.now}){
+function install(mp,{office:configured,getContext,getStore,now=Date.now}){
   const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
@@ -16,14 +19,59 @@ function install(mp,{office:configured,getContext,now=Date.now}){
   if(!npc||typeof mp.peds.exists!=='function'||!mp.peds.exists(npc)){try{npc?.destroy?.();}catch(_){}throw new Error('Dispatcher unavailable');}
   const requests=new WeakMap();
   const allowed=p=>{try{return !!getContext(p)&&p.dimension===office.dimension&&mp.peds.exists(npc);}catch(_){return false;}};
-  function announce(p){if(allowed(p))try{p.call(ns+'available',[]);}catch(_){};}
+  const officeRequests=new WeakMap();let initialization;
+  const near=p=>allowed(p)&&isWithin(interactionOrigin(p),office,3);
+  function connection(){
+    if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{
+      await prepareShifts(s.connection);return s.connection;
+    }).catch(e=>{initialization=null;throw e;});
+    return initialization;
+  }
+  async function handle(action,p,args){
+    if(args.length!==(action==='officeOpen'?1:2))return;
+    const [key,choice]=args;
+    if(typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||!near(p))return;
+    if(action==='officeEnd'&&(typeof choice!=='string'||!/^[0-9a-f]{32}$/.test(choice)))return;
+    const ctx=getContext(p);if(!ctx)return;
+    const identity={owner:ctx.owner,characterId:ctx.characterId};
+    const t=now(),previous=officeRequests.get(p);
+    const field=action==='officeOpen'?'readAt':'mutationAt';
+    if(previous&&(previous.busy||t-(previous[field]??-Infinity)<1000))return;
+    const request={...previous,busy:true,[field]:t};officeRequests.set(p,request);
+    const current=()=>{try{
+      const c=getContext(p);return officeRequests.get(p)===request&&!!c&&c.owner===identity.owner&&c.characterId===identity.characterId;
+    }catch(_){return false;}};
+    const authorize=()=>current()&&near(p);
+    let result={code:'unavailable'};
+    try{
+      if(action==='officeStart'&&choice!=='walk')result={code:'invalid'};
+      else{
+        const db=await connection();
+        if(!authorize())return;
+        if(action==='officeOpen')result={code:'ready',shift:await activeShift(db,identity.owner,identity.characterId)};
+        else if(action==='officeStart')result=await startShift(db,{...identity,shiftId:randomBytes(16).toString('hex'),transport:'walk'},authorize);
+        else result=await endShift(db,{...identity,shiftId:choice},authorize);
+      }
+    }catch(_){/* no database details in client responses */}
+    finally{
+      if(current()){
+        request.busy=false;
+        if(near(p))try{p.call(ns+'officeResult',[key,JSON.stringify(result)]);}catch(_){}
+      }else if(officeRequests.get(p)===request)officeRequests.delete(p);
+    }
+  }
+  function announce(p){if(allowed(p))try{
+    p.call(ns+'available',[]);
+    if(typeof getStore==='function')p.call(ns+'officeLocation',[JSON.stringify(position(office))]);
+  }catch(_){};}
   mp.events.add(ns+'request',(p,...args)=>{
     const [key]=args;if(args.length!==1||typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||!allowed(p)||!Number.isFinite(p.health)||p.health<=0)return;
     const t=now();if(t-(requests.get(p)??-Infinity)<1000)return;requests.set(p,t);
     // Only public job identity plus server-confirmed office; no price, XP or permission claims.
     try{p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs:[{id:'courier',office:position(office)}]})]);}catch(_){}
   });
-  mp.events.add('playerQuit',p=>requests.delete(p));
+  if(typeof getStore==='function')for(const action of ['officeOpen','officeStart','officeEnd'])mp.events.add(ns+action,(p,...args)=>handle(action,p,args));
+  mp.events.add('playerQuit',p=>{requests.delete(p);officeRequests.delete(p);});
   return {announce};
 }
 module.exports={options,install};
