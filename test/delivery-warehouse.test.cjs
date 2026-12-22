@@ -42,10 +42,12 @@ test('real warehouse flow: no shift no order, server offer, protected parcel, re
  await f.invoke('start','fake-amount',route.id,'999999');assert.equal(f.out.at(-1).key,'offer');
  await f.invoke('start','unknown','stranger');assert.equal(f.out.at(-1).value.code,'invalid');
  await f.invoke('start','start',route.id);const job=f.out.at(-1).value.job;assert.equal(job.reward,'150');assert.equal(job.xp,5);assert.deepEqual(job.destination,dropoff);assert.equal(job.address,route.address);assert.equal((await snapshot(f.connection,'alice',f.id)).items[0].parcelJobId,job.jobId);
- f.setContext(null);await f.invoke('sync','offline');assert.equal(f.out.at(-1).key,'start');f.logIn();await f.invoke('sync','resume');assert.deepEqual(f.out.at(-1).value,{code:'active',job});
+ f.setContext(null);await f.invoke('sync','offline');assert.equal(f.out.at(-1).key,'start');f.logIn();await f.invoke('sync','resume');assert.equal(f.out.at(-1).value.code,'active');const resumed=f.out.at(-1).value.job;assert.equal(resumed.jobId,job.jobId);assert.ok(Number.isInteger(resumed.remainingSeconds)&&resumed.remainingSeconds>0&&resumed.remainingSeconds<=job.remainingSeconds);
  await f.invoke('finish','wrong-place',job.jobId);assert.equal(f.out.at(-1).value.code,'position');
  f.p.position=dropoff;await f.invoke('finish','early',job.jobId);assert.equal(f.out.at(-1).value.code,'tooSoon');
  await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ await f.invoke('sync','remaining');const late=f.out.at(-1).value.job;
+ assert.ok(late.remainingSeconds<resumed.remainingSeconds&&late.remainingSeconds<=route.maxSeconds-40&&late.remainingSeconds>0);
  await f.invoke('finish','paid',job.jobId);const done=f.out.at(-1).value;assert.equal(done.code,'paid');assert.equal(done.receipt.reward,'150');assert.equal(done.receipt.xp,5);assert.deepEqual(done.pickup,pickup);
  await f.invoke('finish','again',job.jobId);assert.equal(f.out.at(-1).value.code,'replayed');assert.deepEqual(f.out.at(-1).value.receipt,done.receipt);assert.equal(await readCash(f.connection,'alice',f.id),'150');assert.equal(await professionXp(f.connection,'alice',f.id),'5');
  assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,0);

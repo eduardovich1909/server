@@ -23,6 +23,7 @@
   <symbol viewBox="0 0 24 24" id="seatbelt"><circle cx="9" cy="5.2" r="2.1"/><path d="M5 19l1.2-6.1c.3-1.6 1.5-2.5 2.8-2.5 1.6 0 2.7 1.1 3 2.5l.4 2.1H17l2 4M6.5 16h6M18 5l-8 9.5m4-2.5V15"/></symbol>
 </svg>
 <main id="hud" hidden>
+  <div id="delivery-notice-shade" hidden aria-hidden="true"></div>
   <aside class="signature" id="identity" aria-label="Игровая сессия Regal RP" hidden>
     <div class="wordmark" aria-label="Regal RP">
       <svg viewBox="0 0 42 36" aria-hidden="true"><path fill="currentColor" d="M5 2h34l-5 18-10 5 10 10H23L13 23l-9 13H0l6-20h20l2-6H12z"/></svg>
@@ -73,6 +74,17 @@
     <strong class="delivery-brand"><span>REGAL</span> DELIVERY</strong><b id="delivery-number"></b>
     <strong id="delivery-address"></strong><small id="delivery-detail"></small><b id="delivery-price"></b>
     <div class="delivery-track" id="delivery-track"><span></span></div><b id="delivery-progress"></b>
+  </section>
+  <section class="delivery-paid" id="delivery-paid" hidden aria-live="polite">
+    <strong id="delivery-paid-number"></strong><b id="delivery-paid-money"></b><b id="delivery-paid-xp"></b>
+    <div class="delivery-paid-track" aria-hidden="true"><span></span></div>
+    <b id="delivery-paid-progress"></b><p id="delivery-paid-next"></p>
+  </section>
+  <section class="delivery-restored" id="delivery-restored" hidden aria-live="polite">
+    <strong class="delivery-brand"><span>REGAL</span> DELIVERY</strong><b>Рейс восстановлен</b>
+    <p id="delivery-restored-time"></p>
+    <div id="delivery-restored-action"><kbd>E</kbd> Открыть маршрут</div>
+    <p id="delivery-restored-status"></p>
   </section>
   <div class="delivery-action" id="delivery-action" hidden><kbd>E</kbd><span id="delivery-action-text"></span></div>
   <div class="welcome-prompt" id="welcome-prompt" hidden>

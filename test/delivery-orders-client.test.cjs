@@ -3,7 +3,7 @@ const test=require('node:test');const assert=require('node:assert/strict');
 const install=require('../client_packages/regal/delivery-orders-client');
 const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:';
 const pickup={x:21,y:2,z:3,dimension:0},dropoff={x:121,y:2,z:3,dimension:0};
-const job={jobId:'a'.repeat(32),shiftId:'b'.repeat(32),routeId:'docs',destination:dropoff,reward:'150',xp:5,address:'Адрес стенда',type:'documents'};
+const job={jobId:'a'.repeat(32),shiftId:'b'.repeat(32),routeId:'docs',destination:dropoff,reward:'150',xp:5,remainingSeconds:900,address:'Адрес стенда',type:'documents'};
 const offers=[{routeId:'docs',type:'documents',address:'Адрес стенда',reward:'150',xp:5}];
 function fixture(){
  const events=new Map(),requests=[],views=[],locks=[],blips=[];let now=1000,locked=false;
@@ -27,7 +27,7 @@ test('warehouse only appears after confirmed shift; E opens actual offers, start
  f.ready();f.reply({code:'active',job});assert.equal(f.sample().jobId,job.jobId);assert.equal(f.sample().route,true);
 });
 test('recipient E requests confirmed job ID; no duplicate mutation or unverified payout',()=>{
- const f=fixture();f.ready();f.reply({code:'active',job});f.player.position=dropoff;
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;
  f.sample();f.sample.interact();assert.equal(f.requests.at(-1)[0],NS+'finish');assert.equal(f.requests.at(-1)[2],job.jobId);const n=f.requests.length;f.sample.interact();assert.equal(f.requests.length,n);
  f.reply({code:'paid',receipt:{jobId:'c'.repeat(32),reward:'999',xp:5},pickup});assert.equal(f.sample()?.kind,undefined);
  f.advance(3000);f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');f.reply({code:'active',job});f.advance(1200);f.sample.interact();f.reply({code:'paid',receipt:{jobId:job.jobId,reward:'150',xp:5,balanceAfter:'150'},pickup});assert.equal(f.sample().kind,'paid');assert.equal(f.sample().reward,'150');f.advance(4000);assert.equal(f.sample().kind,'warehouse');
@@ -46,4 +46,19 @@ test('parcel lookup performs a fresh sync even while inventory is locked and nev
  f.advance(1200);assert.equal(f.sample.lookupParcel(job.jobId,v=>got.push([v])),true);
  f.reply({code:'active',job:{...job,jobId:'d'.repeat(32)}});assert.equal(got.at(-1)[0],null);
  f.advance(1200);f.sample.lookupParcel(job.jobId,v=>got.push([v]));f.fire('regal:auth:open');assert.equal(got.at(-1)[0],null);
+});
+test('first authenticated active sync shows one recovery panel with actual remaining seconds; E restores the native route without finishing or fake payout',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job:{...job,remainingSeconds:121}});
+ const restored=f.sample();assert.equal(restored.kind,'restored');assert.equal(restored.remainingSeconds,121);assert.equal(restored.route,true);
+ f.advance(2100);assert.equal(f.sample().remainingSeconds,119);
+ const count=f.requests.length;f.sample.interact();assert.equal(f.requests.length,count);
+ assert.equal(f.sample().kind,'delivery');assert.equal(f.blips.at(-1).route,true);
+ f.advance(16000);f.sample();f.reply({code:'active',job:{...job,remainingSeconds:98}});assert.equal(f.sample().kind,'delivery');
+ f.fire('regal:auth:open');f.ready();f.reply({code:'ready',pickup});assert.equal(f.sample().kind,'warehouse');
+});
+
+test('expired client estimate hides route and refuses E until server resync confirms a new state',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job:{...job,remainingSeconds:2}});f.sample();f.player.position=dropoff;
+ f.advance(2100);assert.equal(f.sample(),undefined);assert.equal(f.requests.at(-1)[0],NS+'sync');const count=f.requests.length;f.sample.interact();assert.equal(f.requests.length,count);assert.equal(f.blips.at(-1).destroyed,true);
+ f.reply({code:'ready',pickup});assert.equal(f.sample().kind,'warehouse');
 });

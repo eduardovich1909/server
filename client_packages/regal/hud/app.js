@@ -16,7 +16,7 @@
   const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
   const welcome=node('welcome-prompt');
   const courierTask=node('courier-task'),courierAction=node('courier-action');
-  const deliveryTask=node('delivery-task'),deliveryAction=node('delivery-action');
+  const deliveryTask=node('delivery-task'),deliveryAction=node('delivery-action'),deliveryPaid=node('delivery-paid'),deliveryRestored=node('delivery-restored'),deliveryShade=node('delivery-notice-shade');
   if(typeof window!=='undefined'&&document.documentElement?.style){
     const resize=()=>document.documentElement.style.setProperty('--delivery-hud-scale',String(Math.min(window.innerWidth/1440,window.innerHeight/810)));
     resize();window.addEventListener('resize',resize);
@@ -114,12 +114,32 @@
     text(node('courier-action-text'),near?(pickup?'Забрать посылку':'Передать посылку'):'');
   }
   function renderProfession(value,otherPrompt){
-    if(!deliveryTask||!deliveryAction)return false;
-    const warehouse=value?.kind==='warehouse',paid=value?.kind==='paid',early=value?.kind==='early',enRoute=value?.kind==='delivery'||early;
+    if(!deliveryTask||!deliveryAction||!deliveryPaid||!deliveryRestored)return false;
+    const warehouse=value?.kind==='warehouse',paid=value?.kind==='paid',restored=value?.kind==='restored',early=value?.kind==='early',enRoute=value?.kind==='delivery'||early;
     const typeLabel={documents:'Документы',food:'Еда',parcel:'Посылка'};
     const receipt=typeof value?.jobId==='string'&&/^[0-9a-f]{32}$/.test(value.jobId)&&typeof value.reward==='string'&&/^[1-9][0-9]{0,15}$/.test(value.reward)&&Number(value.reward)<=Number.MAX_SAFE_INTEGER&&Number.isInteger(value.xp)&&value.xp>=1&&value.xp<=100000;
-    const valid=warehouse||receipt&&(paid||enRoute&&typeof value.address==='string'&&value.address.length>=1&&value.address.length<=64&&Object.prototype.hasOwnProperty.call(typeLabel,value.type));
-    deliveryTask.hidden=!valid;deliveryAction.hidden=true;if(!valid)return false;
+    const valid=warehouse||receipt&&(paid||(enRoute||restored)&&typeof value.address==='string'&&value.address.length>=1&&value.address.length<=64&&Object.prototype.hasOwnProperty.call(typeLabel,value.type));
+    deliveryTask.hidden=true;deliveryAction.hidden=true;deliveryPaid.hidden=true;deliveryRestored.hidden=true;if(deliveryShade)deliveryShade.hidden=true;
+    if(!valid)return false;
+    if(paid){
+      deliveryPaid.hidden=false;if(deliveryShade){deliveryShade.dataset.kind='paid';deliveryShade.hidden=false;}
+      text(node('delivery-paid-number'),'ЗАКАЗ #'+value.jobId.slice(-6).toUpperCase()+' ДОСТАВЛЕН');
+      text(node('delivery-paid-money'),'+$'+new Intl.NumberFormat('ru-RU').format(Number(value.reward)));
+      text(node('delivery-paid-xp'),'+'+value.xp+' XP');
+      text(node('delivery-paid-progress'),'Доставлено 1 из 1');text(node('delivery-paid-next'),value.nextWarehouse===true?'Вернитесь на склад за заказом':'Проверяем следующий заказ');
+      return true;
+    }
+    if(restored){
+      const seconds=value.remainingSeconds;
+      if(!Number.isInteger(seconds)||seconds<=0||seconds>86400)return false;
+      deliveryRestored.hidden=false;if(deliveryShade){deliveryShade.dataset.kind='restored';deliveryShade.hidden=false;}
+      text(node('delivery-restored-time'),'1 посылка в инвентаре  •  '+(seconds<60?'Менее 1 мин':'Осталось '+Math.floor(seconds/60)+' мин'));
+      const action=!otherPrompt&&value.near===true;
+      node('delivery-restored-action').hidden=!action;
+      text(node('delivery-restored-status'),action?'':value.route===true?'Маршрут на карте восстановлен':'Маршрут уточняется');
+      return true;
+    }
+    deliveryTask.hidden=false;
     deliveryTask.dataset.kind=value.kind;
     text(node('delivery-number'),warehouse?'':'#'+value.jobId.slice(-6).toUpperCase());
     text(node('delivery-address'),warehouse?'Склад доставки':paid?'Доставка выполнена':value.address);

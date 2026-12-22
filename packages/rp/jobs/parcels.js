@@ -14,7 +14,7 @@ const validTerms=r=>validRoute(r)&&Number.isInteger(r.xp)&&r.xp>=1&&r.xp<=100000
 const point=({x,y,z,dimension})=>({x,y,z,dimension});
 function at(current,target){try{return isWithin(interactionOrigin(current()),target,3);}catch(_){return false;}}
 const fields='j.job_id AS "jobId",j.character_id::text AS "characterId",j.delivery_shift_id AS "shiftId",j.route_id AS "routeId",j.destination,j.reward::text AS reward,j.delivery_xp AS xp,j.state,j.balance_after::text AS "balanceAfter",j.min_seconds AS "minSeconds",j.max_seconds AS "maxSeconds",EXTRACT(EPOCH FROM clock_timestamp()-j.started_at)::float8 AS age';
-const job=r=>({jobId:r.jobId,shiftId:r.shiftId,routeId:r.routeId,destination:r.destination,reward:r.reward,xp:r.xp});
+const job=r=>({jobId:r.jobId,shiftId:r.shiftId,routeId:r.routeId,destination:r.destination,reward:r.reward,xp:r.xp,remainingSeconds:Math.max(0,Math.min(r.maxSeconds,Math.floor(r.maxSeconds-Math.max(0,r.age))))});
 const receipt=r=>({jobId:r.jobId,reward:r.reward,xp:r.xp,balanceAfter:r.balanceAfter});
 const row=async(t,sql,args)=>(await t.query('SELECT '+fields+' FROM regal_courier_jobs j '+sql,args)).rows[0];
 const byId=(t,id)=>row(t,'WHERE j.job_id=$1',[id]);
@@ -68,7 +68,9 @@ async function startParcel(c,input,route,current){
     if(!inserted)return {code:'conflict'};
     await t.query('INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity,parcel_job_id,parcel_shift_id) VALUES($1,$2,$3,1,$4,$5)',[id,vacant.slot,ITEM,input.jobId,input.shiftId]);
     if(!at(current,r.pickup))throw rollbackPosition;
-    return {code:'started',job:{jobId:input.jobId,shiftId:input.shiftId,routeId:r.id,destination:r.dropoff,reward:r.reward,xp:r.xp}};
+    const stored=await byId(t,input.jobId);
+    if(!at(current,r.pickup))throw rollbackPosition;
+    return {code:'started',job:job(stored)};
   });
 }
 async function activeParcel(c,owner,id,shiftId){
