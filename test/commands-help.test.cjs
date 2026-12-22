@@ -5,12 +5,13 @@ const vm=require('node:vm');
 const assert=require('node:assert/strict');
 const test=require('node:test');
 const entry=fs.readFileSync(path.join(__dirname,'../packages/rp/index.js'),'utf8');
-function launch(env) {
+function launch(env,config) {
   const commands=new Map(),event=new Map(),chat=[],transport=[];
   const player={id:5,rgscId:'70101',spawn(){},outputChatBox:s=>chat.push(s),call:(name,args)=>transport.push([name,args])};
   let time=0;
   const store={select:async(owner,id)=>({id,firstName:'Анна',lastName:'Север'})};
   const mocks={
+    ...(config?{fs:{readFileSync:()=>JSON.stringify(config)},path}:{}),
     './characters/database':{connect:()=>({store:async()=>store})},
     './accounts/store':{loader:()=>({})},
     './accounts/session':{installAuth:(mp,accounts,verified)=>({ready:verified,owner:()=>'account:1'})}
@@ -33,6 +34,7 @@ test('legacy character mode explains unavailable commands with no account, inven
   assert.match(help,/аэропорт.+площадь Легиона/i);
   assert.match(help,/\/inv.+входом по паролю/i);
   assert.match(help,/Пункт прибытия: выключен/i);
+  assert.match(help,/Курьер: выключен/i);
   assert.doesNotMatch(help,/never-print-this-value|REGAL_/);
   a.chat.length=0;
   await a.command('inv');await a.command('inv');await a.command('style');
@@ -65,4 +67,17 @@ test('enabled atelier before spawn reports that a character must be chosen',asyn
   await a.command('style');
   assert.match(a.chat.at(-1),/Сначала выберите персонажа/i);
   assert.equal(a.transport.some(([k])=>k==='regal:style:open'),false);
+});
+
+test('courier help reflects effective adapter state, not just requested flag',async()=>{
+  const env={REGAL_TEST_DATABASE_URL:'postgresql://regal_fixture@127.0.0.1:35432/regal_test',REGAL_AUTH_ENABLED:'1',REGAL_COURIER_ENABLED:'1'};
+  const a=launch(env,{bind:'127.0.0.1',announce:false});
+  await a.emit('playerReady');await a.command('help');
+  assert.match(a.chat.join('\n'),/Курьер: сначала выберите персонажа/i);
+  await a.emit('regal:characters:select','char','5');a.tick(1100);await a.command('help');
+  assert.match(a.chat.at(-1),/Курьер:.+клавиша E.+маршрут/i);
+  assert.ok(a.transport.some(([k])=>k==='regal:courier:available'));
+  const b=launch({...env,REGAL_COURIER_ROUTE:'invalid'},{bind:'127.0.0.1',announce:false});
+  await b.command('help');assert.match(b.chat.at(-1),/Курьер: недоступен/i);
+  assert.doesNotMatch(b.chat.join('\n'),/postgresql|REGAL_|invalid/);
 });
