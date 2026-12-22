@@ -7,20 +7,21 @@ const {Store}=require('../packages/rp/characters/store');
 const {prepareCourier}=require('../packages/rp/jobs/courier');
 const {activeShift}=require('../packages/rp/jobs/shifts');
 const office={x:1,y:2,z:3,dimension:0,heading:90};
-async function fixture(t){
+async function fixture(t,uniformKit=null){
  const db=new PGlite(); t.after(()=>db.close());
  const connection={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
  await prepareCourier(connection);
  const store=new Store(connection);
  const id=(await store.create('alice','create-a','Анна','Север')).id;
  const events=new Map(),out=[],npc={};let clock=0,ctx={owner:'alice',characterId:id};
- const p={health:100,dimension:0,position:office,call:(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null})};
+ const clothes=new Map(Array.from({length:12},(_,i)=>[i,{drawable:i+10,texture:1,palette:0}]));
+ const p={model:1,getClothes:s=>({...clothes.get(s)}),setClothes:(s,drawable,texture,palette)=>clothes.set(s,{drawable,texture,palette}),health:100,dimension:0,position:office,call:(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null})};
  const mp={events:{add:(n,f)=>events.set(n,f)},joaat:()=>1,Vector3:class{},peds:{new:()=>npc,exists:n=>n===npc}};
  let stores=0;
- install(mp,{office,getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>clock});
+ const api=install(mp,{office,uniformKit,getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>clock});
  const invokeFast=async(action,...args)=>{await events.get('regal:jobs:'+action)(p,...args);};
  const invoke=async(action,...args)=>{clock+=1100;await invokeFast(action,...args);};
- return {p,out,invoke,invokeFast,connection,id,setContext:c=>ctx=c,stores:()=>stores};
+ return {p,out,api,clothes,events,invoke,invokeFast,connection,id,setContext:c=>ctx=c,stores:()=>stores};
 }
 test('dispatcher only opens in person and walking shift persists across reconnect',async t=>{
  const f=await fixture(t);f.p.position={x:100,y:2,z:3};await f.invoke('officeOpen','far');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
@@ -44,4 +45,20 @@ test('office read does not consume mutation rate budget; repeated mutations are 
  await f.invokeFast('officeEnd','spam',id);assert.equal(f.out.at(-1).key,'first');
  assert.equal((await activeShift(f.connection,'alice',f.id)).shiftId,id);
  await f.invoke('officeEnd','end',id);assert.equal(f.out.at(-1).value.code,'ended');
+});
+
+test('dispatcher applies temporary uniform only after actual shift, restores on end; old end replay cannot remove newer uniform',async t=>{
+ const kit=[[3,1,1,0],[4,2,2,0],[6,3,3,0],[8,15,0,0],[11,4,4,0]];
+ const f=await fixture(t,kit),before=new Map(f.clothes);
+ await f.invoke('officeOpen','open');assert.equal(f.out.at(-1).value.uniformStatus,'available');
+ await f.invoke('officeStart','start','walk');assert.equal(f.out.at(-1).value.uniformStatus,'worn');
+ const old=f.out.at(-1).value.shift.shiftId;
+ assert.deepEqual(f.clothes.get(3),{drawable:1,texture:1,palette:0});
+ await f.invoke('officeEnd','end',old);assert.equal(f.out.at(-1).value.uniformStatus,'available');assert.deepEqual(f.clothes,before);
+ await f.invoke('officeStart','start2','walk');const newer=f.out.at(-1).value.shift.shiftId;assert.notEqual(newer,old);
+ await f.invoke('officeEnd','replay',old);assert.equal(f.out.at(-1).value.code,'replayed');assert.equal(f.out.at(-1).value.uniformStatus,'worn');
+ // Simulate fresh entity clothing after reconnect; durable shift is the source of truth.
+ f.events.get('playerQuit')(f.p);for(const [s,v] of before)f.clothes.set(s,v);
+ assert.equal(await f.api.refreshUniform(f.p),'worn');assert.deepEqual(f.clothes.get(3),{drawable:1,texture:1,palette:0});
+ await f.invoke('officeEnd','end2',newer);assert.deepEqual(f.clothes,before);
 });

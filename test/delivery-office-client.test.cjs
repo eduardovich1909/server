@@ -35,3 +35,12 @@ test('walking away or timeout cannot open or keep a stale response or cursor',()
 test('failed office read shows a read-only error and cannot submit a shift',()=>{
  const f=fixture();ready(f);f.office.interact();f.reply({code:'unavailable'});assert.equal(f.views.length,1);f.fire(UI+'ready');assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]),{code:'notReady',shift:null});f.fire(UI+'start');assert.equal(f.requests.length,1);f.fire(UI+'close');assert.equal(f.mp.gui.cursor.visible,false);
 });
+
+test('office forwards only recognized, server-confirmed uniform states',()=>{
+ const f=fixture();ready(f);f.office.interact();f.reply({code:'ready',shift:null,uniformStatus:'available'});f.fire(UI+'ready');
+ assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).uniformStatus,'available');
+ f.fire(UI+'start');f.reply({code:'started',shift,uniformStatus:'worn'});
+ assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).uniformStatus,'worn');
+ const other=fixture();ready(other);other.office.interact();other.reply({code:'ready',shift:null,uniformStatus:'fake'});other.fire(UI+'ready');
+ assert.equal(JSON.parse(other.views[0].calls.at(-1)[1]).uniformStatus,undefined);
+});

@@ -5,6 +5,7 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
   let selected=false,office=null,browser=null,ownsCursor=false,ready=false,state=null,pending=null,requestTimer=null,loadTimer=null,lastOpen=-Infinity,lastMutation=-Infinity,seq=0;
   const validPoint=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(p.dimension)&&p.dimension>=0;
   const validShift=s=>s&&typeof s.shiftId==='string'&&/^[0-9a-f]{32}$/.test(s.shiftId)&&s.transport==='walk'&&['active','ended'].includes(s.state)&&typeof s.startedAt==='string'&&Number.isFinite(Date.parse(s.startedAt))&&(s.state==='active'?s.endedAt===null:typeof s.endedAt==='string'&&Number.isFinite(Date.parse(s.endedAt)));
+  const uniformFields=d=>['available','worn','unavailable'].includes(d?.uniformStatus)?{uniformStatus:d.uniformStatus}:{};
   const validReport=r=>r&&Number.isSafeInteger(r.deliveries)&&r.deliveries>=0&&Number.isSafeInteger(r.seconds)&&r.seconds>=0&&[r.earned,r.xp].every(v=>typeof v==='string'&&/^[0-9]{1,30}$/.test(v));
   function near(){
     try{const p=mp.players.local,v=p?.position;return !!(selected&&office&&p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&p.dimension===office.dimension&&[v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-office.x)**2+(v.y-office.y)**2+(v.z-office.z)**2<=9);}
@@ -49,16 +50,16 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
     if(!d||typeof d.code!=='string'){close();return;}
     if(action==='officeOpen'){
       if(!free())return;
-      if(d.code==='ready'&&(d.shift===null||(validShift(d.shift)&&d.shift.state==='active')))state={code:'ready',shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{})};
+      if(d.code==='ready'&&(d.shift===null||(validShift(d.shift)&&d.shift.state==='active')))state={code:'ready',shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d)};
       else if(d.code==='unavailable')state={code:'notReady',shift:null};
       else return;
       try{focusMenu('delivery-office',true);browser=mp.browsers.new('http://package/regal/delivery-office/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadTimer=timing.set(()=>{if(!ready)close();},10000);}
       catch(_){focusMenu('delivery-office',false);close();}return;
     }
     if(!browser||!ready)return;
-    if(action==='officeStart'&&['started','active'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{})});return;}
+    if(action==='officeStart'&&['started','active'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d)});return;}
     if(action==='officeEnd'&&['ended','replayed'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='ended'&&validReport(d.report)){draw({code:d.code,shift:d.shift,report:d.report});return;}
-    if(['busy','invalid','denied','unavailable','conflict'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{})});return;}
+    if(['busy','invalid','denied','unavailable','conflict'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{}),...uniformFields(state)});return;}
     close();
   });
   mp.events.add(ui+'ready',()=>{if(!browser||ready||!state)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;draw(state);});

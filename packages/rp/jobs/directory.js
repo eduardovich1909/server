@@ -11,7 +11,7 @@ function options(env,config){
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,now=Date.now}){
+function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,now=Date.now}){
   const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
@@ -27,6 +27,7 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     }).catch(e=>{initialization=null;throw e;});
     return initialization;
   }
+  const uniform=uniformKit?require('./uniform').createUniform({kit:uniformKit,modelHash:mp.joaat('mp_m_freemode_01'),getContext,read:async(owner,id)=>activeShift(await connection(),owner,id)}):null;
   async function handle(action,p,args){
     if(args.length!==(action==='officeOpen'?1:2))return;
     const [key,choice]=args;
@@ -42,7 +43,7 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
       const c=getContext(p);return officeRequests.get(p)===request&&!!c&&c.owner===identity.owner&&c.characterId===identity.characterId;
     }catch(_){return false;}};
     const authorize=()=>current()&&near(p);
-    let result={code:'unavailable'};
+    let result={code:'unavailable'},uniformShift;
     try{
       if(action==='officeStart'&&choice!=='walk')result={code:'invalid'};
       else{
@@ -51,11 +52,19 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
         if(action==='officeOpen')result={code:'ready',shift:await activeShift(db,identity.owner,identity.characterId)};
         else if(action==='officeStart')result=await startShift(db,{...identity,shiftId:randomBytes(16).toString('hex'),transport:'walk'},authorize);
         else result=await endShift(db,{...identity,shiftId:choice},authorize);
+        if(uniform&&(result.code==='ready'||result.shift)){
+          // A replay of an old ended shift must not remove a newer active uniform.
+          uniformShift=result.code==='replayed'?await activeShift(db,identity.owner,identity.characterId):result.shift?.state==='active'?result.shift:null;
+        }
       }
     }catch(_){/* no database details in client responses */}
     finally{
       if(current()){
         request.busy=false;
+        if(uniform&&uniformShift!==undefined){
+          const uniformStatus=uniform.observe(p,identity,uniformShift);
+          result={...result,uniformStatus};
+        }
         if(near(p))try{p.call(ns+'officeResult',[key,JSON.stringify(ordersAvailable()?{...result,ordersReady:true}:result)]);}catch(_){}
       }else if(officeRequests.get(p)===request)officeRequests.delete(p);
     }
@@ -71,7 +80,8 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     try{p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs:[{id:'courier',office:position(office)}]})]);}catch(_){}
   });
   if(typeof getStore==='function')for(const action of ['officeOpen','officeStart','officeEnd'])mp.events.add(ns+action,(p,...args)=>handle(action,p,args));
-  mp.events.add('playerQuit',p=>{requests.delete(p);officeRequests.delete(p);});
-  return {announce};
+  if(uniform)mp.events.add('playerSpawn',p=>{if(getContext(p))void uniform.refresh(p);});
+  mp.events.add('playerQuit',p=>{requests.delete(p);officeRequests.delete(p);uniform?.drop(p);});
+  return {announce,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)};
 }
 module.exports={options,install};

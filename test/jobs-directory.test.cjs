@@ -37,8 +37,8 @@ test('boot skips the directory without its flag and only announces a configured 
   if(k==='./jobs/directory')return {options,install:(...args)=>{installed++;return install(...args);}};
   if(k==='./characters/spawns')return require('../packages/rp/characters/spawns');throw Error('unexpected '+k);
  }});
- return {events,output,installed,npcs,select:()=>{selected=true;spawn(p,{firstName:'Анна',lastName:'Север'},{owner:'fixture',characterId:'1',spawnPoint:'airport'});}};};
+ return {events,output,installed,npcs,select:async()=>{spawn(p,{id:'1',firstName:'Анна',lastName:'Север'},{owner:'fixture',characterId:'1',spawnPoint:'airport'});selected=true;await Promise.resolve();}};};
  const off=go({...env,REGAL_DELIVERY_OFFICE_ENABLED:'0'},config);assert.equal(off.installed,0);assert.equal(off.events.has('regal:jobs:request'),false);
  const bad=go(env,{...config,announce:true});assert.equal(bad.installed,0);
- const on=go(env,config);assert.equal(on.installed,1);assert.equal(on.npcs,1);assert.equal(on.output.length,0);on.select();assert.ok(on.output.some(([name])=>name==='regal:jobs:available'));
+ const on=go(env,config);assert.equal(on.installed,1);assert.equal(on.npcs,1);assert.equal(on.output.length,0);await on.select();assert.ok(on.output.some(([name])=>name==='regal:jobs:available'));
 });
