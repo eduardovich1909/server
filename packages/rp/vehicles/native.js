@@ -10,20 +10,31 @@ function snapshot(point,dimension){
   return Object.freeze({x:point?.x,y:point?.y,z:point?.z,dimension});
 }
 
-// A bay comes from verified server configuration, never a remote event. Keep
-// this adapter private, shared only with the one lifecycle for its game world.
-function createNativeAdapter(mp,{bay,resolvePlayer}){
-  const pool=mp?.vehicles,players=mp?.players,dimension=bay?.dimension;
+function normalizeBay(bay){
+  const dimension=bay?.dimension;
   const kiosk=snapshot(bay?.kiosk,dimension),slot=snapshot(bay?.slot,dimension);
   const heading=bay?.heading;
   if(!isWithin(kiosk,kiosk,1)||!isWithin(slot,slot,1)||isWithin(kiosk,slot,KIOSK_RADIUS+PLAYER_CLEARANCE)||
-    !Number.isFinite(heading)||heading<0||heading>=360||
-    typeof resolvePlayer!=='function'||typeof mp?.Vector3!=='function'||typeof mp.joaat!=='function'||
+    !Number.isFinite(heading)||heading<0||heading>=360)return null;
+  const position=({x,y,z})=>Object.freeze({x,y,z});
+  return Object.freeze({kiosk:position(kiosk),slot:position(slot),dimension,heading});
+}
+function atKiosk(player,bay){
+  return isWithin(interactionOrigin(player),snapshot(bay.kiosk,bay.dimension),KIOSK_RADIUS);
+}
+
+// A bay comes from verified server configuration, never a remote event. Keep
+// this adapter private, shared only with the one lifecycle for its game world.
+function createNativeAdapter(mp,{bay,resolvePlayer}){
+  const pool=mp?.vehicles,players=mp?.players,checked=normalizeBay(bay);
+  if(!checked||typeof resolvePlayer!=='function'||typeof mp?.Vector3!=='function'||typeof mp.joaat!=='function'||
     !['new','exists','at','forEachInRange'].every(name=>typeof pool?.[name]==='function')||
     typeof players?.forEachInRange!=='function')throw new TypeError('Invalid native vehicle bay configuration');
+  const {dimension,heading}=checked;
+  const slot=snapshot(checked.slot,dimension);
 
   const handles=new WeakMap();
-  const nearKiosk=claim=>isWithin(interactionOrigin(resolvePlayer(claim)),kiosk,KIOSK_RADIUS);
+  const nearKiosk=claim=>atKiosk(resolvePlayer(claim),checked);
   const nativePosition=()=>new mp.Vector3(slot.x,slot.y,slot.z);
 
   // Check identity as well as existence; a recycled server ID is not ours.
@@ -76,4 +87,4 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
   };
 }
 
-module.exports={createNativeAdapter};
+module.exports={createNativeAdapter,normalizeBay,atKiosk};
