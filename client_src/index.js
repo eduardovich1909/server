@@ -35,6 +35,7 @@ const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,(
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
 const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
+require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
 // The two proximity actions share one native E binding; arrival takes priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{

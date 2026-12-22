@@ -40,12 +40,12 @@ function createNativeSchool(c,{routes,fleet,getContext,now=Date.now,limit=32}){
     if(players.get(s.player)!==s)return null;
     cancel(s.player);return code;
   }
-  async function request(p,routeId){
+  async function request(p,routeId,attempt=null){
     const route=catalog.get(routeId),ctx=context(p);
     if(!route||!ctx)return result('denied');
     if(players.has(p)||characters.has(ctx.characterId))return result('busy');
     if(players.size>=limit)return result('capacity');
-    const s={player:p,owner:ctx.owner,characterId:ctx.characterId,route,state:'checking',pending:false};
+    const s={player:p,owner:ctx.owner,characterId:ctx.characterId,route,attempt,state:'checking',pending:false};
     players.set(p,s);characters.set(s.characterId,s);
     try{
       const owner=await c.query('SELECT id FROM regal_characters WHERE owner_id=$1 AND id=$2',[s.owner,s.characterId]);
@@ -90,13 +90,16 @@ function createNativeSchool(c,{routes,fleet,getContext,now=Date.now,limit=32}){
     }catch(_){return finish(s,result('failed'));}
     finally{s.pending=false;}
   }
-  async function tick(){
+  async function tick(onResult){
     // The future installer calls every 250ms without waiting for a slow
     // different player's database operation. A record's pending guard prevents
     // overlapping calls; the exam itself detects stale native observations.
     fleet.sweep();
     const out=await Promise.all([...players.values()].map(async s=>{
-      const r=await advance(s);return r?{player:s.player,result:r}:null;
+      const r=await advance(s);if(!r)return null;
+      const message={player:s.player,attempt:s.attempt,result:r};
+      if(typeof onResult==='function')onResult(message);
+      return message;
     }));
     return out.filter(Boolean);
   }

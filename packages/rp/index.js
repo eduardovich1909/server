@@ -105,6 +105,7 @@ const groundEnabled=inventoryEnabled && process.env.REGAL_GROUND_ENABLED==='1';
 const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
 const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
 const jobsRequested=accountsEnabled && process.env.REGAL_DELIVERY_OFFICE_ENABLED==='1';
+const schoolRequested=accountsEnabled && process.env.REGAL_DRIVING_SCHOOL_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 // The release manifest is authoritative even when an older launcher still requests the starter grant.
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1' && require('./gameplay-flags.json').REGAL_WELCOME_SUPPLY_ENABLED===true;
@@ -186,6 +187,15 @@ if(testUrl) {
           }catch(_){console.warn('[Regal] Склад доставки выключен: нужен закрытый профиль и настроенные короткие маршруты.');}
         }
       } catch(_) { console.warn('[Regal] Офис доставки отключён: нужна локальная тестовая конфигурация и точка диспетчера.'); }
+    }
+    if(schoolRequested) {
+      try {
+        const school=require('./driving-school/session');
+        const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+        const settings=school.options(process.env,config);
+        if(!settings)throw new Error('School not configured');
+        school.install(mp,{settings,getStore,getContext:selectedContext});
+      } catch(_) { console.warn('[Regal] Автошкола выключена: нужен отдельный закрытый профиль и маршруты A/B.'); }
     }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
       const qa=require('./qa/diagnostics');

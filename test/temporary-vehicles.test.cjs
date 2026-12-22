@@ -161,3 +161,107 @@ test('school request cannot issue vehicle after cancellation while owner lookup 
   const v=[...f.vehicles.values()][0];p.vehicle=v;p.seat=1;
   assert.equal((await school.tick())[0].result.code,'failed');assert.equal(f.vehicles.size,0);
 });
+
+const schoolSession=require('../packages/rp/driving-school/session');
+const schoolConfig={bind:'127.0.0.1',announce:false};
+const schoolEnv={REGAL_DRIVING_SCHOOL_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgresql://regal_fixture@127.0.0.1:35432/regal_test'};
+const schoolRoutes=f=>[
+  {id:'school-b',category:'B',model:'blista',maxSeconds:90,bay:f.bay,points:[8,33,58].map(x=>({...f.point(x),dimension:3}))},
+  {id:'school-a',category:'A',model:'faggio',maxSeconds:90,bay:{...f.bay,slot:f.point(13)},points:[13,38,63].map(x=>({...f.point(x),dimension:3}))}
+];
+test('school profile requires opt-in, private isolated config, both real category catalogs, no conflicting delivery or QA profile',()=>{
+  const f=fixture(),env={...schoolEnv,REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify(schoolRoutes(f))};
+  assert.ok(schoolSession.options(env,schoolConfig));
+  for(const [e,c] of [
+    [{...env,REGAL_DRIVING_SCHOOL_ENABLED:'0'},schoolConfig],
+    [{...env,REGAL_AUTH_ENABLED:'0'},schoolConfig],
+    [{...env,REGAL_COURIER_ENABLED:'1'},schoolConfig],
+    [{...env,REGAL_DELIVERY_OFFICE_ENABLED:'1'},schoolConfig],
+    [{...env,REGAL_QA_DATABASE_URL:'other'},schoolConfig],
+    [{...env,REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify(schoolRoutes(f).slice(0,1))},schoolConfig],
+    [{...env,REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify(schoolRoutes(f).map(r=>({...r,model:'fake'})))},schoolConfig],
+    [env,{...schoolConfig,announce:true}]
+  ])assert.equal(schoolSession.options(e,c),null);
+  const flags=require('../packages/rp/gameplay-flags.json');assert.equal(flags.REGAL_DRIVING_SCHOOL_ENABLED,false);
+});
+test('native temporary entry guard leaves unrelated/recycled entities alone, denies passengers or non-owner',()=>{
+  const f=fixture(),p=f.player(),other=f.player('2'),fleet=f.create(),v=fleet.allocate(p,'school-b').vehicle;
+  assert.equal(fleet.entryAllowed(p,v,0),true);
+  assert.equal(fleet.entryAllowed(p,v,1),false);
+  assert.equal(fleet.entryAllowed(other,v,0),false);
+  assert.equal(fleet.entryAllowed(other,{},0),null);
+  f.vehicles.set(v.id,{...v});assert.equal(fleet.entryAllowed(other,f.vehicles.get(v.id),0),null);
+});
+test('closed session guards DB initialization, cancels late request, publishes true native target and rejects unauthorized entrants',async()=>{
+  const f=fixture(),p=f.player(),other=f.player('2'),events=new Map(),commands=new Map(),outputs=[];
+  const settings=schoolSession.options({...schoolEnv,REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify(schoolRoutes(f))},schoolConfig);
+  f.mp.events={add:(k,v)=>events.set(k,v),addCommand:(k,v)=>commands.set(k,v)};
+  p.call=(name,args)=>outputs.push({name,data:JSON.parse(args[0])});p.outputChatBox=()=>{};
+  let timer,resolve,reads=0,time=1000,first=true;
+  const store={connection:{query:async sql=>({rows:sql.startsWith('SELECT id')?[{id:'1'}]:[]})}};
+  const getStore=()=>{reads++;return first?new Promise(r=>resolve=r):store;};
+  schoolSession.install(f.mp,{settings,getStore,getContext:f.options.getContext,now:()=>time,prepare:async()=>{},schedule:fn=>{timer=fn;}});
+  const cmd=commands.get('school');
+  assert.equal(reads,0);p.position=f.point(100);await cmd(p,'B');assert.equal(reads,0);p.position=f.point(0);
+  const pending=cmd(p,'B');await Promise.resolve();events.get('playerDeath')(p);first=false;resolve(store);await pending;
+  assert.equal(f.vehicles.size,0);
+  time+=1500;
+  await cmd(p,'B');assert.equal(f.vehicles.size,1);
+  const v=[...f.vehicles.values()][0];
+  assert.ok(outputs.some(o=>o.data.code==='ready'&&o.data.point.x===8));
+  let removed=0;other.vehicle=v;other.removeFromVehicle=()=>{removed++;other.vehicle=null;};
+  events.get('playerEnterVehicle')(other,v,0);assert.equal(removed,1);
+  const separate={};other.vehicle=separate;events.get('playerEnterVehicle')(other,v,0);assert.equal(removed,1);
+  events.get('playerQuit')(p);await timer();assert.equal(f.vehicles.size,0);
+});
+test('boot does not load school while disabled and installs only after verified isolated auth profile',()=>{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const source=fs.readFileSync(path.join(__dirname,'../packages/rp/index.js'),'utf8');
+  const f=fixture(),env={...schoolEnv,REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify(schoolRoutes(f))};
+  function boot(e,config){
+    let installed=0,warnings=0,loaded=0;
+    vm.runInNewContext(source,{process:{env:e},console:{warn:()=>warnings++},mp:{events:{add(){},addCommand(){}}},require:k=>{
+      if(k==='fs')return {readFileSync:()=>JSON.stringify(config)};
+      if(k==='path')return path;
+      if(k==='./characters/session')return {install:()=>({ready(){},selectedContext:()=>null})};
+      if(k==='./accounts/store')return {loader:()=>({})};
+      if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
+      if(k==='./driving-school/session'){loaded++;return {options:schoolSession.options,install:(_mp,x)=>{assert.equal(x.settings.length,2);installed++;}};}
+      throw Error('Unexpected boot path '+k);
+    }});
+    return {installed,warnings,loaded};
+  }
+  assert.deepEqual(boot({...env,REGAL_DRIVING_SCHOOL_ENABLED:'0'},schoolConfig),{installed:0,warnings:0,loaded:0});
+  assert.deepEqual(boot(env,schoolConfig),{installed:1,warnings:0,loaded:1});
+  assert.deepEqual(boot(env,{...schoolConfig,announce:true}),{installed:0,warnings:1,loaded:1});
+});
+test('closed command and independent timer deliver confirmed progress and actual category, with no duplicate payment or recycled route',async t=>{
+  const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store');
+  const {prepareLicenses,hasLicense}=require('../packages/rp/driving-school/licenses');
+  const db=new PGlite();t.after(()=>db.close());
+  const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+  await prepareLicenses(c);
+  const a=await new Store(c).create('acct','closed-school','Анна','Север');
+  const f=fixture(),p=f.player(a.id),events=new Map(),commands=new Map(),outputs=[],chat=[];
+  const settings=schoolSession.options({...schoolEnv,REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify(schoolRoutes(f))},schoolConfig);
+  f.mp.events={add:(k,v)=>events.set(k,v),addCommand:(k,v)=>commands.set(k,v)};
+  p.call=(name,args)=>outputs.push(JSON.parse(args[0]));p.outputChatBox=s=>chat.push(s);
+  let timer,time=1000;
+  schoolSession.install(f.mp,{settings,getStore:()=>({connection:c}),getContext:f.options.getContext,now:()=>time,schedule:fn=>{timer=fn;}});
+  await commands.get('school')(p,'B');
+  const v=[...f.vehicles.values()][0];
+  assert.ok(v);assert.equal(outputs[0].code,'ready');
+  p.vehicle=v;p.seat=0;p.position=f.point(8);v.occupants=[p];
+  Object.assign(v,{velocity:{x:0,y:0,z:0},bodyHealth:1000,engineHealth:1000});
+  await timer();assert.equal(outputs[outputs.length-1].code,'started');
+  for(let x=13;x<=58;x+=5){
+    time+=500;p.position=v.position=f.point(x);v.velocity.x=x===58?0:10;
+    await Promise.all([timer(),timer()]);
+  }
+  assert.equal(await hasLicense(c,'acct',a.id,'B'),true);
+  assert.equal(await hasLicense(c,'acct',a.id,'A'),false);
+  assert.equal(outputs[outputs.length-1].code,'clear');
+  assert.equal(chat.filter(s=>s.includes('экзамен сдан')).length,1);
+  assert.ok(outputs.every((o,i)=>i===0||o.attempt===outputs[0].attempt&&o.seq>outputs[i-1].seq));
+  p.vehicle=null;v.occupants=[];await timer();assert.equal(f.vehicles.size,0);
+});
