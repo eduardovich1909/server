@@ -22,7 +22,7 @@ function launch(env,config) {
   },joaat:()=>1,Vector3:class {}};
   vm.runInNewContext(entry,{mp,console,process:{env},Date:{now:()=>time},
     require:k=>mocks[k]??require('../packages/rp/'+k)});
-  return {commands,chat,transport,tick(ms){time+=ms;},
+  return {commands,chat,transport,event,tick(ms){time+=ms;},
     command:k=>commands.get(k)(player),
     emit:async(k,...args)=>Promise.all((event.get(k)||[]).map(f=>f(player,...args)))};
 }
@@ -55,7 +55,9 @@ test('selecting a character unlocks guidance and real inventory only when config
   await a.command('help');
   const help=a.chat.join('\n');
   assert.match(help,/\/inv.+Открыть личный инвентарь/i);
-  assert.match(help,/Пункт прибытия.+клавиша E/i);
+  assert.match(help,/Пункт прибытия: выключен/i);
+  assert.equal(a.event.has('regal:welcome:claim'),false);
+  assert.equal(a.transport.some(([k])=>k==='regal:welcome:point'),false);
   await a.command('inv');
   assert.ok(a.transport.some(([k])=>k==='regal:inventory:open'));
   await a.command('style');
