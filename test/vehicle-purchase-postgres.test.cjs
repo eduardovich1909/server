@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const {Client}=require('pg');
 const {testConfig}=require('../packages/rp/characters/domain');
 const {connect}=require('../packages/rp/characters/database');
-const {preparePurchase,purchase}=require('../packages/rp/vehicles/purchase');
+const {preparePurchase,purchase,purchaseAt}=require('../packages/rp/vehicles/purchase');
 const {applyCash,readCash}=require('../packages/rp/economy/cash');
 const {listOwned}=require('../packages/rp/vehicles/ownership');
 const url=process.env.REGAL_DISPOSABLE_PURCHASE_PG_URL,config={bind:'127.0.0.1',announce:false};
@@ -42,6 +42,27 @@ test('real PostgreSQL: competing purchases commit at most one debit per funded o
     assert.deepEqual(shared.map(r=>r.code).sort(),['conflict','purchased']);
     assert.equal(Number(await readCash(c,'alice',id))+Number(await readCash(d,'bob',other)),140);
     assert.equal((await listOwned(c,'alice',id)).vehicles.length+(await listOwned(d,'bob',other)).vehicles.length,3);
+    // Same disposable PostgreSQL fixture, distinct character and order.
+    const carol=(await a.create('carol','dealer-guard-c','Мария','Иванова')).id;
+    await grant(c,carol,'carol');
+    const target={x:1,y:2,z:3,dimension:0};let player={position:{...target},dimension:0,health:100};
+    const input=order(carol,'guard-rollback','carol');
+    const guarded={tx:fn=>c.tx(t=>fn({query:async(sql,params)=>{
+      const answer=await t.query(sql,params);
+      if(sql.startsWith('INSERT INTO regal_vehicle_purchases'))player=null;
+      return answer;
+    }}))};
+    assert.deepEqual(await purchaseAt(guarded,input,target,()=>player),{code:'position'});
+    // Independent connection observes neither the debit, car nor receipt.
+    assert.equal(await readCash(d,'carol',carol),'100');
+    assert.equal((await listOwned(d,'carol',carol)).vehicles.length,0);
+    assert.equal((await d.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases WHERE order_key=$1',[input.orderKey])).rows[0].n,0);
+    assert.equal((await d.query('SELECT count(*)::int AS n FROM regal_cash_ledger WHERE operation_key=$1',[input.orderKey])).rows[0].n,0);
+    player={position:{...target},dimension:0,health:100};
+    const committed=await purchaseAt(d,input,target,()=>player);
+    assert.equal(committed.code,'purchased');assert.equal(await readCash(c,'carol',carol),'40');
+    assert.deepEqual(await purchaseAt(c,input,target,()=>player),{code:'replayed',receipt:committed.receipt});
+
   }finally{await Promise.all([x.close(),y.close()]);}
   const restart=connect(url,config);
   try{
