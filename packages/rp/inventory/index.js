@@ -16,11 +16,11 @@ async function migrateInventory(connection) {
 }
 async function listSlots(connection, owner, characterId) {
   const { rows } = await connection.query(
-    'SELECT s.slot,s.item_key AS item,k.label,s.quantity FROM regal_characters c ' +
+    'SELECT s.slot,s.item_key AS item,k.label,s.quantity,to_jsonb(s)->>\'parcel_job_id\' AS "parcelJobId" FROM regal_characters c ' +
     'LEFT JOIN regal_inventory_slots s ON s.character_id=c.id ' +
     'LEFT JOIN regal_inventory_catalog k ON k.item_key=s.item_key ' +
     'WHERE c.id=$1 AND c.owner_id=$2 ORDER BY s.slot', [characterId, owner]);
-  return rows.length ? rows.filter(row => row.slot !== null) : null;
+  return rows.length ? rows.filter(row => row.slot !== null).map(({parcelJobId,...row})=>parcelJobId?{...row,parcelJobId}:row) : null;
 }
 const movement=require('./move');
 const water=require('./water');

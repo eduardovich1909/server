@@ -31,7 +31,7 @@ async function migrateMovement(c){
 async function snapshot(c,owner,id,withThirst=false,withBag=false) {
   const values=withBag?[id,owner,require('./backpack').STARTER]:[id,owner];
   const {rows}=await c.query(
-    'SELECT COALESCE(h.version,0)::text AS version,s.slot,s.item_key AS item,k.label,s.quantity' +
+    'SELECT COALESCE(h.version,0)::text AS version,s.slot,s.item_key AS item,k.label,s.quantity,to_jsonb(s)->>\'parcel_job_id\' AS "parcelJobId"' +
     (withThirst ? ',COALESCE(w.thirst,100)::int AS thirst,COALESCE(w.revision,0)::text AS "thirstRevision"' : '') +
     (withBag ? ', eq.character_id IS NOT NULL AS "bagEquipped", '+
       'NOT EXISTS(SELECT 1 FROM regal_inventory_grants g WHERE g.character_id=c.id AND g.event_key=$3) AS "bagClaimAvailable", '+
@@ -45,7 +45,7 @@ async function snapshot(c,owner,id,withThirst=false,withBag=false) {
     ' WHERE c.id=$1 AND c.owner_id=$2 ORDER BY s.slot',values);
   if(!rows.length)return null;
   const {version,thirst,thirstRevision,bagEquipped,bagItems,bagClaimAvailable}=rows[0];
-  const items=rows.filter(r=>r.slot!==null).map(r=>({slot:r.slot,item:r.item,label:r.label,quantity:r.quantity}));
+  const items=rows.filter(r=>r.slot!==null).map(r=>({slot:r.slot,item:r.item,label:r.label,quantity:r.quantity,...(r.parcelJobId?{parcelJobId:r.parcelJobId}:{})}));
   const view={version,items};
   if(withThirst)Object.assign(view,{thirst,thirstRevision});
   if(withBag)view.backpack={equipped:bagEquipped,items:bagItems||[],claimAvailable:bagClaimAvailable};

@@ -49,7 +49,11 @@ async function endShift(c,input,authorize=()=>true){
     if(current.state==='ended')return {code:'replayed',shift:record(current),report:report(current)};
     if(!authorize())return {code:'denied'};
     // Expiration only applies to jobs attached to this shift. Legacy jobs are unaffected.
-    await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE delivery_shift_id=$1 AND state='active' AND clock_timestamp()>=started_at+max_seconds*interval '1 second'",[input.shiftId]);
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=51')).rows.length){
+      await require('../inventory/move').lockInventory(t,input.owner,input.characterId);
+      if(!authorize())return {code:'denied'};
+      await require('./parcels').expireAttachedLocked(t,input.characterId);
+    }else await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE delivery_shift_id=$1 AND state='active' AND clock_timestamp()>=started_at+max_seconds*interval '1 second'",[input.shiftId]);
     if((await t.query("SELECT 1 FROM regal_courier_jobs WHERE delivery_shift_id=$1 AND state='active' LIMIT 1",[input.shiftId])).rows[0])return {code:'busy'};
     const totals=(await t.query("SELECT COUNT(*)::int AS deliveries, COALESCE(SUM(reward::numeric),0)::text AS earned, COALESCE(SUM(delivery_xp::numeric),0)::text AS xp FROM regal_courier_jobs WHERE delivery_shift_id=$1 AND state='paid'",[input.shiftId])).rows[0];
     if(!authorize())return {code:'denied'};

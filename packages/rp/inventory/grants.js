@@ -34,7 +34,7 @@ async function migrateGrants(connection) {
   });
 }
 async function listGrantCatalog(c) {
-  const {rows}=await c.query('SELECT item_key AS item,label,category,grant_stack_limit AS "stackLimit" FROM regal_inventory_catalog WHERE grant_stack_limit IS NOT NULL ORDER BY item_key');
+  const {rows}=await c.query('SELECT item_key AS item,label,category,grant_stack_limit AS "stackLimit" FROM regal_inventory_catalog WHERE grant_stack_limit IS NOT NULL AND item_key<>\'delivery_parcel\' ORDER BY item_key');
   return rows;
 }
 function validReward(x) {
@@ -64,6 +64,7 @@ async function grantToSlot(c,x) {
   if(!validReward(x) || !Number.isInteger(x.slot) || x.slot<1 || x.slot>100 ||
     typeof x.expectedVersion!=='string' || !/^(?:0|[1-9][0-9]{0,18})$/.test(x.expectedVersion) ||
     x.expectedVersion.length===19 && x.expectedVersion>'9223372036854775807')return {code:'invalid'};
+  if(x.item==='delivery_parcel')return {code:'item'};
   const {owner,characterId:id,eventKey,expectedVersion,slot,item,quantity}=x;
   return c.tx(async t=>{
     const current=await lockInventory(t,owner,id);
@@ -78,6 +79,7 @@ async function grantToSlot(c,x) {
 // to the same event and reward, not to the current inventory layout or revision.
 async function grantFirstAvailable(c,x) {
   if(!validReward(x))return {code:'invalid'};
+  if(x.item==='delivery_parcel')return {code:'item'};
   const {owner,characterId:id,eventKey,item,quantity}=x;
   return c.tx(async t=>{
     const version=await lockInventory(t,owner,id);

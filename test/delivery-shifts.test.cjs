@@ -36,9 +36,10 @@ test('report counts only attached paid jobs; active jobs block ending and expire
  const paid=job(a,'c');await startDelivery(c,paid,route,()=>player(route.pickup));
  const assign=(j,id,xp)=>c.query('UPDATE regal_courier_jobs SET delivery_shift_id=$2, delivery_xp=$3 WHERE job_id=$1',[j.jobId,id,xp]);
  await assert.rejects(assign(paid,'b'.repeat(32),5)); // another character's shift cannot own the parcel/order
- await assign(paid,s.shiftId,5);assert.deepEqual(await endShift(c,first),{code:'busy'});
+ // Historical paid fixture for the independently tested migration-50 report.
  await age(c,paid.jobId,40);assert.equal((await finishDelivery(c,paid,()=>player(route.dropoff))).code,'paid');assert.equal((await finishDelivery(c,paid,()=>null)).code,'replayed');
- const expired=job(a,'d');await startDelivery(c,expired,route,()=>player(route.pickup));await assign(expired,s.shiftId,9);await age(c,expired.jobId,901);
+ await assign(paid,s.shiftId,5);assert.deepEqual(await finishDelivery(c,paid,()=>null),{code:'denied'});
+ const expired=job(a,'d');await startDelivery(c,expired,route,()=>player(route.pickup));await assign(expired,s.shiftId,9);assert.deepEqual(await endShift(c,first),{code:'busy'});await age(c,expired.jobId,901);
  const done=await endShift(c,first);assert.equal(done.code,'ended');assert.equal(done.report.deliveries,1);assert.equal(done.report.earned,'250');assert.equal(done.report.xp,'5');
  assert.equal((await c.query('SELECT state FROM regal_courier_jobs WHERE job_id=$1',[expired.jobId])).rows[0].state,'expired');
  assert.deepEqual(await endShift(c,first),{...done,code:'replayed'});
