@@ -29,14 +29,14 @@ async function prepareCourier(c){
   });
 }
 const fields='j.job_id AS "jobId",j.character_id::text AS "characterId",j.route_id AS "routeId",j.destination,j.reward::text AS reward,'+
-  'j.state,j.balance_after::text AS "balanceAfter",j.min_seconds AS "minSeconds",j.max_seconds AS "maxSeconds",'+
+  'to_jsonb(j)->>\'delivery_shift_id\' AS "shiftId",j.state,j.balance_after::text AS "balanceAfter",j.min_seconds AS "minSeconds",j.max_seconds AS "maxSeconds",'+
   'EXTRACT(EPOCH FROM clock_timestamp()-j.started_at)::float8 AS age';
 const job=row=>({jobId:row.jobId,routeId:row.routeId,destination:row.destination,reward:row.reward});
 const receipt=row=>({jobId:row.jobId,reward:row.reward,balanceAfter:row.balanceAfter});
 async function activeDelivery(c,owner,id){
   if(!identity(owner,id))return null;
   const row=(await c.query('SELECT '+fields+' FROM regal_courier_jobs j JOIN regal_characters ch ON ch.id=j.character_id '+
-    "WHERE ch.owner_id=$1 AND ch.id=$2 AND j.state='active' AND clock_timestamp()<j.started_at+j.max_seconds*interval '1 second'",[owner,id])).rows[0];
+    "WHERE ch.owner_id=$1 AND ch.id=$2 AND j.state='active' AND to_jsonb(j)->>'delivery_shift_id' IS NULL AND clock_timestamp()<j.started_at+j.max_seconds*interval '1 second'",[owner,id])).rows[0];
   return row?job(row):null;
 }
 async function lockCharacter(t,input){
@@ -58,10 +58,10 @@ async function startDelivery(c,input,route,current){
     if(!at(current,r.pickup))return {code:'position'};
     const prev=await byId(t,input.jobId);
     if(prev&&prev.characterId!==input.characterId)return {code:'conflict'};
-    await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE character_id=$1 AND state='active' "+
+    await t.query("UPDATE regal_courier_jobs j SET state='expired' WHERE character_id=$1 AND state='active' AND to_jsonb(j)->>'delivery_shift_id' IS NULL "+
       "AND clock_timestamp()>=started_at+max_seconds*interval '1 second'",[input.characterId]);
     const existing=(await t.query('SELECT '+fields+" FROM regal_courier_jobs j WHERE j.character_id=$1 AND j.state='active'",[input.characterId])).rows[0];
-    if(existing)return {code:'active',job:job(existing)};
+    if(existing)return existing.shiftId?{code:'busy'}:{code:'active',job:job(existing)};
     if(prev)return {code:'conflict'};
     if(!at(current,r.pickup))return {code:'position'};
     const inserted=(await t.query('INSERT INTO regal_courier_jobs(job_id,character_id,route_id,destination,reward,min_seconds,max_seconds) '+
@@ -75,7 +75,7 @@ async function finishDelivery(c,input,current){
   return c.tx(async t=>{
     if(!await lockCharacter(t,input))return {code:'denied'};
     const row=await byId(t,input.jobId);
-    if(!row||row.characterId!==input.characterId)return {code:'denied'};
+    if(!row||row.characterId!==input.characterId||row.shiftId)return {code:'denied'};
     if(row.state==='paid')return {code:'replayed',receipt:receipt(row)};
     if(row.state==='expired'||row.age>=row.maxSeconds){
       if(row.state==='active')await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE job_id=$1",[input.jobId]);

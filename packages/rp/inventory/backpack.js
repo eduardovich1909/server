@@ -101,6 +101,7 @@ async function mutate(c,owner,id,action,key,version,args,active=()=>true) {
         const [fromBox,from,toBox,to]=args;
         const item=await readSlot(t,id,fromBox,from);
         if(!item)return {code:'empty'};
+        if(item.item_key==='delivery_parcel')return {code:'protected'};
         if(toBox===BAG && item.item_key===ITEM)return {code:'nested'};
         if(await readSlot(t,id,toBox,to))return {code:'occupied'};
         if(!active())return {code:'unavailable'};

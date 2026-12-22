@@ -83,6 +83,7 @@ async function transfer(c,owner,id,op,sample){
     let actualId,code;
     if(action==='drop'){
       if(!stored)return {code:'empty'};
+      if(stored.item_key==='delivery_parcel')return {code:'protected'};
       const count=(await t.query('SELECT count(*)::int AS n FROM regal_ground_items WHERE character_id=$1',[id])).rows[0].n;
       if(count>=LIMIT)return {code:'full'};
       const p=currentPoint(sample);
@@ -95,6 +96,7 @@ async function transfer(c,owner,id,op,sample){
       if(stored)return {code:'occupied'};
       const found=(await t.query('SELECT item_key,quantity,dimension,x,y,z FROM regal_ground_items WHERE id=$1 AND character_id=$2 FOR UPDATE',[dropId,id])).rows[0];
       if(!found)return {code:'missing'};
+      if(found.item_key==='delivery_parcel')return {code:'protected'};
       const p=currentPoint(sample);
       if(!p)return {code:'unavailable'};
       if(!isWithin(p,worldPoint(found),RADIUS))return {code:'out_of_range'};
