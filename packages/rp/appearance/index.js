@@ -11,11 +11,12 @@ function install(mp,getStore,options={}) {
   function emit(p,s,action,data) { if(current(p,s)) p.call(ns+action,[JSON.stringify(data)]); }
   const notify=(p,text)=>{if(typeof p.outputChatBox==='function')p.outputChatBox(text);};
   function applyOutfit(p,s,look) {
-    try { apply(p,look); }
+    let complete=false;
+    try { apply(p,look);complete=true; }
     finally {
       // Some native updates can reset equipment even if a later visual call fails.
       if(current(p,s)) {
-        try { options.onApplied?.(p,s.id); } catch (_) { /* Equipment is presentation only. */ }
+        try { options.onApplied?.(p,s.id,complete); } catch (_) { /* Equipment is presentation only. */ }
       }
     }
   }

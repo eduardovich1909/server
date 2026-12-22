@@ -9,7 +9,7 @@ SCENE=os.environ.get('REGAL_FIGMA_SCENE')
 with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('REGAL_CHROMIUM') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
     for w,h in [(1920,1080),(1280,720),(1366,768),(2560,1080)]:
-        page=browser.new_page(viewport={'width':w,'height':h},device_scale_factor=1)
+        page=browser.new_page(viewport={'width':w,'height':h},device_scale_factor=1,bypass_csp=True)
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.add_init_script("window.events={};window.sent=[];window.mp={events:{add:(n,f)=>window.events[n]=f},trigger:(...a)=>window.sent.push(a)};")
         page.goto((ROOT/'client_packages/regal/delivery-office/index.html').as_uri())
@@ -22,6 +22,9 @@ with sync_playwright() as p:
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'ready',shift:null}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#action').is_enabled()
+        assert page.locator('#description').inner_text()=='Униформа пока недоступна на стенде.'
+        page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'ready',shift:null,uniformStatus:'available'}))")
+        assert page.locator('#description').inner_text()=='Форма выдаётся бесплатно на смену.'
         assert page.locator('.portrait').evaluate('e=>e.complete&&e.naturalWidth===1024&&e.naturalHeight===1280')
         assert page.locator('.option.scooter').get_attribute('aria-disabled')=='true'
         scale=min(w/1440,h/810)
@@ -32,8 +35,11 @@ with sync_playwright() as p:
         page.locator('#action').click();assert page.evaluate("window.sent.filter(x=>x[0]==='regal:deliveryOfficeUI:start').length")==1
         page.evaluate("window.events['regal:deliveryOfficeUI:pending']()")
         assert page.locator('#action').is_disabled()
-        page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'started',shift:{state:'active'}}))")
-        assert page.locator('#title').inner_text()=='Смена начата'
+        page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'started',shift:{state:'active'},uniformStatus:'worn'}))")
+        assert page.locator('#title').inner_text()=='Смена начата' and page.locator('#description').inner_text()=='Служебная форма надета.'
+        page.screenshot(path=str(OUT/f'uniform-{w}x{h}.png'))
+        page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'started',shift:{state:'active'},uniformStatus:'unavailable'}))")
+        assert page.locator('#description').inner_text()=='Форму надеть не удалось.'
         page.locator('#action').click();assert page.evaluate("window.sent.filter(x=>x[0]==='regal:deliveryOfficeUI:end').length")==1
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'ended',shift:{state:'ended'},report:{deliveries:12,earned:'2040',xp:'420',seconds:2700}}))")
         assert page.locator('#earned').inner_text()=='$2 040' and page.locator('#rate').inner_text()=='$2 720 / ч'

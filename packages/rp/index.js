@@ -69,13 +69,19 @@ function spawn(player, character, context) {
   catch (_) { /* A chat failure must not undo spawn. */ }
   showIdentity(player, character,context);
   if(backpackLook && character)void backpackLook.refresh(player,character.id);
-  if(welcome && character)welcome.showPoint(player);
-  if(garageView && character && context)garageView.showPoint(player);
-  if(courierView && character && context)courierView.announce(player);
-  if(jobsView && character && context)jobsView.announce(player);
-  if(warehouseView && character && context)warehouseView.announce(player);
-  if(appearance && character && context) void appearance.selected(player,character,context.owner)
-    .catch(()=>console.error('[Regal] Не удалось загрузить сохранённую внешность.'));
+  // Character flow sets selectedContext immediately after spawn returns. Announce
+  // only on the next microtask, otherwise every authenticated adapter rejects it.
+  if(character && context)void Promise.resolve().then(async()=>{
+    const current=selectedContext(player);
+    if(!current||current.owner!==context.owner||current.characterId!==character.id)return;
+    if(welcome)welcome.showPoint(player);
+    if(garageView)garageView.showPoint(player);
+    if(courierView)courierView.announce(player);
+    if(jobsView)jobsView.announce(player);
+    if(warehouseView)warehouseView.announce(player);
+    if(appearance)await appearance.selected(player,character,context.owner);
+    await jobsView?.refreshUniform?.(player);
+  }).catch(()=>console.error('[Regal] Не удалось применить состояние после выбора персонажа.'));
 }
 // Bootstrap-only mode never requires pg, touches storage, or opens a modal.
 const legacyUrl=typeof process!=='undefined' && process.env.REGAL_TEST_DATABASE_URL;
@@ -131,7 +137,7 @@ if(testUrl) {
   };
   if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{
     onNotSelected:p=>reply(p,'style',selectFirst),
-    onApplied:(p,id)=>backpackLook?.reconcile(p,id)
+    onApplied:(p,id,complete)=>{backpackLook?.reconcile(p,id);jobsView?.uniformBaseApplied?.(p,id,complete);}
   });
   const {install}=require('./characters/session');
   if(authFlag==='1') {
@@ -169,7 +175,8 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
-        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView});
+        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,
+          uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{
             const warehouse=require('./jobs/warehouse');

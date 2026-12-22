@@ -26,7 +26,7 @@
     const active=s?.state==='active';
     action=active?'end':d.code==='ready'||['invalid','denied','unavailable','conflict'].includes(d.code)?'start':null;
     $('title').textContent=active?'Смена начата':'Начать смену';
-    $('description').textContent=active?'Пешая смена сохранена.':'Униформа пока недоступна на стенде.';
+    $('description').textContent=active?(d.uniformStatus==='worn'?'Служебная форма надета.':d.uniformStatus==='unavailable'?'Форму надеть не удалось.':'Пешая смена сохранена.'):(d.uniformStatus==='available'?'Форма выдаётся бесплатно на смену.':'Униформа пока недоступна на стенде.');
     $('options').hidden=false;$('action').hidden=!action;$('action').disabled=!action;
     $('action').textContent=active?'Завершить смену':'Выйти на смену   →';
     const error={busy:'Завершите активный заказ.',denied:'Действие недоступно.',invalid:'Транспорт недоступен.',unavailable:'Нет связи. Повторите попытку.',conflict:'Повторите попытку.'}[d.code];
