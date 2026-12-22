@@ -84,6 +84,15 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_purchase_fixture'
           docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
           node --test test/courier-job-postgres.test.cjs
+      - name: Check real PostgreSQL driving license
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          REGAL_DISPOSABLE_LICENSE_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
+        run: |
+          # New isolated fixture; preserve the courier database from the previous test.
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_courier_fixture'
+          docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
+          node --test --test-name-pattern 'real PostgreSQL driving license' test/driving-license.test.cjs
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
