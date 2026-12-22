@@ -2,6 +2,7 @@
 
 const {randomBytes}=require('crypto');
 const {testConfig}=require('../characters/domain');
+const {position}=require('../characters/spawns');
 const {prepareCourier,activeDelivery,startDelivery,finishDelivery,validRoute}=require('./courier');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const NS='regal:courier:';
@@ -14,10 +15,15 @@ function normalizeRoute(r){
 }
 function options(env,config){
   const raw=env?.REGAL_COURIER_ROUTE;
-  if(env?.REGAL_COURIER_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL||
-    typeof raw!=='string'||raw.length===0||raw.length>2048)return null;
+  if(env?.REGAL_COURIER_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL)return null;
   try{
     testConfig(env.REGAL_TEST_DATABASE_URL,config);
+    // Only an explicitly enabled, validated private test profile gets a trial route.
+    // The test reward is not a production economy setting. Existing saved jobs keep their own terms.
+    if(raw===undefined)return normalizeRoute({id:'airport_legion_trial',
+      pickup:{...position('airport'),dimension:0},dropoff:{...position('legion'),dimension:0},
+      reward:'250',minSeconds:90,maxSeconds:2700});
+    if(typeof raw!=='string'||raw.length===0||raw.length>2048)return null;
     return normalizeRoute(JSON.parse(raw));
   }catch(_){return null;}
 }

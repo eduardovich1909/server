@@ -12,12 +12,12 @@ const NS='regal:courier:';
 const route={id:'fixture',pickup:{x:0,y:0,z:30,dimension:0},dropoff:{x:100,y:0,z:30,dimension:0},reward:'250',minSeconds:30,maxSeconds:900};
 const env={REGAL_COURIER_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_COURIER_ROUTE:JSON.stringify(route),REGAL_TEST_DATABASE_URL:'postgresql://regal_fixture@127.0.0.1:35432/regal_test'};
 const conf={bind:'127.0.0.1',announce:false};
-function fixture(getStore,ctx,prepare=prepareCourier){
+function fixture(getStore,ctx,prepare=prepareCourier,activeRoute=route){
   let time=0,context=ctx;
   const events=new Map(),outputs=[];
-  const p={health:100,position:{...route.pickup},dimension:0,call:(name,args)=>outputs.push([name,...args])};
+  const p={health:100,position:{...activeRoute.pickup},dimension:0,call:(name,args)=>outputs.push([name,...args])};
   const getContext=actor=>actor===p?context:null;
-  const api=install({events:{add:(name,fn)=>events.set(name,fn)}},{route,getStore,getContext,now:()=>time,prepare});
+  const api=install({events:{add:(name,fn)=>events.set(name,fn)}},{route:activeRoute,getStore,getContext,now:()=>time,prepare});
   return {events,outputs,p,api,select:v=>context=v,advance:()=>time+=1001,
     last:()=>{const [event,request,payload]=outputs.at(-1);assert.equal(event,NS+'result');return {request,...JSON.parse(payload)};}};
 }
@@ -34,6 +34,20 @@ test('courier route is explicit, authorized, local and never read from client',(
   ])assert.equal(options(e,c),null);
   const x=options({...env,REGAL_COURIER_ROUTE:JSON.stringify({...route,dropoff:{...route.dropoff,private:'omit'}})},conf);
   assert.deepEqual(x,route);
+});
+test('closed trial has a configured airport-to-Legion route without a manual route variable',()=>{
+  const {position}=require('../packages/rp/characters/spawns');
+  const {REGAL_COURIER_ROUTE:unused,...trialEnv}=env;
+  const expected={id:'airport_legion_trial',pickup:{x:position('airport').x,y:position('airport').y,z:position('airport').z,dimension:0},
+    dropoff:{x:position('legion').x,y:position('legion').y,z:position('legion').z,dimension:0},reward:'250',minSeconds:90,maxSeconds:2700};
+  const trial=options(trialEnv,conf);
+  assert.deepEqual(trial,expected);
+  assert.ok(Object.isFrozen(trial)&&Object.isFrozen(trial.pickup)&&Object.isFrozen(trial.dropoff));
+  for(const [e,c] of [[{...trialEnv,REGAL_COURIER_ENABLED:'0'},conf], [{...trialEnv,REGAL_AUTH_ENABLED:'0'},conf],
+    [{...trialEnv,REGAL_QA_DATABASE_URL:'forbidden'},conf], [{...trialEnv,REGAL_TEST_DATABASE_URL:'postgresql://user@127.0.0.1/production'},conf],
+    [{...trialEnv,REGAL_COURIER_ROUTE:''},conf], [{...trialEnv,REGAL_COURIER_ROUTE:'null'},conf],
+    [trialEnv,{...conf,announce:true}], [trialEnv,{...conf,bind:'0.0.0.0'}]])assert.equal(options(e,c),null);
+  assert.deepEqual(options(env,conf),route,'explicit valid override still wins');
 });
 test('real storage through adapter: sync, native pickup, arrival, receipt and reconnect',async t=>{
   const {PGlite}=require('@electric-sql/pglite');
@@ -74,6 +88,22 @@ test('real storage through adapter: sync, native pickup, arrival, receipt and re
   assert.deepEqual(next.last().job,newer);
   assert.equal(await readCash(c,'alice',a.id),'250');
 });
+test('configured airport-legion trial uses server coordinates and pays the test reward once',async t=>{
+  const {PGlite}=require('@electric-sql/pglite');const db=new PGlite();t.after(()=>db.close());
+  const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+  await prepareCourier(c);const store=new Store(c);const a=await store.create('trial','create-trial','Михаил','Соколов');
+  const {REGAL_COURIER_ROUTE:unused,...trialEnv}=env;const trial=options(trialEnv,conf);
+  const f=fixture(async()=>store,{owner:'trial',characterId:a.id},prepareCourier,trial);
+  await f.events.get(NS+'sync')(f.p,'sync');assert.deepEqual(f.last().pickup,trial.pickup);
+  f.advance();await f.events.get(NS+'start')(f.p,'start');const job=f.last().job;
+  assert.deepEqual(job.destination,trial.dropoff);assert.equal(job.reward,'250');
+  f.advance();await f.events.get(NS+'finish')(f.p,'wrong-place',job.jobId);assert.equal(f.last().code,'position');
+  f.p.position={...trial.dropoff};f.advance();await f.events.get(NS+'finish')(f.p,'early',job.jobId);assert.equal(f.last().code,'tooSoon');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '91 seconds' WHERE job_id=$1",[job.jobId]);
+  f.advance();await f.events.get(NS+'finish')(f.p,'paid',job.jobId);assert.equal(f.last().code,'paid');assert.equal(f.last().receipt.reward,'250');
+  f.advance();await f.events.get(NS+'finish')(f.p,'repeat',job.jobId);assert.equal(f.last().code,'replayed');
+  assert.equal(await readCash(c,'trial',a.id),'250');
+});
 test('disconnect and leaving pickup while initialization waits do not create or disclose jobs',async()=>{
   for(const disconnect of [true,false]){
     let end;const pending=new Promise(r=>end=r);let queries=0;
@@ -86,9 +116,9 @@ test('disconnect and leaving pickup while initialization waits do not create or 
     if(disconnect)assert.deepEqual(f.outputs,[]);else assert.equal(f.last().code,'position');
   }
 });
-test('manifest disables courier; boot only registers on verified test settings',()=>{
+test('manifest enables courier trial on closed build; boot only registers on verified test settings',()=>{
   const base=path.join(__dirname,'..','packages','rp'),source=fs.readFileSync(path.join(base,'index.js'),'utf8');
-  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_COURIER_ENABLED,false);
+  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_COURIER_ENABLED,true);
   function boot(e,config){
     let installed=0,warnings=0;
     vm.runInNewContext(source,{process:{env:e},console:{warn:()=>warnings++},mp:{events:{add(){},addCommand(){}}},
