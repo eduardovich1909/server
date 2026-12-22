@@ -47,6 +47,13 @@ with sync_playwright() as p:
         box=page.locator('#delivery-task').bounding_box()
         assert abs(box['width']-320*scale)<2 and abs(box['height']-192*scale)<2,box
         page.screenshot(path=str(OUT/f'hud-{w}x{h}.png'))
+        page.evaluate("window.events['regal:hud:context'](JSON.stringify({delivery:{kind:'handoff',jobId:'a'.repeat(32),address:'Хавик-авеню, 42',type:'parcel',reward:'180',xp:5,distance:0,near:false,route:true}}))")
+        assert page.locator('#delivery-detail').inner_text()=='Передача посылки…'
+        assert not page.locator('#delivery-action').is_visible() and not page.locator('#delivery-paid').is_visible()
+        page.screenshot(path=str(OUT/f'handoff-{w}x{h}.png'))
+        page.evaluate("window.events['regal:hud:context'](JSON.stringify({delivery:{kind:'interrupted',jobId:'a'.repeat(32),address:'Хавик-авеню, 42',type:'parcel',reward:'180',xp:5,distance:0,near:false,route:true}}))")
+        assert page.locator('#delivery-detail').inner_text()=='Передача прервана'
+        assert not page.locator('#delivery-action').is_visible() and not page.locator('#delivery-paid').is_visible()
         assert not errors,errors;page.close()
         print(f'{w}x{h}: warehouse geometry, choices, pending/error, valid professional HUD and E')
     browser.close()

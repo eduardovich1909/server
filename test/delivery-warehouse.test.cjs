@@ -22,14 +22,14 @@ async function fixture(t){
  const connection={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
  await prepareCourier(connection);await prepareShifts(connection);const store=new Store(connection);
  const id=(await store.create('alice','create-a','Анна','Север')).id;
- const events=new Map(),out=[];let now=0,ctx=null,stores=0;
- const p={health:100,dimension:0,position:pickup,call:(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null})};
- const api=install({events:{add:(n,f)=>events.set(n,f)}},{warehouse:options(env,config,office),getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>now});
+ const events=new Map(),out=[],animations=[];let now=0,ctx=null,stores=0,step=null;
+ const p={health:100,dimension:0,position:pickup,playAnimation:(...a)=>animations.push(['start',...a]),stopAnimation:()=>animations.push(['stop']),call:(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null})};
+ const api=install({events:{add:(n,f)=>events.set(n,f)}},{warehouse:options(env,config,office),getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>now,pause:async ms=>{now+=ms;if(step)await step(ms);}});
  const invoke=async(action,...args)=>{now+=1100;await events.get('regal:delivery:'+action)(p,...args);};
  const setContext=value=>{ctx=value;};
  const logIn=()=>setContext({owner:'alice',characterId:id});
  const begin=()=>startShift(connection,{owner:'alice',characterId:id,shiftId:'a'.repeat(32),transport:'walk'});
- return {id,p,out,api,invoke,logIn,setContext,begin,connection,stores:()=>stores};
+ return {id,p,out,api,invoke,logIn,setContext,begin,connection,animations,onStep:fn=>{step=fn;},stores:()=>stores};
 }
 test('real warehouse flow: no shift no order, server offer, protected parcel, reconnect, single paid receipt',async t=>{
  const f=await fixture(t);f.api.announce(f.p);await f.invoke('sync','anon');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
@@ -48,8 +48,10 @@ test('real warehouse flow: no shift no order, server offer, protected parcel, re
  await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
  await f.invoke('sync','remaining');const late=f.out.at(-1).value.job;
  assert.ok(late.remainingSeconds<resumed.remainingSeconds&&late.remainingSeconds<=route.maxSeconds-40&&late.remainingSeconds>0);
- await f.invoke('finish','paid',job.jobId);const done=f.out.at(-1).value;assert.equal(done.code,'paid');assert.equal(done.receipt.reward,'150');assert.equal(done.receipt.xp,5);assert.deepEqual(done.pickup,pickup);
- await f.invoke('finish','again',job.jobId);assert.equal(f.out.at(-1).value.code,'replayed');assert.deepEqual(f.out.at(-1).value.receipt,done.receipt);assert.equal(await readCash(f.connection,'alice',f.id),'150');assert.equal(await professionXp(f.connection,'alice',f.id),'5');
+ await f.invoke('finish','paid',job.jobId);
+ assert.equal(f.animations.length,2);assert.equal(f.animations[0][0],'start');assert.equal(f.animations[1][0],'stop');assert.equal(f.out.at(-2).name,'regal:delivery:handoff');assert.equal(f.out.at(-2).value.jobId,job.jobId);
+ const done=f.out.at(-1).value;assert.equal(done.code,'paid');assert.equal(done.receipt.reward,'150');assert.equal(done.receipt.xp,5);assert.deepEqual(done.pickup,pickup);
+ await f.invoke('finish','again',job.jobId);assert.equal(f.out.at(-1).value.code,'replayed');assert.deepEqual(f.out.at(-1).value.receipt,done.receipt);assert.equal(f.animations.length,2);assert.equal(await readCash(f.connection,'alice',f.id),'150');assert.equal(await professionXp(f.connection,'alice',f.id),'5');
  assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,0);
 });
 test('warehouse rechecks native character and distance after asynchronous storage initialization',async t=>{
@@ -67,4 +69,21 @@ test('warehouse rechecks native character and distance after asynchronous storag
  release();await result;assert.equal(stores,1);assert.equal(out.length,0);
  assert.equal((await connection.query('SELECT count(*)::int AS n FROM regal_courier_jobs')).rows[0].n,0);
  assert.equal((await snapshot(connection,'alice',id)).items.length,0);
+});
+
+test('handoff interrupts on movement, never pays before animation and rejects unavailable native animation',async t=>{
+ const f=await fixture(t);f.logIn();await f.begin();await f.invoke('start','first',route.id);
+ const job=f.out.at(-1).value.job;
+ await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ f.p.position=dropoff;
+ let steps=0;
+ f.onStep(async()=>{steps++;assert.equal(await readCash(f.connection,'alice',f.id),'0');assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,1);if(steps===1){const before=f.out.length;await f.invoke('finish','duplicate-during-handoff',job.jobId);assert.equal(f.out.length,before);f.p.position={...dropoff,x:dropoff.x+2};}});
+ await f.invoke('finish','interrupted',job.jobId);assert.equal(f.out.at(-1).value.code,'interrupted');assert.equal(f.animations.at(-1)[0],'stop');
+ assert.equal(await readCash(f.connection,'alice',f.id),'0');
+ f.p.position=dropoff;f.onStep(null);const play=f.p.playAnimation;delete f.p.playAnimation;
+ await f.invoke('finish','missing-native',job.jobId);assert.equal(f.out.at(-1).value.code,'animationUnavailable');assert.equal(await readCash(f.connection,'alice',f.id),'0');
+ f.p.playAnimation=play;f.onStep(async()=>{f.p.vehicle={};});
+ await f.invoke('finish','vehicle',job.jobId);assert.equal(f.out.at(-1).value.code,'interrupted');assert.equal(await readCash(f.connection,'alice',f.id),'0');delete f.p.vehicle;
+ f.onStep(async()=>{f.setContext(null);});
+ await f.invoke('finish','disconnect',job.jobId);assert.equal(await readCash(f.connection,'alice',f.id),'0');assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,1);
 });

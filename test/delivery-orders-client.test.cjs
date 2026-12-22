@@ -62,3 +62,13 @@ test('expired client estimate hides route and refuses E until server resync conf
  f.advance(2100);assert.equal(f.sample(),undefined);assert.equal(f.requests.at(-1)[0],NS+'sync');const count=f.requests.length;f.sample.interact();assert.equal(f.requests.length,count);assert.equal(f.blips.at(-1).destroyed,true);
  f.reply({code:'ready',pickup});assert.equal(f.sample().kind,'warehouse');
 });
+
+test('handoff progress is correlated with the pending order, no new finish or payout until the server result',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;f.sample();f.sample.interact();
+ const key=f.requests.at(-1)[1];
+ f.fire(NS+'handoff','wrong',JSON.stringify({jobId:job.jobId,durationMs:1400}));assert.notEqual(f.sample().kind,'handoff');
+ f.fire(NS+'handoff',key,JSON.stringify({jobId:'d'.repeat(32),durationMs:1400}));assert.notEqual(f.sample().kind,'handoff');
+ f.fire(NS+'handoff',key,JSON.stringify({jobId:job.jobId,durationMs:1400}));assert.equal(f.sample().kind,'handoff');
+ const n=f.requests.length;f.sample.interact();assert.equal(f.requests.length,n);
+ f.reply({code:'interrupted'});assert.equal(f.sample().kind,'interrupted');assert.notEqual(f.sample().kind,'paid');
+});
