@@ -1,0 +1,79 @@
+'use strict';
+
+const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
+const KIOSK_RADIUS=4;
+const SLOT_RADIUS=3;
+const VEHICLE_CLEARANCE=5;
+const PLAYER_CLEARANCE=3;
+
+function snapshot(point,dimension){
+  return Object.freeze({x:point?.x,y:point?.y,z:point?.z,dimension});
+}
+
+// A bay comes from verified server configuration, never a remote event. Keep
+// this adapter private, shared only with the one lifecycle for its game world.
+function createNativeAdapter(mp,{bay,resolvePlayer}){
+  const pool=mp?.vehicles,players=mp?.players,dimension=bay?.dimension;
+  const kiosk=snapshot(bay?.kiosk,dimension),slot=snapshot(bay?.slot,dimension);
+  const heading=bay?.heading;
+  if(!isWithin(kiosk,kiosk,1)||!isWithin(slot,slot,1)||isWithin(kiosk,slot,KIOSK_RADIUS+PLAYER_CLEARANCE)||
+    !Number.isFinite(heading)||heading<0||heading>=360||
+    typeof resolvePlayer!=='function'||typeof mp?.Vector3!=='function'||typeof mp.joaat!=='function'||
+    !['new','exists','at','forEachInRange'].every(name=>typeof pool?.[name]==='function')||
+    typeof players?.forEachInRange!=='function')throw new TypeError('Invalid native vehicle bay configuration');
+
+  const handles=new WeakMap();
+  const nearKiosk=claim=>isWithin(interactionOrigin(resolvePlayer(claim)),kiosk,KIOSK_RADIUS);
+  const nativePosition=()=>new mp.Vector3(slot.x,slot.y,slot.z);
+
+  // Check identity as well as existence; a recycled server ID is not ours.
+  function status({entity,id}){
+    const same=pool.at(id)===entity;
+    const exists=pool.exists(entity);
+    return same&&exists===true?'present':!same&&exists===false?'absent':'uncertain';
+  }
+
+  return {
+    spawn(vehicle,claim){
+      let point,hash;
+      try{
+        if(!nearKiosk(claim))return null;
+        if(!vehicle||typeof vehicle.model!=='string'||!/^[a-z][a-z0-9_]{0,31}$/.test(vehicle.model))return null;
+        point=nativePosition();
+        hash=mp.joaat(vehicle.model);
+        if(!Number.isInteger(hash)||hash===0)return null;
+        let obstructed=false;
+        const obstruction=()=>{obstructed=true;};
+        pool.forEachInRange(point,VEHICLE_CLEARANCE,dimension,obstruction);
+        players.forEachInRange(point,PLAYER_CLEARANCE,dimension,obstruction);
+        if(obstructed)return null;
+      }catch(_err){return null;} // No native creation has happened.
+      const entity=pool.new(hash,point,{heading,dimension});
+      const id=entity?.id;
+      if(!Number.isSafeInteger(id)||id<0)return undefined;
+      const record={id,entity,owner:claim.owner,characterId:claim.characterId};
+      if(status(record)!=='present')return undefined; // Creation could have occurred.
+      const handle=Object.freeze({});
+      handles.set(handle,record);
+      return handle;
+    },
+    destroy(handle,claim){
+      const record=handles.get(handle);
+      if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||!nearKiosk(claim))return false;
+      const before=status(record);
+      if(before==='uncertain')return false;
+      if(before==='present'){
+        const {entity}=record;
+        if(!isWithin(snapshot(entity.position,entity.dimension),slot,SLOT_RADIUS))return false;
+        const occupants=entity.getOccupants();
+        if(!Array.isArray(occupants)||occupants.length)return false;
+        entity.destroy();
+        if(status(record)!=='absent')return false;
+      }
+      handles.delete(handle);
+      return true;
+    }
+  };
+}
+
+module.exports={createNativeAdapter};
