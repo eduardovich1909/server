@@ -97,7 +97,8 @@ const groundEnabled=inventoryEnabled && process.env.REGAL_GROUND_ENABLED==='1';
 const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
 const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
-const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
+// The release manifest is authoritative even when an older launcher still requests the starter grant.
+const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1' && require('./gameplay-flags.json').REGAL_WELCOME_SUPPLY_ENABLED===true;
 const chatReplies=new WeakMap();
 let selectedContext=()=>null;
 function reply(player,command,...lines) {

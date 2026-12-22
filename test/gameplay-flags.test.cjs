@@ -6,7 +6,7 @@ const path=require('node:path');
 const root=path.join(__dirname,'../packages/rp');
 const flags=require('../packages/rp/gameplay-flags.json');
 const fixed=new Set(['REGAL_AUTH_ENABLED','REGAL_APPEARANCE_ENABLED','REGAL_INVENTORY_ENABLED',
-  'REGAL_INVENTORY_MOVE_ENABLED','REGAL_WELCOME_SUPPLY_ENABLED']);
+  'REGAL_INVENTORY_MOVE_ENABLED']);
 const reserved=/_(?:ADMIN|AUTH|DATABASE|DB|DEBUG|ROOT|SECRET|TOKEN|PASSWORD|ACCESS|PUBLIC|NETWORK|SSH|BYPASS|DEV|CHEAT|MIGRATION|RESET|QA)_/;
 function validate(values,used){
   assert.ok(values && typeof values==='object' && !Array.isArray(values));
