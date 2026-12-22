@@ -15,6 +15,7 @@
   ]);
   const instrument=node('instrument'), speed=node('vehicle-speed'), arc=node('gauge-arc'), rpmGauge=node('rpm-gauge'), signals=node('signals');
   const welcome=node('welcome-prompt');
+  const courierTask=node('courier-task'),courierAction=node('courier-action');
   const gear=node('gear'), gearValue=node('gear-value');
   const engine=node('engine-state'), lights=node('light-state'), lock=node('lock-state'), belt=node('belt-state');
   const indicators=['health','armour'].map(key=>({
@@ -91,6 +92,22 @@
     pin.hidden=street.hidden&&district.hidden;
     location.hidden=pin.hidden&&world.hidden;
   }
+  function renderCourier(value,otherPrompt){
+    if(!courierTask||!courierAction)return;
+    const valid=value&&['pickup','delivery','paid','early'].includes(value.kind)&&typeof value.reward==='string'&&
+      /^[1-9][0-9]{0,15}$/.test(value.reward)&&Number(value.reward)<=Number.MAX_SAFE_INTEGER;
+    courierTask.hidden=!valid;courierAction.hidden=true;
+    if(!valid)return;
+    const paid=value.kind==='paid',pickup=value.kind==='pickup',early=value.kind==='early';
+    courierTask.dataset.kind=value.kind;
+    text(node('courier-title'),paid?'Доставка выполнена':pickup?'Забрать посылку':early?'Ещё рано сдавать посылку':'Доставить посылку');
+    const amount=new Intl.NumberFormat('ru-RU').format(Number(value.reward));
+    text(node('courier-reward'),paid?'+ $'+amount:'Вознаграждение $'+amount);
+    text(node('courier-detail'),paid?'Зачислено наличными':pickup?'Пункт выдачи':early?'Попробуйте чуть позже.':value.route===true?'Маршрут на карте':'');
+    const near=!otherPrompt&&!paid&&!early&&value.near===true;
+    courierAction.hidden=!near;
+    text(node('courier-action-text'),near?(pickup?'Забрать посылку':'Передать посылку'):'');
+  }
   const decode=raw=>typeof raw==='string'&&raw.length<=1024?JSON.parse(raw):null;
   if (typeof mp==='undefined' || !mp.events) return;
   mp.events.add('regal:hud:draw',raw=>{
@@ -101,7 +118,7 @@
         (value.name!==undefined && (typeof value.name!=='string' || !value.name.length || value.name.length>49))) throw Error();
     } catch (_) {
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
-      renderVitals({});renderCar();renderLocation({});groundVisibility();show();return;
+      renderVitals({});renderCar();renderLocation({});renderCourier();groundVisibility();show();return;
     }
     id.textContent=String(value.sessionId);
     text(label,value.name);
@@ -122,6 +139,7 @@
       const k=node('near-key'),title=node('near-title'),action=node('near-action');
       if(k&&title&&action){k.textContent=arrival?'E':'G';title.textContent=arrival?'Пункт прибытия':'Гараж';action.textContent=arrival?'Получить воду':'Открыть гараж';}
     }
+    renderCourier(value.courier,arrival||garage);
     renderLocation(value);
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });

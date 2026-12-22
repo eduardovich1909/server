@@ -455,9 +455,135 @@ module.exports=function installGarage(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   return ()=>near()&&!browser&&!isMenuOpen()&&!mp.gui.cursor.visible;
 };
   };
+  factories["./regal/courier-client.js"]=function(module,exports,require){
+'use strict';
+module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>false,nearGarage=()=>false,now=Date.now,bindKey=true){
+  const ns='regal:courier:';
+  const dollars=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&Number(v)<=Number.MAX_SAFE_INTEGER;
+  const jobId=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
+  function point(v){
+    return v&&[v.x,v.y,v.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(v.dimension)&&v.dimension>=0?
+      {x:v.x,y:v.y,z:v.z,dimension:v.dimension}:null;
+  }
+  let enabled=false,selected=false,state=null,pending=null,needSync=false,last=-Infinity,sequence=0,failures=0,retryAt=-Infinity;
+  let blip=null,blipKey=null,routeSet=false,blipRetry=-Infinity,notice=null;
+  function clearBlip(){
+    const old=blip;blip=null;blipKey=null;routeSet=false;
+    try{old?.setRoute?.(false);}catch(_){}
+    try{old?.destroy();}catch(_){}
+  }
+  function reset(){
+    enabled=false;selected=false;state=null;pending=null;needSync=false;notice=null;last=-Infinity;blipRetry=-Infinity;failures=0;retryAt=-Infinity;clearBlip();
+  }
+  function change(next){
+    const old=state?.point,p=next?.point;
+    if(!old||!p||old.x!==p.x||old.y!==p.y||old.z!==p.z||old.dimension!==p.dimension||state.kind!==next.kind){
+      clearBlip();blipRetry=-Infinity;
+    }
+    state=next;
+  }
+  function recover(){
+    // Clear an unconfirmed target; failed mutations are never retried, only a fresh read.
+    change(null);needSync=true;
+    failures=Math.min(5,failures+1);
+    retryAt=now()+Math.min(30000,2000*2**(failures-1));
+  }
+  function confirmed(){failures=0;retryAt=-Infinity;}
+  function decode(raw){
+    let d;try{if(typeof raw==='string'&&raw.length<=2048)d=JSON.parse(raw);}catch(_){}
+    if(!d||typeof d.code!=='string')return null;
+    return d;
+  }
+  function stateFrom(d){
+    if(d.job){
+      const p=point(d.job.destination);
+      return p&&jobId(d.job.jobId)&&dollars(d.job.reward)?{kind:'delivery',point:p,jobId:d.job.jobId,reward:d.job.reward}:null;
+    }
+    const p=point(d.pickup);
+    return p&&dollars(d.reward)?{kind:'pickup',point:p,reward:d.reward}:null;
+  }
+  function closeToPoint(){
+    if(!state||pending||needSync||notice||isMenuOpen()||nearWelcome()||nearGarage())return false;
+    try{
+      const p=mp.players.local,v=p?.position,t=p?.isTypingInTextChat,target=state.point;
+      return !!p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&p.dimension===target.dimension&&
+        (typeof t==='function'?t.call(p):t)===false&&!mp.gui.cursor.visible&&mp.gui.chat.active!==true&&
+        !mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true&&
+        [v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-target.x)**2+(v.y-target.y)**2+(v.z-target.z)**2<=9;
+    }catch(_){return false;}
+  }
+  function request(action,id){
+    if(!enabled||!selected||pending||now()-last<1150)return false;
+    const key='c'+now().toString(36)+'_'+(++sequence).toString(36);
+    pending={key,action,id,deadline:now()+8000};last=now();
+    if(action==='sync')needSync=false;
+    try{mp.events.callRemote(ns+action,key,...(id?[id]:[]));return true;}catch(_){pending=null;recover();return false;}
+  }
+  function updateBlip(){
+    const p=state?.point;
+    if(!p||notice?.kind==='paid'||mp.players?.local?.dimension!==p.dimension){clearBlip();return;}
+    const key=[state.kind,p.x,p.y,p.z,p.dimension].join(':');
+    if(blipKey!==key&&blip)clearBlip();
+    if(!blip){
+      if(now()-blipRetry<3000)return;
+      blipRetry=now();
+      try{
+        blip=mp.blips.new(1,new mp.Vector3(p.x,p.y,p.z),{name:state.kind==='pickup'?'Выдача посылки':'Доставка посылки',color:1,shortRange:false,dimension:p.dimension});
+        blipKey=key;
+      }catch(_){clearBlip();return;}
+    }
+    if(!routeSet&&blip?.handle>0){
+      try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearBlip();blipRetry=now();}
+    }
+  }
+  mp.events.add(ns+'available',()=>{enabled=true;needSync=true;});
+  mp.events.add('regal:characters:state',raw=>{
+    let d;try{if(typeof raw==='string'&&raw.length<8192)d=JSON.parse(raw);}catch(_){}
+    if(d?.status==='selected'){selected=true;if(enabled)needSync=true;}
+  });
+  for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
+  mp.events.add(ns+'result',(key,raw)=>{
+    if(!pending||pending.key!==key||!selected||!enabled)return;
+    const req=pending;pending=null;
+    const d=decode(raw);
+    if(!d){recover();return;}
+    const code=d.code;
+    if((req.action==='sync'&&['ready','active'].includes(code))||(req.action==='start'&&['started','active'].includes(code))){
+      const n=stateFrom(d);if(n){change(n);confirmed();}else recover();return;
+    }
+    if(req.action==='finish'&&['paid','replayed','expired'].includes(code)){
+      if(code!=='expired'&&(!d.receipt||d.receipt.jobId!==req.id||!dollars(d.receipt.reward))){recover();return;}
+      const n=stateFrom(d);if(n){change(n);confirmed();}else recover();
+      if(code==='paid'){notice={kind:'paid',reward:d.receipt.reward,until:now()+3500};clearBlip();}
+      return;
+    }
+    if(code==='tooSoon'&&req.action==='finish'&&state?.kind==='delivery'){
+      notice={kind:'early',reward:state.reward,until:now()+2200};return;
+    }
+    if(code==='position'&&req.action!=='sync')return;
+    recover();
+  });
+  function interact(){
+    if(closeToPoint())request(state.kind==='pickup'?'start':'finish',state.jobId);
+  }
+  if(bindKey&&typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,interact);
+  function sample(){
+    if(!enabled||!selected)return undefined;
+    if(pending&&now()>=pending.deadline){pending=null;recover();}
+    if(notice&&now()>=notice.until)notice=null;
+    if(needSync&&!pending&&!isMenuOpen()&&now()>=retryAt&&now()-last>=1150)request('sync');
+    updateBlip();
+    if(notice)return {kind:notice.kind,reward:notice.reward,near:false,route:notice.kind==='early'&&routeSet};
+    if(!state)return undefined;
+    return {kind:state.kind,reward:state.reward,near:closeToPoint(),route:routeSet};
+  }
+  sample.interact=interact;
+  return sample;
+};
+  };
   factories["./regal/welcome-client.js"]=function(module,exports,require){
 'use strict';
-module.exports=function installWelcome(mp,now=Date.now) {
+module.exports=function installWelcome(mp,now=Date.now,bindKey=true) {
   let point=null, last=-Infinity;
   function nearby() {
     if(!point || !mp.keys || typeof mp.keys.bind!=='function')return false;
@@ -474,11 +600,13 @@ module.exports=function installWelcome(mp,now=Date.now) {
     point=p && [p.x,p.y,p.z].every(Number.isFinite)?p:null;
   });
   for(const event of ['regal:auth:open','regal:characters:open'])mp.events.add(event,()=>{point=null;last=-Infinity;});
-  if(mp.keys && typeof mp.keys.bind==='function')mp.keys.bind(0x45,false,()=>{
+  function claim(){
     const time=now();
     if(!nearby() || time-last<1000)return;
     last=time;mp.events.callRemote('regal:welcome:claim');
-  });
+  }
+  if(bindKey&&mp.keys && typeof mp.keys.bind==='function')mp.keys.bind(0x45,false,claim);
+  nearby.claim=claim;
   return nearby;
 };
   };
@@ -669,8 +797,14 @@ require('./regal/auth-client.js')(mp,focusMenu);
 const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked);
-const nearWelcome=require('./regal/welcome-client.js')(mp);
+const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
+const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
+// The two proximity actions share one native E binding; arrival takes priority.
+if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
+  if(locked)return;
+  if(nearWelcome())nearWelcome.claim();else sampleCourier.interact();
+});
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {
   const P='regal:characters:', U='regal:ui:';
@@ -690,7 +824,8 @@ const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
     try {
       const current=JSON.stringify({...sampleLocal(),
         welcome:typeof nearWelcome==='function' && nearWelcome() || undefined,
-        garage:typeof nearGarage==='function' && nearGarage() || undefined});
+        garage:typeof nearGarage==='function' && nearGarage() || undefined,
+        courier:sampleCourier()});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
         lastContext=current;
