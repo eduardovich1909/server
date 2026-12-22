@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "Серверный денежный журнал в main",
-  "detail": "PR №39: 185 тестов, PostgreSQL и защита от дублей. Выплаты ещё не включены.",
-  "updatedAt": "2026-12-22T04:05:59.695Z"
+  "phase": "reviewing",
+  "task": "Покупка транспорта — PR №40",
+  "detail": "188 тестов и реальный PostgreSQL прошли локально. Ожидаю проверки GitHub.",
+  "updatedAt": "2026-12-22T05:03:59.391Z"
 }
