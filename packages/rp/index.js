@@ -92,6 +92,7 @@ const backpackEnabled=inventoryEnabled && process.env.REGAL_BACKPACK_ENABLED==='
 const backpackVisualFlag=backpackEnabled?process.env.REGAL_BACKPACK_VISUAL_ENABLED:undefined;
 const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined || backpackVisualFlag==='1');
 const groundEnabled=inventoryEnabled && process.env.REGAL_GROUND_ENABLED==='1';
+const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1';
 const chatReplies=new WeakMap();
@@ -133,6 +134,17 @@ if(testUrl) {
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;
+    if(garageRequested) {
+      try {
+        const garage=require('./vehicles/session');
+        const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+        const bay=garage.options(process.env,config);
+        if(!bay)throw new Error('Garage not configured');
+        garage.install(mp,{bay,getStore,getContext:selectedContext});
+      } catch(_) {
+        console.warn('[Regal] Гараж отключён: нужна локальная тестовая конфигурация и настроенная площадка.');
+      }
+    }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
       const qa=require('./qa/diagnostics');
       let config;

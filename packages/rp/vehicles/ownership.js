@@ -77,4 +77,4 @@ async function recordInTransaction(t,input){
 async function recordAcquisition(c,input){
   return c.tx(t=>recordInTransaction(t,input));
 }
-module.exports={prepareOwnership,catalog,listOwned,readOwned,recordAcquisition,recordInTransaction};
+module.exports={prepareOwnership,catalog,listOwned,readOwned,recordAcquisition,recordInTransaction,vehicleId};
