@@ -106,3 +106,15 @@
   native doubles, stale/malformed results, refusal, death and reconnect.
 - Next: approved foreman start/active/report frames 2:41, 3:2, 2:132;
   then HUD, single E, complete end-to-end closed scenario. No release flags.
+
+### Foreman and report CEF slice
+- Implement accepted Figma 2:41 / 3:2 / 2:132 in vanilla CEF: transparent
+  world, red, Inter, actual total XP instead of unimplemented rank threshold,
+  conditional uniform status, server-confirmed report. Only start/end/close.
+- Wrap existing session once; project only presentation data; validate
+  zero-argument CEF events/readiness, pending/expiry/context, own focus,
+  closed-modal late replies cannot reopen. Bundle but do not wire E until
+  HUD is ready. Explicitly inject same construction-client factory in entry.
+- Test real adapter event exchange and browser four resolutions. Archive
+  comparison frames. Next HUD 2:67/2:84/2:101/2:121 + single native E and
+  common HUD sampling, then closed scenario acceptance. No live flags.

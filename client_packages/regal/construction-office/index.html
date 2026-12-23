@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'"><title>REGAL CONSTRUCTION • Прораб</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="style.css"><script defer src="app.js"></script></head>
+<body>
+<main id="panel" class="panel" role="dialog" aria-modal="true" aria-labelledby="title" hidden>
+<header><div class="brand"><b>REGAL</b><strong>CONSTRUCTION</strong></div><button id="escape" class="escape" type="button" aria-label="Закрыть">ESC</button></header>
+<p id="eyebrow" class="eyebrow">ПРОРАБ</p>
+<h1 id="title"></h1>
+<p id="description" class="description"></p>
+<section id="details" class="row details" hidden>
+ <div class="card"><span>ОПЫТ ПРОФЕССИИ</span><strong>Строитель</strong><small id="experience"></small></div>
+ <div class="card kit"><span>ЭКИПИРОВКА</span><strong>Каска и форма</strong><small id="kit-status"></small></div>
+</section>
+<section id="totals" class="totals" hidden>
+ <div class="row"><div class="card"><span>ВЫПОЛНЕНО РАБОТ</span><strong id="completed"></strong></div><div class="card"><span>ЗАРАБОТОК</span><strong class="green" id="earned"></strong></div></div>
+ <div class="row"><div class="card"><span>ОПЫТ ПРОФЕССИИ</span><strong id="report-xp"></strong></div><div class="card"><span>ВРЕМЯ СМЕНЫ</span><strong id="duration"></strong></div></div>
+</section>
+<button id="primary" type="button" class="primary" disabled hidden></button>
+<p id="note" role="status" class="note"></p>
+</main>
+</body></html>

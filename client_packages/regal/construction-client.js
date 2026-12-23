@@ -35,7 +35,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  function snapshot(d,officeOpen=false,confirmedAt=now()){
   if(!d)return null;
   if(d.code==='offShift'&&!officeOpen||officeOpen&&d.code==='ready'&&d.shift===undefined&&d.task===undefined&&d.pickup===undefined)
-    return {kind:'offShift',...statuses(d)};
+    return {kind:'offShift',...(numberText(d.xp)?{xp:d.xp}:{}),...statuses(d)};
   if(officeOpen?d.code!=='ready':!['ready','carrying'].includes(d.code))return null;
   const shift=shiftOf(d.shift);if(!shift||!numberText(d.xp))return null;
   if(d.task){
@@ -110,7 +110,8 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   offer=null;
   if(req.action==='start'){
    // An existing shift can have an active material. Always recover via sync.
-   recover(['started','active'].includes(d.code)&&shiftOf(d.shift)?0:1600);return;
+   if(['started','active'].includes(d.code)&&shiftOf(d.shift)){recover(0);return;}
+   recover(1600);notice={kind:'error',code:['activityBusy','busy','position','unavailable'].includes(d.code)?d.code:'unavailable',until:now()+2000};return;
   }
   if(req.action==='pickup'&&['started','active'].includes(d.code)&&state?.kind==='pickup'){
    const t=taskOf(d.task,state.shift,req.at);
@@ -158,11 +159,11 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   if(!state)return {kind:'syncing',near:false};
   const meters=distance(target()),build=pending?.build;
   return {kind:build?'building':state.kind,near:!!near(),officeNear:at(office),officeOpen:!!offer,route:routeSet,pending:pending?.action,
-   ...(state.shift?{shift:{...state.shift,office:{...state.shift.office}},xp:state.xp}:{}),
+   ...(state.shift?{shift:{...state.shift,office:{...state.shift.office}}}:{}),...(numberText(state.xp)?{xp:state.xp}:{}),
    ...(state.task?{task:{...state.task,pickup:{...state.task.pickup},site:{...state.task.site},remainingSeconds:seconds(state.task)}}:{}),
    ...(Number.isFinite(meters)?{distance:Math.round(meters)}:{}),
    ...(build?{progress:Math.min(1,Math.max(0,(now()-build.at)/build.durationMs))}:{}),
    ...statuses(state)};
  }
- return Object.freeze({sample,near,interact,choose,closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
+ return Object.freeze({sample,near,interact,choose,atOffice:()=>at(office),closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
 };

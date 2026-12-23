@@ -1,5 +1,14 @@
 # Regal RP: дорожная карта
 
+## REGAL CONSTRUCTION: прораб и отчёт
+
+CEF прораба (начало/активная/отчёт), native adapter на единой client session и 4 разрешения готовы. Следом HUD и общая E, затем полный closed loop и GTA.
+
+### Ежедневный аудит 24.12, 06:00 (base a42a9dd)
+
+PR82 push CI 51449408899 green (real PG/Node14), 397 локальных тестов, pg 8.16.3/PGlite 0.3.16, embedded Node 14.10.1 EOL сохраняется для совместимости; не обновлять без отдельного теста. Boot construction standalone/shared с одним координатором, exact selection & appearance hooks; migration55 FK shift+character, partial unique active shift/task, paid_at/balance/report checks. Release manifest unchanged: trial courier true; full delivery/school/builder flags false; water false. Open issues/PR отсутствовали перед срезом. Нет доступа к рабочей БД, лаунчер/туннель не менялись; нативная приёмка всё ещё требуется.
+
+
 ## REGAL CONSTRUCTION: клиентская сессия
 
 Внутренняя клиентская сессия и отдельный material renderer готовы; следом настоящий foreman/report CEF, контекст HUD и единая E binding, затем закрытая интеграционная и native приёмка.

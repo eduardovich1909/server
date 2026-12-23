@@ -1,0 +1,18 @@
+/* Approved editable Figma 2:41, 3:2, 2:132. The background is native GTA. */
+:root{--accent:#d6293e;--muted:#b8bdc5;--green:#80d7a5;--ui-scale:1;}
+*{box-sizing:border-box;}[hidden]{display:none!important;}
+html,body{width:100%;height:100%;padding:0;margin:0;overflow:hidden;background:transparent;color:#fff;font-family:var(--regal-font);}
+.panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(var(--ui-scale));width:564px;height:466px;padding:25px;border:1px solid #ffffff2e;border-radius:8px;background:#0a0c0f73;display:flex;flex-direction:column;align-items:stretch;gap:16px;line-height:1.25;}
+.panel.report{height:474px;}
+header{display:flex;justify-content:space-between;align-items:center;height:30px;flex-shrink:0;}
+.brand{display:flex;align-items:center;gap:7px;white-space:nowrap;}.brand b{color:var(--accent);font-size:18px;font-weight:800;}.brand strong{font-size:15px;font-weight:700;}
+button{font-family:inherit;color:#fff;cursor:pointer;border:none;}button:focus-visible{outline:2px solid #fff;outline-offset:3px;}button:disabled{opacity:.55;cursor:default;}
+.escape{width:48px;height:28px;border:1px solid #ffffff2e;border-radius:5px;background:#ffffff1a;font-size:11px;font-weight:700;}
+p,h1{margin:0;}.eyebrow{font-size:12px;font-weight:600;color:var(--accent);}
+h1{font-size:36px;font-weight:700;}.report h1{font-size:34px;}.description{font-size:16px;color:var(--muted);font-weight:400;}.report .description{font-size:15px;}
+.row{display:flex;gap:12px;flex-shrink:0;}.card{width:250px;min-width:0;border:1px solid #ffffff2e;background:#ffffff0d;border-radius:6px;padding:11px;display:flex;flex-direction:column;gap:5px;line-height:1.25;overflow:hidden;}
+.details .card{height:84px;}.card span,.card small{color:var(--muted);font-size:12px;font-weight:600;}.card strong{font-size:23px;font-weight:600;}.kit strong{font-size:19px;}.kit small{font-size:11px;}.kit small.good,.green{color:var(--green);}
+.totals{display:flex;flex-direction:column;gap:16px;}.totals .card{height:60px;background:#ffffff0f;border-radius:5px;padding:9px;gap:4px;}
+.totals .card span{font-size:11px;}.totals .card strong{font-size:21px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.primary{height:44px;flex-shrink:0;border-radius:6px;background:var(--accent);font-size:15px;font-weight:600;}
+.note{font-size:13px;font-weight:600;color:var(--muted);}.note:empty{display:none;}

@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL CONSTRUCTION: прораб и отчёт
+
+construction-office-client.js wraps one construction-client session; projects only mode/xp/uniform/canEnd/pending/report/error to CEF, zero-arg actions mapped to trusted current offer. No IDs, amount, coordinates from CEF. Modal sample ≤10Hz while active, close on context loss, expiry or browser failure; no forced report after user closes. Server snapshot reads total profession XP even off shift. Adapter bundled but not installed until HUD/E integration.
+
+
 ## REGAL CONSTRUCTION: клиентская сессия
 
 construction-client.js — отдельный state adapter без CEF, принимает только коррелированные server snapshots, запрещает произвольные параметры, ограничивает TTL и позицию для действия, таймауты восстанавливает только read-only sync; progress не означает оплату. В bundle, не вызывается до CEF. Пассивный renderer устанавливается при наличии native addDataHandler, не имеет RPC или экономической authority.
