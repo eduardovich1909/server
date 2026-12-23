@@ -2,6 +2,7 @@
 const {createTemporaryFleet}=require('./temporary');
 const {isWithin}=require('../inventory/world-proximity');
 const {prepareShifts,activeShift}=require('../jobs/shifts');
+const {hasConstructionShift}=require('../jobs/active-work');
 const identity=c=>c&&typeof c.owner==='string'&&c.owner.length>=1&&c.owner.length<=128&&typeof c.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(c.characterId)&&Number(c.characterId)<=2147483647;
 
 // One native world process, one lease per character (including a second
@@ -35,8 +36,9 @@ function createCoordinator({getStore,getContext,limit=128}){
     try{
       const db=await connection();if(!current(l))return 'denied';
       const shift=await activeShift(db,l.owner,l.characterId);
+      const building=await hasConstructionShift(db,l.characterId);
       if(!current(l))return 'denied';
-      return shift?'activeShift':'ready';
+      return shift||building?'activeShift':'ready';
     }catch(_){return 'unavailable';}
   }
   return Object.freeze({acquire,current,release,checkExam});

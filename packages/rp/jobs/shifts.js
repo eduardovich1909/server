@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('fs');const path=require('path');
 const {prepareCourier}=require('./courier');
+const {hasConstructionShift}=require('./active-work');
 const {readProgression,transportDenial,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
 const identity=(owner,id)=>typeof owner==='string'&&owner.length>=1&&owner.length<=128&&typeof id==='string'&&/^[1-9][0-9]{0,9}$/.test(id)&&Number(id)<=2147483647;
 const valid=i=>i&&identity(i.owner,i.characterId)&&typeof i.shiftId==='string'&&/^[0-9a-f]{32}$/.test(i.shiftId);
@@ -47,6 +48,7 @@ async function startInternal(c,input,authorize,vehicle){
     }
     const current=await read(t,"WHERE character_id=$1 AND state='active'",[input.characterId]);
     if(current)return authorize()===true?{code:'active',shift:record(current)}:{code:'denied'};
+    if(await hasConstructionShift(t,input.characterId))return {code:'activityBusy'};
     if(vehicle){
       const profile=await readProgression(t,input.owner,input.characterId,vehicle.thresholds);
       const denied=transportDenial(profile,input.transport);
