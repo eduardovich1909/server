@@ -1,0 +1,138 @@
+'use strict';
+// Internal native adapter. Not registered at boot until props, uniform and CEF are integrated.
+const {randomBytes}=require('crypto');
+const D=require('./construction');
+const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
+const NS='regal:construction:',tick=100;
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const id=()=>randomBytes(16).toString('hex');
+const hex=s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
+const validKey=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,64}$/.test(s);
+const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
+function options(env,config){
+  // Until integrated into the one shared coordinator at boot, never run beside
+  // a separate job/school adapter (including the old trial).
+  if(['REGAL_DELIVERY_OFFICE_ENABLED','REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED'].some(k=>env?.[k]==='1'))return null;
+  return D.options(env,config);
+}
+function createForeman(mp,office){
+  if(typeof mp?.peds?.new!=='function'||typeof mp.peds.exists!=='function'||typeof mp.peds.at!=='function'||typeof mp.joaat!=='function'||typeof mp.Vector3!=='function')throw new Error('Invalid foreman setup');
+  const model=mp.joaat('s_m_y_construct_01');
+  if(!Number.isInteger(model))throw new Error('Invalid foreman model');
+  const ped=mp.peds.new(model,new mp.Vector3(office.x,office.y,office.z),{dynamic:false,frozen:true,invincible:true,heading:office.heading,dimension:office.dimension});
+  const pedId=ped?.id;
+  function available(){
+    try{return Number.isSafeInteger(pedId)&&pedId>=0&&mp.peds.exists(ped)===true&&mp.peds.at(pedId)===ped&&ped.id===pedId&&Number.isInteger(ped.model)&&(ped.model>>>0)===(model>>>0)&&isWithin({...point({x:ped.position.x,y:ped.position.y,z:ped.position.z,dimension:ped.dimension})},office,1);}catch(_){return false;}
+  }
+  if(!available()){
+    try{if(ped&&mp.peds.exists(ped)&&mp.peds.at(pedId)===ped)ped.destroy();}catch(_){}
+    throw new Error('Foreman unavailable');
+  }
+  return available;
+}
+function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause=sleep}){
+  if(typeof mp?.events?.add!=='function'||typeof getStore!=='function'||typeof getContext!=='function'||!['acquire','current','release'].every(k=>typeof coordinator?.[k]==='function')||
+    !Number.isFinite(settings?.office?.heading)||!Array.isArray(settings.routes)||settings.routes.length<1||settings.routes.length>3||!settings.routes.every(r=>D.validRoute(r,settings.office)))throw new Error('Invalid construction session');
+  const office=Object.freeze({...point(settings.office),heading:settings.office.heading}),routes=settings.routes.map(r=>Object.freeze({...r,pickup:point(r.pickup),site:point(r.site)})),pickup=routes[0].pickup;
+  const foreman=createForeman(mp,office),requests=new WeakMap();let initialization;
+  function connection(){
+    if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{await D.prepare(s.connection);return s.connection;}).catch(e=>{initialization=null;throw e;});
+    return initialization;
+  }
+  function context(p){try{const c=getContext(p);return c&&typeof c.owner==='string'&&typeof c.characterId==='string'&&Number.isFinite(p.health)&&p.health>0?c:null;}catch(_){return null;}}
+  const sameIdentity=(a,b)=>a&&b&&a.owner===b.owner&&a.characterId===b.characterId;
+  const near=p=>!!context(p)&&foreman()&&isWithin(interactionOrigin(p),office,3);
+  function call(p,event,args){try{p.call(NS+event,args);}catch(_){}}
+  function announce(p){if(context(p)&&foreman()&&p.dimension===office.dimension)call(p,'available',[JSON.stringify({office:point(office)})]);}
+  async function snapshot(db,i){
+    const shift=await D.activeShift(db,i.owner,i.characterId);
+    if(!shift)return {code:'offShift'};
+    const task=await D.activeTask(db,i.owner,i.characterId,shift.shiftId),xp=await D.experience(db,i.owner,i.characterId);
+    return {code:task?'carrying':'ready',shift,task,pickup:!task?pickup:null,xp};
+  }
+  async function build(db,p,i,key,current,request,identity){
+    const ready=await D.prepareBuild(db,i,current);
+    if(ready.code!=='ready')return ready;
+    const origin=interactionOrigin(current()),present=()=>isWithin(interactionOrigin(current()),origin,1)&&isWithin(interactionOrigin(current()),ready.site,3);
+    if(!present())return {code:'interrupted'};
+    if(typeof p.playScenario!=='function'||typeof p.stopAnimation!=='function')return {code:'animationUnavailable'};
+    const duration=ready.buildSeconds*1000;
+    let started=false,completed=false,stopped=false,begin;
+    // Keep ownership of the exact animation until it stops, even if death
+    // invalidates payment. Never stop a different character's animation.
+    const stop=()=>{
+      if(!started||stopped)return;
+      stopped=true;
+      try{if(sameIdentity(getContext(p),identity)&&p.stopAnimation()===false)completed=false;}catch(_){completed=false;}
+    };
+    request.stop=stop;
+    try{
+      if(p.playScenario('WORLD_HUMAN_HAMMERING')===false)return {code:'animationUnavailable'};
+      started=true;begin=now();
+      call(p,'building',[key,JSON.stringify({taskId:i.taskId,durationMs:duration})]);
+      for(let elapsed=0;elapsed<duration;elapsed+=tick){
+        await pause(tick);
+        if(!present()||stopped)return {code:'interrupted'};
+      }
+      completed=now()-begin>=duration&&present()&&!stopped;
+    }catch(_){return {code:'animationUnavailable'};}
+    finally{stop();request.stop=null;}
+    if(!completed)return {code:'animationUnavailable'};
+    const proof=(taskId,shiftId,seconds)=>completed&&taskId===i.taskId&&shiftId===i.shiftId&&seconds===ready.buildSeconds&&present();
+    return D.finish(db,i,current,proof);
+  }
+  async function handle(action,p,args){
+    const officeAction=['officeOpen','start','end'].includes(action),mutation=!['sync','officeOpen'].includes(action);
+    const count=['sync','officeOpen','start'].includes(action)?1:action==='build'?3:2;
+    if(args.length!==count||!validKey(args[0])||args.slice(1).some(a=>!hex(a)))return;
+    if(officeAction&&!near(p)||action==='pickup'&&!isWithin(interactionOrigin(p),pickup,3))return;
+    const ctx=context(p);if(!ctx)return;
+    const identity={owner:ctx.owner,characterId:ctx.characterId},previous=requests.get(p),time=now(),field=mutation?'mutationAt':action==='sync'?'syncAt':'officeAt';
+    if(previous&&(previous.busy||time-(previous[field]??-Infinity)<1000))return;
+    const request={...previous,busy:true,cancelled:false,[field]:time,stop:null};
+    requests.set(p,request);let lease,result={code:'unavailable'};
+    const alive=()=>requests.get(p)===request&&!request.cancelled&&sameIdentity(context(p),identity);
+    const current=()=>alive()&&(!mutation||coordinator.current(lease))&&(!officeAction||near(p))?p:null;
+    const [key,shiftId,taskId]=args;
+    try{
+      if(mutation){lease=coordinator.acquire(p,'work');if(!lease){result={code:'activityBusy'};return;}}
+      const db=await connection();if(!current())return;
+      if(action==='sync'||action==='officeOpen'){
+        result=await snapshot(db,identity);
+        if(action==='officeOpen')result={...result,code:'ready'};
+      }else if(action==='start'){
+        result=await D.startShift(db,{...identity,shiftId:id()},office,current);
+        if(result.shift?.state==='active')result={...result,pickup};
+      }else if(action==='end'){
+        result=await D.endShift(db,{...identity,shiftId},current);
+      }else if(action==='pickup'){
+        // Server chooses an approved route. Terms and native points never come
+        // from the player. A replay returns the currently carried material.
+        const active=await D.activeShift(db,identity.owner,identity.characterId);
+        if(!active||active.shiftId!==shiftId){result={code:'denied'};return;}
+        const r=routes[randomBytes(1)[0]%routes.length];
+        result=await D.pickup(db,{...identity,shiftId,taskId:id()},r,current);
+      }else{
+        result=await build(db,p,{...identity,shiftId,taskId},key,current,request,identity);
+        if(['paid','replayed','expired'].includes(result.code))try{const next=await snapshot(db,identity);result={...result,next};}catch(_){}
+      }
+    }catch(_){/* Do not leak database or native error details. */}
+    finally{
+      coordinator.release(lease);
+      if(alive()){
+        request.busy=false;
+        if(!officeAction||near(p))call(p,'result',[key,JSON.stringify(result)]);
+      }else if(requests.get(p)===request)requests.delete(p);
+    }
+  }
+  for(const action of ['sync','officeOpen','start','end','pickup','build'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  function cancel(p){
+    const r=requests.get(p);if(!r)return;
+    r.cancelled=true;
+    r.stop?.();
+    if(!r.busy)requests.delete(p);
+  }
+  for(const event of ['playerDeath','playerQuit','playerSpawn'])mp.events.add(event,cancel);
+  return Object.freeze({announce,isNear:near});
+}
+module.exports={options,install};

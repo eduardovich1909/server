@@ -188,3 +188,35 @@ build 2–12 сек, срок больше суммы и ≤3600 сек. **Не 
 баланса.** Точки и внешний вид подтверждаются в GTA; никакого неявного
 маршрута. `node --test test/construction-domain.test.cjs`; отдельная
 fresh PostgreSQL CI проверяет гонки/реплей и повторное подключение.
+
+### Construction native session (internal, not boot-installed)
+
+`construction-session.options(env,config)` additionally excludes separate
+delivery/school/shared profiles. Its installer requires the common coordinator
+and trusted server context. The exact static foreman must exist in the native
+pool at the configured point (within 1 m); all office interactions require
+on-foot proximity (3 m). Correlated request keys are bounded, one request per
+player at a time, reads and mutations throttled separately. All mutations hold
+the shared character lease, including the timed build. The only accepted
+client fields are a correlation key and applicable existing shift/task IDs:
+
+- `regal:construction:officeOpen(key)`, `start(key)`, `end(key,shiftId)`.
+- `pickup(key,shiftId)`: server chooses approved material terms and site;
+  `sync(key)`: recover durable shift/material and XP.
+- `build(key,shiftId,taskId)`: server prepares the task, starts
+  `WORLD_HUMAN_HAMMERING`, observes the exact selected on-foot character every
+  100 ms within 1 m of origin and 3 m of site, stops the scenario, rechecks
+  proof with the domain transaction. Death, quit, respawn, movement or native
+  API failure cannot authorize a new payout. Paid replay is a receipt only.
+- Responses: `result(key,json)`, `building(key,json)`, `available(json)`
+  (server-owned point). No client-supplied route, proof, time or amount.
+
+Official RAGE:MP references: [Peds](https://wiki.rage.mp/wiki/Peds),
+[Ped constructor](https://wiki.rage.mp/wiki/Ped%3A%3APed),
+[playScenario](https://wiki.rage.mp/wiki/Player%3A%3AplayScenario),
+[Scenarios](https://wiki.rage.mp/wiki/Scenarios),
+[stopAnimation](https://wiki.rage.mp/wiki/Player%3A%3AstopAnimation).
+The observed server scenario invocation and timer are not evidence of its
+visual playback in GTA. No boot registration, prop, uniform, CEF or live
+activation in this slice. Native acceptance must check the actual scenario,
+model, stop behavior, physical material and player input.
