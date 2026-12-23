@@ -3,6 +3,7 @@
 const fs=require('fs');
 const path=require('path');
 const {prepareCash,applyInTransaction}=require('../economy/cash');
+const {hasConstructionShift}=require('./active-work');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const radius=3;
 const identity=(owner,id)=>typeof owner==='string'&&owner.length>=1&&owner.length<=128&&
@@ -56,6 +57,7 @@ async function startDelivery(c,input,route,current){
   return c.tx(async t=>{
     if(!await lockCharacter(t,input))return {code:'denied'};
     if(!at(current,r.pickup))return {code:'position'};
+    if(await hasConstructionShift(t,input.characterId))return {code:'busy'};
     const prev=await byId(t,input.jobId);
     if(prev&&prev.characterId!==input.characterId)return {code:'conflict'};
     await t.query("UPDATE regal_courier_jobs j SET state='expired' WHERE character_id=$1 AND state='active' AND to_jsonb(j)->>'delivery_shift_id' IS NULL "+
