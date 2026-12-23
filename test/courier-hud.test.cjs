@@ -43,6 +43,7 @@ test('professional HUD shows only real job ID, address, price and single deliver
  const job={kind:'delivery',jobId:'a'.repeat(32),address:'Адрес стенда',type:'documents',reward:'150',xp:5,distance:100,near:true,route:true};
  context({delivery:job});assert.equal(n('delivery-number').textContent,'#AAAAAA');assert.equal(n('delivery-address').textContent,'Адрес стенда');assert.equal(n('delivery-price').textContent,'$150');assert.equal(n('delivery-progress').textContent,'Доставлено  0/1');assert.equal(n('delivery-action-text').textContent,'Передать посылку');
  context({deliveryOffice:true,delivery:job});assert.equal(n('delivery-action').hidden,true);
+ context({schoolOffice:true,delivery:job});assert.equal(n('delivery-action').hidden,true);assert.equal(n('near-title').textContent,'Автошкола');assert.equal(n('near-action').textContent,'Выбрать категорию');
  context({delivery:{...job,kind:'handoff'}});assert.equal(n('delivery-detail').textContent,'Передача посылки…');assert.equal(n('delivery-action').hidden,true);assert.equal(n('delivery-paid').hidden,true);
  context({delivery:{...job,kind:'interrupted'}});assert.equal(n('delivery-detail').textContent,'Передача прервана');assert.equal(n('delivery-action').hidden,true);
  context({delivery:{...job,kind:'animationUnavailable'}});assert.equal(n('delivery-detail').textContent,'Передача недоступна');assert.equal(n('delivery-action').hidden,true);

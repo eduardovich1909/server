@@ -29,7 +29,7 @@ mp.events.add('render',()=>{
 require('./regal/auth-client.js')(mp,focusMenu);
 const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
-require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
+const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
@@ -40,7 +40,7 @@ const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelco
 // The two proximity actions share one native E binding; arrival takes priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   if(locked)return;
-  if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();else sampleCourier.interact();
+  if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&nearSchool())nearSchool.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();else sampleCourier.interact();
 });
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {
@@ -63,6 +63,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
         welcome:typeof nearWelcome==='function' && nearWelcome() || undefined,
         garage:typeof nearGarage==='function' && nearGarage() || undefined,
         deliveryOffice:nearOffice()||undefined,
+        schoolOffice:nearSchool()||undefined,
         delivery:deliveryOrders(),
         courier:sampleCourier()});
       if (current!==lastContext) {

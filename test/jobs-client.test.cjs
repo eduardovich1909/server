@@ -4,8 +4,8 @@ const install=require('../client_packages/regal/jobs-client');const NS='regal:jo
 const result=JSON.stringify({status:'ready',jobs:[{id:'courier',office:{x:1,y:2,z:3,dimension:0}}]});
 function fixture(){const events=new Map(),keys=new Map(),requests=[],views=[],locks=[],waypoints=[],blips=[],pauses=[],timers=new Map();let now=1000,id=0,locked=false,paused=false;
  const player={health:100,dimension:0,isTypingInTextChat:false};const mp={events:{add:(k,v)=>events.set(k,v),callRemote:(...a)=>requests.push(a)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:player},gui:{cursor:{visible:false,show(a){this.visible=a;}},chat:{active:false,push(){}}},game:{ui:{isPauseMenuActive:()=>paused,setPauseMenuActive:v=>{paused=v;pauses.push(v);},isTextChatActive:()=>false,setNewWaypoint:(...a)=>waypoints.push(a)}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},blips:{new(sprite,point,options){const blip={sprite,point,options,handle:1,display:null,destroyed:false,setDisplay(n){this.display=n;},destroy(){this.destroyed=true;}};blips.push(blip);return blip;}},browsers:{new(url){const b={url,calls:[],destroyed:false,call:(...a)=>b.calls.push(a),destroy:()=>{b.destroyed=true;}};views.push(b);return b;}}};
- install(mp,(name,yes)=>{locks.push([name,yes]);},()=>locked,()=>now,{set:(cb,ms)=>{timers.set(++id,{cb,ms});return id;},clear:id=>timers.delete(id)});
- return {mp,player,events,requests,views,locks,waypoints,blips,pauses,pause:v=>{paused=v;},fire:(k,...a)=>events.get(k)?.(...a),key:()=>keys.get(0x72)(),lock:v=>{locked=v;},advance:ms=>{now+=ms;for(const [id,t] of [...timers])if(t.ms<=ms&&timers.has(id)){timers.delete(id);t.cb();}}};}
+ const sample=install(mp,(name,yes)=>{locks.push([name,yes]);},()=>locked,()=>now,{set:(cb,ms)=>{timers.set(++id,{cb,ms});return id;},clear:id=>timers.delete(id)});
+ return {sample,mp,player,events,requests,views,locks,waypoints,blips,pauses,pause:v=>{paused=v;},fire:(k,...a)=>events.get(k)?.(...a),key:()=>keys.get(0x72)(),lock:v=>{locked=v;},advance:ms=>{now+=ms;for(const [id,t] of [...timers])if(t.ms<=ms&&timers.has(id)){timers.delete(id);t.cb();}}};}
 function available(f){f.fire(NS+'available');f.fire('regal:characters:state','{"status":"selected"}');}
 test('F3 waits for server available and selected character; no open while chat or modal active',()=>{const f=fixture();f.key();f.fire(NS+'available');f.key();assert.equal(f.requests.length,0);f.fire('regal:characters:state','{"status":"selected"}');f.lock(true);f.key();f.lock(false);f.player.isTypingInTextChat=true;f.key();assert.equal(f.requests.length,0);f.player.isTypingInTextChat=false;f.key();assert.equal(f.requests[0][0],NS+'request');assert.equal(f.views.length,0);});
 test('accepts correlated office response and routes only to server point, then releases cursor',()=>{const f=fixture();available(f);f.key();const id=f.requests[0][1];f.fire(NS+'result','wrong',result);assert.equal(f.views.length,0);f.fire(NS+'result',id,result);assert.equal(f.views.length,1);const b=f.views[0];assert.equal(b.url,'http://package/regal/jobs/index.html');assert.equal(b.calls.length,0);f.fire(UI+'ready');assert.deepEqual(JSON.parse(b.calls[0][1]),{status:'ready',job:'courier',nativeMap:true});f.fire(UI+'mark',100,200);assert.equal(f.waypoints.length,0);f.fire(UI+'mark');assert.deepEqual(f.waypoints,[[1,2]]);assert.deepEqual(f.locks,[['jobs',true],['jobs',false]]);assert.equal(f.mp.gui.cursor.visible,false);assert.equal(b.destroyed,true);});
@@ -41,4 +41,15 @@ test('failed or delayed native blip/pause never leaks a temporary marker or a ro
  f.fire(UI+'map');f.fire('render');assert.equal(f.blips.length,1);f.advance(2100);f.fire('render');
  assert.equal(f.blips[0].destroyed,true);assert.deepEqual(f.waypoints,[]);assert.deepEqual(f.pauses,[]);
  }
+});
+
+test('F3 school category routes only to confirmed instructor point and E sends one-use in-person category selection',()=>{
+ const f=fixture(),schools=[{category:'A',office:{x:10,y:20,z:30,dimension:0}},{category:'B',office:{x:40,y:50,z:30,dimension:0}}];
+ available(f);f.fire('regal:school:locations',JSON.stringify(schools));f.key();f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',jobs:[],schools}));f.fire(UI+'ready');
+ const d=JSON.parse(f.views[0].calls[0][1]);assert.deepEqual(d.schools,[{category:'A'},{category:'B'}]);
+ f.fire(UI+'mark','fake');assert.deepEqual(f.waypoints,[]);f.fire(UI+'mark','B');assert.deepEqual(f.waypoints,[[40,50]]);
+ f.player.position=schools[1].office;assert.equal(f.sample(),true);f.sample.interact();const req=f.requests.at(-1);assert.equal(req[0],'regal:school:officeOpen');
+ f.fire('regal:school:officeResult','wrong',JSON.stringify({status:'ready',schools:[{...schools[1],licensed:false}]}));assert.equal(f.views.length,1);
+ f.fire('regal:school:officeResult',req[1],JSON.stringify({status:'ready',schools:[{...schools[1],licensed:false}]}));f.fire(UI+'ready');assert.equal(JSON.parse(f.views.at(-1).calls[0][1]).mode,'exam');
+ const n=f.requests.length;f.fire(UI+'startExam','A');assert.equal(f.requests.length,n);f.fire(UI+'startExam','B');assert.deepEqual(f.requests.at(-1),['regal:school:officeStart',req[1],'B']);f.fire(UI+'startExam','B');assert.equal(f.requests.length,n+1);
 });

@@ -30,7 +30,7 @@ function options(env,config,shared=false){
     typeof raw!=='string'||raw.length===0||raw.length>16384)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLicenses,schedule=setInterval,shared=null}){
+function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLicenses,schedule=setInterval,shared=null,enableInstructor=false,registerDirectory=false}){
   const configs=normalize(settings);
   if(!configs||shared&&(!shared.fleet||!shared.coordinator)||typeof getStore!=='function'||typeof getContext!=='function'||typeof schedule!=='function'||
     typeof mp?.events?.add!=='function'||typeof mp.events.addCommand!=='function')throw new Error('Invalid school profile');
@@ -66,7 +66,10 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
     const route=configs.find(r=>r.category===arg),c=context(p);
     if(!route||!c||!atKiosk(p,route.bay))return;
     const timestamp=now(),previous=last.get(p);
-    if(!Number.isFinite(timestamp)||requests.has(p)||requests.size>=32||previous!==undefined&&timestamp-previous<1000)return;
+    if(!Number.isFinite(timestamp))return;
+    if(requests.size>=32&&!requests.has(p)){say(p,'Автошкола: все учебные места заняты.');return;}
+    if(requests.has(p)){say(p,'Автошкола: экзамен уже начат.');return;}
+    if(previous!==undefined&&timestamp-previous<1000){say(p,'Автошкола: повторите через секунду.');return;}
     last.set(p,timestamp);
     const lease=coordinator?.acquire(p,'exam');
     if(coordinator&&!lease){say(p,'Автошкола: завершите рабочую операцию или экзамен.');return;}
@@ -121,6 +124,8 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
   mp.events.add('playerDeath',p=>remove(p,true));
   mp.events.add('playerQuit',p=>{remove(p,false);last.delete(p);sequences.delete(p);});
   schedule(()=>pulse().catch(()=>{}),250);
-  return {fleet};
+  let instructors;
+  if(enableInstructor)try{instructors=require('./instructors').install(mp,{settings:configs,getStore,getContext,startExam:command,now,registerDirectory});}catch(_){/* Keep diagnostic /school; no NPC or directory advertised. */}
+  return {fleet,directory:p=>instructors?.directory(p)||[],announce:p=>instructors?.announce(p)};
 }
 module.exports={options,install};

@@ -255,7 +255,7 @@ test('shared profile requires explicit opt-in, both complete closed profiles and
 });
 test('one shared native fleet: exam blocks another entity of character from starting work, then genuine A unlocks scooter; active shift blocks B',async t=>{
   const {c,a}=await fixture(t);const w=world(a),p=w.player(),q=w.player(),f=sharedConfig();
-  w.mp.joaat=k=>({faggio:456,speedo:789,blista:987,s_m_m_postal_01:111})[k];
+  w.mp.joaat=k=>({faggio:456,speedo:789,blista:987,s_m_m_postal_01:111,s_m_m_autoshop_01:112})[k];
   const events=new Map(),commands=new Map(),pulses=new Map(),out=[],chat=[];let clock=1000,service;
   w.mp.events={add:(name,fn)=>events.set(name,[...(events.get(name)||[]),fn]),addCommand:(name,fn)=>commands.set(name,fn)};
   const npc={};w.mp.peds={new:()=>npc,exists:n=>n===npc};
@@ -300,7 +300,7 @@ test('boot binds one fleet to both real installers and fails closed if combined 
   const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),base=path.join(__dirname,'../packages/rp'),source=fs.readFileSync(path.join(base,'index.js'),'utf8'),f=sharedConfig();
   function boot(env){
     const w=world('1'),events=new Map(),commands=new Map(),seen={},npc={};
-    w.mp.joaat=k=>({faggio:456,speedo:789,blista:987,s_m_m_postal_01:111})[k];
+    w.mp.joaat=k=>({faggio:456,speedo:789,blista:987,s_m_m_postal_01:111,s_m_m_autoshop_01:112})[k];
     w.mp.peds={new:()=>npc,exists:n=>n===npc};w.mp.events={add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),addCommand:(n,fn)=>commands.set(n,fn)};
     vm.runInNewContext(source,{mp:w.mp,process:{env},console:{warn(){}},require:k=>{
       if(k==='fs')return {readFileSync:()=>JSON.stringify(f.config)};if(k==='path')return path;
@@ -314,10 +314,36 @@ test('boot binds one fleet to both real installers and fails closed if combined 
     }});
     return {seen,events,commands};
   }
-  const on=boot(f.env),shared=on.seen['./vehicles/shared-activities'];assert.ok(shared);
+  const on=boot({...f.env,REGAL_DRIVING_SCHOOL_NPC_ENABLED:'1'}),shared=on.seen['./vehicles/shared-activities'];assert.ok(shared);
   assert.equal(on.seen['./jobs/transport-session'],shared);assert.equal(on.seen['./driving-school/session'],shared);
-  assert.equal(on.events.get('playerEnterVehicle').length,1);assert.equal(on.commands.has('school'),true);assert.equal(on.events.has('regal:jobs:officeStart'),true);
+  assert.equal(on.events.get('playerEnterVehicle').length,1);assert.equal(on.commands.has('school'),true);assert.equal(on.events.has('regal:jobs:officeStart'),true);assert.equal(on.events.has('regal:school:officeOpen'),true);assert.equal(on.events.has('regal:school:officeStart'),true);
   for(const override of [{REGAL_SHARED_ACTIVITIES_ENABLED:'0'},{REGAL_DELIVERY_TRANSPORT_BAYS:'[]'}]){
     const off=boot({...f.env,...override});assert.equal(off.seen['./vehicles/shared-activities'],undefined);assert.equal(off.commands.has('school'),false);assert.equal(off.events.has('regal:jobs:officeStart'),true);
   }
+});
+
+test('school instructor publishes actual NPC locations and one-use in-person category offer only to selected owner',async t=>{
+  const {c,a}=await fixture(t);const w=world(a),p=w.player(),q=w.player(),f=sharedConfig();
+  const events=new Map(),out=[],start=[],peds=new Set();let now=1000;
+  w.mp.events={add:(n,fn)=>events.set(n,fn)};w.mp.joaat=()=>123;
+  w.mp.peds={new:()=>{const npc={destroy(){peds.delete(this);}};peds.add(npc);return npc;},exists:n=>peds.has(n)};
+  p.call=(n,args)=>out.push({n,args});q.call=p.call;
+  const api=require('../packages/rp/driving-school/instructors').install(w.mp,{settings:f.school,getStore:async()=>({connection:c}),getContext:w.getContext,startExam:async(actor,category)=>start.push([actor,category]),now:()=>now,registerDirectory:true});
+  assert.equal(peds.size,1);assert.equal(api.directory(p).length,2);
+  api.announce(p);assert.ok(out.some(x=>x.n==='regal:school:locations'));
+  const invoke=async(n,actor,...args)=>{now+=1100;await events.get(n)(actor,...args);};
+  await invoke('regal:jobs:request',p,'f3');assert.equal(JSON.parse(out.at(-1).args[1]).schools.length,2);
+  const before=out.length;await invoke('regal:school:officeOpen',p,'far');assert.equal(out.length,before);
+  await earnLicense(c,a,'A');p.position=point(1000);q.position=point(1000);
+  await invoke('regal:school:officeOpen',p,'near');const response=JSON.parse(out.at(-1).args[1]);assert.equal(response.schools.find(x=>x.category==='A').licensed,true);assert.equal(response.schools.find(x=>x.category==='B').licensed,false);
+  await invoke('regal:school:officeStart',q,'near','B');await invoke('regal:school:officeStart',p,'near','A');assert.equal(start.length,0);
+  await invoke('regal:school:officeStart',p,'near','B');assert.deepEqual(start,[[p,'B']]);await invoke('regal:school:officeStart',p,'near','B');assert.equal(start.length,1);
+  peds.clear();assert.deepEqual(api.directory(p),[]);await invoke('regal:school:officeOpen',p,'gone');assert.equal(start.length,1);
+});
+
+test('school instructor native failure retracts partial NPC creation and never advertises a fake directory',()=>{
+ const {school}=sharedConfig();const settings=[school[0],{...school[1],bay:{...school[1].bay,kiosk:point(1200),slot:point(1192)},points:[point(1192),point(1167),point(1142)]}];
+ const events=new Map(),created=new Set();let calls=0;
+ const mp={events:{add:(n,f)=>events.set(n,f)},joaat:()=>1,Vector3:class{},peds:{new:()=>{if(++calls===2)throw Error('native');const npc={destroy(){created.delete(this);}};created.add(npc);return npc;},exists:n=>created.has(n)}};
+ assert.throws(()=>require('../packages/rp/driving-school/instructors').install(mp,{settings,getStore:async()=>{},getContext:()=>null,startExam:()=>{}}));assert.equal(created.size,0);assert.equal(events.size,0);
 });

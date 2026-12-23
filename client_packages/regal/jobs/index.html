@@ -1,11 +1,19 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Работы • Курьер</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
 <body><main aria-modal="true" role="dialog" aria-labelledby="title" class="panel">
-  <header class="brand"><span>REGAL</span><strong>DELIVERY</strong></header>
+  <header class="brand"><span>REGAL</span><strong id="brand-label">DELIVERY</strong></header>
+  <nav class="section-tabs" id="tabs" hidden><button type="button" id="tab-work">Работы</button><button type="button" id="tab-important">Важное</button></nav>
   <button type="button" class="escape" id="close" aria-label="Закрыть">ESC</button>
   <h1 id="title">Курьер</h1>
   <p id="description">Забирайте заказы на складе<br>и доставляйте их по городу.</p>
   <div class="office" id="office" hidden><img src="office-map.webp" width="1024" height="1024" alt="Схематическое изображение городской карты"><button class="office-label" id="native-map" type="button" disabled hidden>Открыть карту GTA</button><small class="map-note">Иллюстрация • реальные точки в GTA</small></div>
+  <section id="school-panel" class="school-panel" hidden>
+    <h2 id="school-heading">Категория экзамена</h2>
+    <button type="button" id="category-A" class="category" hidden disabled aria-pressed="false"><b>A</b><strong>Мотоциклы и скутеры</strong><small>Права на скутер и мотоцикл</small><span></span></button>
+    <button type="button" id="category-B" class="category" hidden disabled aria-pressed="false"><b>B</b><strong>Легковые автомобили</strong><small>Права на легковые автомобили</small><span></span></button>
+    <p id="school-help" hidden>Перед экзаменом необходимо завершить рабочую смену.</p>
+    <button type="button" id="school-map" class="school-map" hidden disabled>Открыть карту GTA</button>
+  </section>
   <p id="status" role="status">Загрузка…</p>
   <button class="primary" id="mark" type="button" disabled hidden>Отметить офис на карте</button>
 </main></body></html>
