@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "REGAL CONSTRUCTION: F3 каталог",
-  "detail": "PR №81 в main: 391 тест и CI PostgreSQL/Node 14. F3 по Figma, маршрут к прорабу, 4 разрешения. Далее E/GPS и интерфейс смены. Курьер ждёт GTA-приёмку.",
-  "updatedAt": "2026-12-23T21:08:15.878Z"
+  "phase": "testing",
+  "task": "REGAL CONSTRUCTION: клиентская сессия",
+  "detail": "Проверяю коррелированные действия, GPS, восстановление и пассивный renderer. Игровые HUD и E будут подключены с CEF; флаги закрыты.",
+  "updatedAt": "2026-12-23T22:02:55.689Z"
 }
