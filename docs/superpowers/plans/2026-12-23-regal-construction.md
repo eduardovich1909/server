@@ -74,3 +74,19 @@
   shift/task/build/payout. Test coordinate rejection and standalone validity.
 - Next bounded slice: F3 directory, passive client renderer bundle and
   context E/GPS, then CEF. No claims of native GTA acceptance.
+
+### F3 directory slice
+- Server construction `directory(p)` only if selected, alive, exact foreman,
+  same dimension; one shared `regal:jobs:request` via courier directory with
+  dynamic construction provider; standalone uses same listing function, no
+  duplicate school handler. Optional uniform boolean reflects real configured kit.
+- Client validates at most two known unique job IDs, keeps courier no-arg
+  navigation compatibility, routes construction via exact string ID only,
+  current snapshot and dimension; existing school category contract unchanged.
+- CEF existing jobs screen adds profession switch (only when both present) and
+  builder view based on approved Figma 2:9. No fake raster/background, native
+  GTA map fallback, Inter and #D6293E. Existing courier view keeps lime and map.
+  Read-only browser screenshots of standalone/mixed at four sizes, test actual
+  buttons with mocked bridge; no real GTA claim.
+- Next: actual E/GPS construction client adapter and renderer registration,
+  then foreman/HUD/report CEF; flags remain false.

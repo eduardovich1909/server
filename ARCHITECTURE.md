@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## Общий каталог работ
+
+jobs/directory.js installListing регистрирует один F3 handler. Доставка использует dynamic getConstruction, standalone строительство тот же handler без склада/школы. Construction directory проверяет точный native foreman, selected, health и dimension; public uniform boolean только конфигурация. Client retains courier no-arg and school A/B, construction exact ID, current server point and native route.
+
+
 ## Составной серверный профиль строителя
 
 construction-profile.js допускает standalone (createCoordinator без fleet) или уже установленные валидированные shared delivery/school/warehouse/transport (один существующий coordinator/fleet). Проверка всех рабочих точек против конфликтующих взаимодействий/парковок/спавнов и school checkpoints до native foreman. Ошибка builder не публикует его события/точки и не отключает прежний профиль. После выбора персонажа — announce и refresh после appearance; onApplied подключает свой uniform layer. В release manifest false.
