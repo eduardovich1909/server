@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "testing",
+  "phase": "done",
   "task": "REGAL CONSTRUCTION: прораб и отчёт",
-  "detail": "Три экрана по утверждённому Figma, реальные XP/форма/отчёт. Браузер 4 разрешения пройден; проверяю полную регрессию. GTA ещё не проверена.",
-  "updatedAt": "2026-12-23T23:04:12.353Z"
+  "detail": "PR №83 в main: 401 тест и CI PostgreSQL/Node 14. Три экрана Figma проверены в 4 разрешениях; далее HUD и одна E. GTA-приёмка ожидается.",
+  "updatedAt": "2026-12-23T23:08:30.138Z"
 }
