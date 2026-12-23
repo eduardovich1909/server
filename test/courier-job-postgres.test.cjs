@@ -7,7 +7,7 @@ const {connect}=require('../packages/rp/characters/database');
 const {readCash}=require('../packages/rp/economy/cash');
 const {prepareCourier,startDelivery,finishDelivery,activeDelivery}=require('../packages/rp/jobs/courier');
 const {prepareShifts,startShift,activeShift,endShift,startVehicleShift,endVehicleShift}=require('../packages/rp/jobs/shifts');
-const {prepareParcels,startParcel,activeParcel,finishParcel,professionXp,markFragileDamaged}=require('../packages/rp/jobs/parcels');
+const {prepareParcels,startParcel,activeParcel,finishParcel,professionXp,markFragileDamaged,startBatch,activeBatch,finishBatchParcel}=require('../packages/rp/jobs/parcels');
 const {snapshot}=require('../packages/rp/inventory/move');
 const url=process.env.REGAL_DISPOSABLE_COURIER_PG_URL,config={bind:'127.0.0.1',announce:false};
 const route={id:'fixture',pickup:{x:0,y:0,z:0,dimension:0},dropoff:{x:100,y:0,z:0,dimension:0},reward:'250',minSeconds:30,maxSeconds:900};
@@ -103,9 +103,32 @@ test('real PostgreSQL: only one active job and one payment across independent co
     assert.equal(await professionXp(d,'driver',driver),'110');
     assert.equal(await readCash(d,'driver',driver),'600');
     assert.equal((await snapshot(c,'driver',driver)).items.length,0);
+    // Earn rank through actual payout, then race two independent batch issuers
+    // and repeat one address payment from separate connections.
+    const rankJob={...ride,jobId:'6'.repeat(32)};
+    assert.equal((await startParcel(c,rankJob,{...route,xp:290},()=>player(route.pickup),()=>true)).code,'started');
+    await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[rankJob.jobId]);
+    assert.equal((await finishParcel(d,rankJob,()=>player(route.dropoff))).code,'paid');
+    const req={...ride,batchId:'7'.repeat(32)};
+    const lines=['8','9','0'].map((k,i)=>({jobId:k.repeat(32),route:{...route,id:'batch_'+i,type:'parcel',xp:10,dropoff:{...route.dropoff,x:100+i*100},reward:'100'}}));
+    const batchStarts=await Promise.all([startBatch(c,req,lines,()=>player(route.pickup),()=>true),startBatch(d,req,lines,()=>player(route.pickup),()=>true)]);
+    assert.deepEqual(batchStarts.map(r=>r.code).sort(),['active','started']);
+    assert.equal(batchStarts[0].batch.batchId,batchStarts[1].batch.batchId);
+    assert.equal((await snapshot(c,'driver',driver)).items.length,3);
+    assert.equal((await activeBatch(d,'driver',driver,ride.shiftId)).jobs.length,3);
+    assert.equal((await startDelivery(d,{...ride,jobId:'c'.repeat(32)},route,()=>player(route.pickup))).code,'busy');
+    await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE batch_id=$1",[req.batchId]);
+    for(const i of [2,0,1]){
+      const q={...req,jobId:lines[i].jobId},where=()=>player(lines[i].route.dropoff);
+      const paid=await Promise.all([finishBatchParcel(c,q,where),finishBatchParcel(d,q,where)]);
+      assert.deepEqual(paid.map(r=>r.code).sort(),['paid','replayed']);assert.deepEqual(paid[0].receipt,paid[1].receipt);
+    }
+    assert.equal(await activeBatch(d,'driver',driver,ride.shiftId),null);
+    assert.equal(await professionXp(c,'driver',driver),'430');
+    assert.equal((await snapshot(c,'driver',driver)).items.length,0);
     const returns=await Promise.all([endVehicleShift(c,ride,back),endVehicleShift(d,ride,back)]);
     assert.deepEqual(returns.map(r=>r.code).sort(),['ended','replayed']);assert.equal(returned,1);
-    assert.deepEqual(returns[0].report,returns[1].report);assert.equal(returns[0].report.earned,'600');
+    assert.deepEqual(returns[0].report,returns[1].report);assert.equal(returns[0].report.earned,'1150');
     assert.equal(await activeShift(c,'driver',driver),null);
 
   }finally{await Promise.all([x.close(),y.close()]);}
