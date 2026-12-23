@@ -104,6 +104,9 @@ function createTemporaryFleet(mp,{catalog,getContext,now=Date.now,limit=64}){
     const r=byPlayer.get(p);
     return !!r&&r.vehicle===v&&r.config.id===key&&live(r);
   }
+  function clearFor(p){
+    const c=context(p);return !!c&&!byPlayer.has(p)&&!byCharacter.has(c.characterId);
+  }
   function entryAllowed(p,v,seat){
     for(const r of byPlayer.values())if(r.vehicle===v&&status(r)==='present')return r.player===p&&seat===0&&live(r);
     return null; // No authority over personal or unrelated vehicles.
@@ -138,6 +141,6 @@ function createTemporaryFleet(mp,{catalog,getContext,now=Date.now,limit=64}){
       else if(r.state==='retiring')cleanup(r);
     }
   }
-  return {allocate,owns,entryAllowed,returnVehicle,revoke,sweep};
+  return {allocate,owns,clearFor,entryAllowed,returnVehicle,revoke,sweep};
 }
 module.exports={createTemporaryFleet};

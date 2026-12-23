@@ -19,9 +19,10 @@ const receipt=r=>({jobId:r.jobId,reward:r.reward,xp:r.xp,balanceAfter:r.balanceA
 const row=async(t,sql,args)=>(await t.query('SELECT '+fields+' FROM regal_courier_jobs j '+sql,args)).rows[0];
 const byId=(t,id)=>row(t,'WHERE j.job_id=$1',[id]);
 const slotFor=async(t,id,jobId)=>(await t.query('SELECT slot FROM regal_inventory_slots WHERE character_id=$1 AND parcel_job_id=$2 AND item_key=$3 AND quantity=1',[id,jobId,ITEM])).rows[0];
-const activeShift=async(t,i)=>Boolean((await t.query("SELECT 1 FROM regal_delivery_shifts WHERE shift_id=$1 AND character_id=$2 AND state='active'",[i.shiftId,i.characterId])).rows[0]);
+const activeShift=async(t,i)=>(await t.query("SELECT transport FROM regal_delivery_shifts WHERE shift_id=$1 AND character_id=$2 AND state='active'",[i.shiftId,i.characterId])).rows[0];
 const rollbackPosition=Symbol('native player no longer at job');
-async function guardedTransaction(c,fn){try{return await c.tx(fn);}catch(e){if(e===rollbackPosition)return {code:'position'};throw e;}}
+const rollbackTransport=Symbol('assigned service vehicle no longer available');
+async function guardedTransaction(c,fn){try{return await c.tx(fn);}catch(e){if(e===rollbackPosition)return {code:'position'};if(e===rollbackTransport)return {code:'transportRequired'};throw e;}}
 async function prepareParcels(c){
   await prepareShifts(c);
   // Prepare existing containers (not their gameplay flags) for explicit DB constraints.
@@ -41,12 +42,15 @@ async function expireAttachedLocked(t,id){
   await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE character_id=$1 AND delivery_shift_id IS NOT NULL AND state='active' AND clock_timestamp()>=started_at+max_seconds*interval '1 second'",[id]);
   await t.query("DELETE FROM regal_inventory_slots s WHERE s.character_id=$1 AND s.parcel_job_id IN (SELECT job_id FROM regal_courier_jobs WHERE character_id=$1 AND delivery_shift_id IS NOT NULL AND state='expired')",[id]);
 }
-async function startParcel(c,input,route,current){
+async function startParcel(c,input,route,current,serviceAvailable){
   if(!valid(input)||!validTerms(route)||typeof current!=='function')return {code:'invalid'};
   const r={...route,pickup:point(route.pickup),dropoff:point(route.dropoff)};
   return guardedTransaction(c,async t=>{
     const id=input.characterId;
-    if(await lockInventory(t,input.owner,id)===null||!await activeShift(t,input))return {code:'denied'};
+    if(await lockInventory(t,input.owner,id)===null)return {code:'denied'};
+    const shift=await activeShift(t,input);if(!shift)return {code:'denied'};
+    const assigned=()=>shift.transport==='walk'||typeof serviceAvailable==='function'&&serviceAvailable(input.shiftId,shift.transport)===true;
+    if(!assigned())return {code:'transportRequired'};
     if(!at(current,r.pickup))return {code:'position'};
     const prior=await byId(t,input.jobId);
     if(prior&&(prior.characterId!==id||prior.shiftId!==input.shiftId))return {code:'conflict'};
@@ -64,12 +68,15 @@ async function startParcel(c,input,route,current){
     const vacant=(await t.query('SELECT n::int AS slot FROM generate_series(1,100) AS g(n) WHERE NOT EXISTS (SELECT 1 FROM regal_inventory_slots s WHERE s.character_id=$1 AND s.slot=g.n) ORDER BY n LIMIT 1',[id])).rows[0];
     if(!vacant)return {code:'full'};
     if(!at(current,r.pickup))return {code:'position'};
+    if(!assigned())return {code:'transportRequired'};
     const inserted=(await t.query('INSERT INTO regal_courier_jobs(job_id,character_id,route_id,destination,reward,min_seconds,max_seconds,delivery_shift_id,delivery_xp) VALUES($1,$2,$3,$4::jsonb,$5::bigint,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING job_id',[input.jobId,id,r.id,JSON.stringify(r.dropoff),r.reward,r.minSeconds,r.maxSeconds,input.shiftId,r.xp])).rows[0];
     if(!inserted)return {code:'conflict'};
     await t.query('INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity,parcel_job_id,parcel_shift_id) VALUES($1,$2,$3,1,$4,$5)',[id,vacant.slot,ITEM,input.jobId,input.shiftId]);
     if(!at(current,r.pickup))throw rollbackPosition;
+    if(!assigned())throw rollbackTransport;
     const stored=await byId(t,input.jobId);
     if(!at(current,r.pickup))throw rollbackPosition;
+    if(!assigned())throw rollbackTransport;
     return {code:'started',job:job(stored)};
   });
 }
