@@ -27,7 +27,7 @@
     offers=d.offers;batches=Array.isArray(d.batches)?d.batches:[];pending=false;
     $('rank').textContent=Object.prototype.hasOwnProperty.call(labels,d.rank)?labels[d.rank]:'—';
     if(!offers.some(o=>o.routeId===selected)&&!currentBatch())selected=offers[0]?.routeId??(batchChoice()?'batch:'+batchChoice().groupId:null);
-    const message={monitorRequired:'Нужен исправный служебный транспорт.',rankRequired:'Нужен более высокий ранг.',licenseRequired:'Нужна действующая категория прав.',full:'Нет свободного места в личном инвентаре.',busy:'Сначала завершите действующий заказ.',invalid:'Рейс недоступен.',position:'Подойдите к зоне выдачи.',missing:'Не найдена посылка. Обратитесь к диспетчеру.',conflict:'Повторите попытку.',unavailable:'Нет связи со складом.',denied:'Нет доступа к заказу.'}[d.error];
+    const message={recipientUnavailable:'Получатель сейчас недоступен.',monitorRequired:'Нужен исправный служебный транспорт.',rankRequired:'Нужен более высокий ранг.',licenseRequired:'Нужна действующая категория прав.',full:'Нет свободного места в личном инвентаре.',busy:'Сначала завершите действующий заказ.',invalid:'Рейс недоступен.',position:'Подойдите к зоне выдачи.',missing:'Не найдена посылка. Обратитесь к диспетчеру.',conflict:'Повторите попытку.',unavailable:'Нет связи со складом.',denied:'Нет доступа к заказу.'}[d.error];
     $('status').dataset.error=message?'1':'';
     $('status').textContent=message||(offers.length?'Доступна одна посылка за выезд.':'Нет доступных заказов.');draw();
   }

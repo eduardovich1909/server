@@ -39,6 +39,8 @@ with sync_playwright() as p:
         page.evaluate("window.events['regal:deliveryWarehouseUI:pending']()");assert page.locator('#start').is_disabled()
         page.evaluate("window.events['regal:deliveryWarehouseUI:state'](JSON.stringify({offers:[{routeId:'docs',type:'documents',reward:'120',xp:5,address:'Адрес стенда'}],error:'full'}))")
         assert 'Нет свободного места' in page.locator('#status').inner_text()
+        page.evaluate("window.events['regal:deliveryWarehouseUI:state'](JSON.stringify({offers:[{routeId:'docs',type:'documents',reward:'120',xp:5,address:'Адрес стенда'}],error:'recipientUnavailable'}))")
+        assert page.locator('#status').inner_text()=='Получатель сейчас недоступен.'
         page.keyboard.press('Escape');assert page.evaluate("window.sent.some(x=>x[0]==='regal:deliveryWarehouseUI:close')")
         assert not errors,errors;page.close()
         page=browser.new_page(viewport={'width':w,'height':h},device_scale_factor=1,bypass_csp=True);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.add_init_script(mock)
@@ -60,6 +62,10 @@ with sync_playwright() as p:
         page.evaluate("window.events['regal:hud:context'](JSON.stringify({delivery:{kind:'interrupted',jobId:'a'.repeat(32),address:'Хавик-авеню, 42',type:'parcel',reward:'180',xp:5,distance:0,near:false,route:true}}))")
         assert page.locator('#delivery-detail').inner_text()=='Передача прервана'
         assert not page.locator('#delivery-action').is_visible() and not page.locator('#delivery-paid').is_visible()
+        page.evaluate("window.events['regal:hud:context'](JSON.stringify({delivery:{kind:'recipientUnavailable',jobId:'a'.repeat(32),address:'Хавик-авеню, 42',type:'parcel',reward:'180',xp:5,distance:0,near:true,route:true}}))")
+        assert page.locator('#delivery-detail').inner_text()=='Получатель недоступен'
+        assert not page.locator('#delivery-action').is_visible() and not page.locator('#delivery-paid').is_visible()
+        page.screenshot(path=str(OUT/f'recipient-unavailable-{w}x{h}.png'))
         page.evaluate("window.events['regal:hud:context'](JSON.stringify({delivery:{kind:'damaged',jobId:'a'.repeat(32),near:false}}))")
         assert page.locator('#delivery-address').inner_text()=='Посылка повреждена'
         assert page.locator('#delivery-price').inner_text()=='' and not page.locator('#delivery-paid').is_visible() and not page.locator('#delivery-action').is_visible()

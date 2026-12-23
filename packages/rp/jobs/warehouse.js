@@ -8,6 +8,7 @@ const {activeShift}=require('./shifts');
 const {routeScope,cityDenial,readProgression}=require('./progression');
 const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel}=require('./parcels');
 const {createFragileMonitor}=require('./fragile-monitor');
+const {recipientPoints,createRecipients}=require('./recipients');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const HANDOFF_MS=1400,HANDOFF_TICK=100;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -72,11 +73,20 @@ function options(env,config,office){
   if(batchEnabled&&(typeof groups!=='string'||groups.length===0||groups.length>16384))return null;
   const rateConfig=env.REGAL_DELIVERY_RATES;
   if(pricingEnabled&&(typeof rateConfig!=='string'||rateConfig.length===0||rateConfig.length>2048))return null;
-  try{return normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled,batchEnabled,batchEnabled?JSON.parse(groups):[],pricingEnabled,pricingEnabled?JSON.parse(rateConfig):null);}catch(_){return null;}
+  try{
+    const settings=normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled,batchEnabled,batchEnabled?JSON.parse(groups):[],pricingEnabled,pricingEnabled?JSON.parse(rateConfig):null);
+    const recipientEnabled=env.REGAL_DELIVERY_RECIPIENT_NPC_ENABLED==='1';
+    return settings&&(!recipientEnabled||recipientPoints(settings,configured))?Object.freeze({...settings,recipientEnabled}):null;
+  }catch(_){return null;}
 }
 function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
   const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true,configured?.batchEnabled===true,configured?.batches,configured?.pricingEnabled===true,configured?.rates);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
+  const recipients=configured.recipientEnabled===true?createRecipients(mp,warehouse):null;
+  const recipientReady=destination=>!recipients||recipients.available(destination);
+  const routesReady=routes=>routes.every(r=>recipientReady(r.dropoff));
+  const withRecipients=(current,ready)=>()=>ready()?current():null;
+  const recipientResult=(result,ready)=>result.code==='position'&&!ready()?{code:'recipientUnavailable'}:result;
   const requests=new WeakMap();let initialization;
   const offer=r=>({routeId:r.id,type:r.type,address:r.address,reward:r.reward,xp:r.xp,...(r.scope==='city'?{scope:'city'}:{})});
   const routeById=new Map(warehouse.routes.map(r=>[r.id,r]));
@@ -121,6 +131,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
   async function handoff(p,key,jobId,destination,current){
     const origin=interactionOrigin(current());
     const present=()=>{const location=interactionOrigin(current());return isWithin(location,destination,3)&&isWithin(location,origin,1);};
+    if(!recipientReady(destination))return {code:'recipientUnavailable'};
     if(!present())return {code:'interrupted'};
     if(typeof p.playAnimation!=='function'||typeof p.stopAnimation!=='function')return {code:'animationUnavailable'};
     let started=false,result={code:'ready'};
@@ -128,12 +139,13 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
       if(p.playAnimation('mp_common','givetake1_a',8,48)===false)return {code:'animationUnavailable'};started=true;
       p.call(NS+'handoff',[key,JSON.stringify({jobId,durationMs:HANDOFF_MS})]);
       for(let elapsed=0;elapsed<HANDOFF_MS;elapsed+=HANDOFF_TICK){
-        await pause(HANDOFF_TICK);if(!present()){result={code:'interrupted'};break;}
+        await pause(HANDOFF_TICK);if(!recipientReady(destination)){result={code:'recipientUnavailable'};break;}if(!present()){result={code:'interrupted'};break;}
       }
     }catch(_){result={code:'animationUnavailable'};}
     finally{
       if(started&&current())try{if(p.stopAnimation()===false)result={code:'animationUnavailable'};}catch(_){result={code:'animationUnavailable'};}
     }
+    if(result.code==='ready'&&!recipientReady(destination))return {code:'recipientUnavailable'};
     if(result.code==='ready'&&!present())return {code:'interrupted'};
     return result;
   }
@@ -164,34 +176,39 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
         if(action==='open'&&result.code==='ready'){
           const profile=await readProgression(db,identity.owner,identity.characterId);
           if(!profile||!near(current())||!assigned()){result={code:'unavailable'};return;}
-          result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>r.type==='fragile'?!cityDenial(profile,shift.transport)&&monitor.available(p,{...identity,shiftId:shift.shiftId},shift.transport):r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer),...(warehouse.batchEnabled?{batches:warehouse.batches.filter(g=>eligible(g,profile,shift)).map(batchOffer)}:{})};
+          result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>recipientReady(r.dropoff)).filter(r=>r.type==='fragile'?!cityDenial(profile,shift.transport)&&monitor.available(p,{...identity,shiftId:shift.shiftId},shift.transport):r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer),...(warehouse.batchEnabled?{batches:warehouse.batches.filter(g=>routesReady(g.routes)&&eligible(g,profile,shift)).map(batchOffer)}:{})};
         }
       }else if(action==='batchStart'){
         const group=batchById.get(arg);
         if(!group){result={code:'invalid'};return;}
+        const ready=()=>routesReady(group.routes);if(!ready()){result={code:'recipientUnavailable'};return;}
         const input={...identity,shiftId:shift.shiftId,batchId:randomBytes(16).toString('hex')};
         const items=group.routes.map(route=>({route,jobId:randomBytes(16).toString('hex')}));
-        result=await startBatch(db,input,items,current,assigned);
+        result=recipientResult(await startBatch(db,input,items,withRecipients(current,ready),assigned),ready);
         if(result.batch)result={...result,batch:decorateBatch(result.batch)};
       }else if(action==='start'){
         const r=routeById.get(arg);
         if(!r){result={code:'invalid'};return;}
+        const ready=()=>recipientReady(r.dropoff);if(!ready()){result={code:'recipientUnavailable'};return;}
+        const guarded=withRecipients(current,ready);
         const input={...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')};
         if(r.type==='fragile'){
           monitor.track(p,input,shift.transport,r.maxSeconds*1000,false);
           try{
-            result=await startParcel(db,input,r,current,assigned,warehouse.cityEnabled,(id,s,mode)=>monitor.ready(p,id,s,mode));
+            result=await startParcel(db,input,r,guarded,assigned,warehouse.cityEnabled,(id,s,mode)=>monitor.ready(p,id,s,mode));
             if(result.code==='started')monitor.commit(input.jobId,input.shiftId);
           }finally{if(result.code!=='started')monitor.drop(input.jobId,input.shiftId);}
-        }else result=await startParcel(db,input,r,current,assigned,warehouse.cityEnabled);
+        }else result=await startParcel(db,input,r,guarded,assigned,warehouse.cityEnabled);
 
+        result=recipientResult(result,ready);
         if(result.job)result={...result,job:decorate(result.job)};
       }else if(action==='batchFinish'){
         const input={...identity,shiftId:shift.shiftId,batchId:arg,jobId:line};
         result=await prepareBatchHandoff(db,input,current);
         if(result.code==='ready'){
-          result=await handoff(p,key,line,result.destination,current);
-          if(result.code==='ready')result=await finishBatchParcel(db,input,current);
+          const destination=result.destination,ready=()=>recipientReady(destination);
+          result=await handoff(p,key,line,destination,current);
+          if(result.code==='ready')result=recipientResult(await finishBatchParcel(db,input,withRecipients(current,ready)),ready);
         }
         if(['paid','replayed','expired'].includes(result.code))try{
           const next=await state(db,identity,shift,assigned,p,current);
@@ -206,7 +223,8 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
         if(result.code==='ready'){
           const destination=result.destination;
           result=await handoff(p,key,arg,destination,current);
-          if(result.code==='ready')result=await finishParcel(db,input,current,intact);
+          const ready=()=>recipientReady(destination);
+          if(result.code==='ready')result=recipientResult(await finishParcel(db,input,withRecipients(current,ready),intact),ready);
         }
         if(['paid','replayed','expired','damaged'].includes(result.code))try{
           monitor.drop(arg,shift.shiftId);

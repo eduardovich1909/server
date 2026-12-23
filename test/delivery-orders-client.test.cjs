@@ -152,3 +152,9 @@ test('native map uses only a selected current batch address, not a CEF-supplied 
  f.fire(BUI+'map',batchId,batchJobs[1].jobId);assert.equal(opened,1);assert.equal(f.sample().jobId,batchJobs[1].jobId);
  f.fire('regal:auth:open');assert.equal(f.blips.at(-1).destroyed,true);
 });
+test('unavailable physical recipient keeps the selected order and route without a fictitious receipt',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;
+ f.sample();f.sample.interact();f.reply({code:'recipientUnavailable'});
+ assert.equal(f.sample().kind,'recipientUnavailable');assert.equal(f.sample().jobId,job.jobId);assert.equal(f.sample().route,true);
+ f.advance(2300);assert.equal(f.sample().kind,'delivery');
+});

@@ -114,3 +114,31 @@ test('priced warehouse group keeps exact issued address credits after reload, re
  assert.equal(await parcels.professionXp(c,'alice',a),'420');assert.equal((await snapshot(c,'alice',a)).items.length,0);
  const ended=await endVehicleShift(c,shift,{authorize:assigned,returned:assigned});assert.equal(ended.report.deliveries,3);assert.equal(ended.report.earned,'425');
 });
+test('physical recipients gate the entire batch issue and only the selected unpaid address, including rollback',async t=>{
+ const {c,a,shift,age,earn}=await fixture(t);await earn(400,3);
+ const {nativeRecipients}=require('./recipient-native-fixture.cjs'),n=nativeRecipients(),events=new Map(),output=[];let tick=1000,stop=0;
+ const group={id:'senior_batch',routes:items().map((i,n)=>({...i.route,address:'Пункт '+(n+1)}))};
+ const base={pickup:point(0),routes:[{...route(1),id:'normal',type:'documents',address:'Стенд'}],batchEnabled:true,batches:[group],recipientEnabled:true};
+ const p={health:100,dimension:0,position:point(0),playAnimation(){},stopAnimation(){stop++;},call:(name,args)=>{if(name==='regal:delivery:result')output.push(JSON.parse(args[1]));}};
+ require('../packages/rp/jobs/warehouse').install({...n.native,events:{add:(name,fn)=>events.set(name,fn)}},{warehouse:base,getStore:async()=>({connection:c}),getContext:q=>q===p?{owner:'alice',characterId:a}:null,getService:()=>({hasAssignment:()=>true}),now:()=>tick,pause:async()=>{},schedule:()=>{}});
+ const invoke=async(action,...args)=>{tick+=1100;await events.get('regal:delivery:'+action)(p,...args);return output.at(-1);};
+ assert.equal(n.created.length,3);const third=n.created[2],second=n.created[1];
+ n.entities.delete(third.id);assert.equal((await invoke('open','missing')).batches.length,0);
+ assert.equal((await invoke('batchStart','stale',group.id)).code,'recipientUnavailable');
+ n.entities.set(third.id,third);
+ const tx=c.tx;c.tx=fn=>tx(t=>fn({query:async(sql,...args)=>{
+  const result=await t.query(sql,...args);if(sql.startsWith('INSERT INTO regal_inventory_slots'))n.entities.delete(third.id);return result;
+ }}));
+ assert.equal((await invoke('batchStart','rollback',group.id)).code,'recipientUnavailable');
+ assert.equal((await snapshot(c,'alice',a)).items.length,0);assert.equal(await parcels.activeBatch(c,'alice',a,shift.shiftId),null);
+ c.tx=tx;n.entities.set(third.id,third);
+ const batch=(await invoke('batchStart','issue',group.id)).batch;assert.equal(batch.jobs.length,3);
+ for(const j of batch.jobs)await age(j.jobId);
+ n.entities.delete(second.id);p.position=batch.jobs[1].destination;
+ assert.equal((await invoke('batchFinish','missing',batch.batchId,batch.jobs[1].jobId)).code,'recipientUnavailable');assert.equal(stop,0);
+ p.position=batch.jobs[2].destination;assert.equal((await invoke('batchFinish','third',batch.batchId,batch.jobs[2].jobId)).code,'paid');assert.equal(stop,1);
+ assert.equal(await readCash(c,'alice',a),'200');assert.equal((await snapshot(c,'alice',a)).items.length,2);
+ assert.equal((await invoke('sync','restore')).batch.jobs.length,2);
+ n.entities.set(second.id,second);p.position=batch.jobs[1].destination;
+ assert.equal((await invoke('batchFinish','second',batch.batchId,batch.jobs[1].jobId)).code,'paid');assert.equal(await readCash(c,'alice',a),'300');
+});
