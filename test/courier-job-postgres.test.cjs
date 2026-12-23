@@ -6,7 +6,7 @@ const {testConfig}=require('../packages/rp/characters/domain');
 const {connect}=require('../packages/rp/characters/database');
 const {readCash}=require('../packages/rp/economy/cash');
 const {prepareCourier,startDelivery,finishDelivery,activeDelivery}=require('../packages/rp/jobs/courier');
-const {prepareShifts,startShift,activeShift,endShift}=require('../packages/rp/jobs/shifts');
+const {prepareShifts,startShift,activeShift,endShift,startVehicleShift,endVehicleShift}=require('../packages/rp/jobs/shifts');
 const {prepareParcels,startParcel,activeParcel,finishParcel,professionXp}=require('../packages/rp/jobs/parcels');
 const {snapshot}=require('../packages/rp/inventory/move');
 const url=process.env.REGAL_DISPOSABLE_COURIER_PG_URL,config={bind:'127.0.0.1',announce:false};
@@ -61,6 +61,34 @@ test('real PostgreSQL: only one active job and one payment across independent co
     assert.deepEqual(ended.map(r=>r.code).sort(),['ended','replayed']);assert.deepEqual(ended[0].report,ended[1].report);
     endedShift=ended.find(r=>r.code==='ended');assert.equal(endedShift.report.deliveries,1);assert.equal(endedShift.report.earned,'250');assert.equal(endedShift.report.xp,'5');
     assert.equal(await readCash(d,'alice',id),'500'); // legacy payout is excluded from shift report, not from balance
+
+    // New independent owner with a genuinely observed category A exam. Exercise
+    // motorized shift + protected parcel and return across PostgreSQL pools.
+    const {prepareLicenses,createExamRegistry}=require('../packages/rp/driving-school/licenses');
+    await prepareLicenses(c);
+    const driver=(await a.create('driver','courier-driver','Павел','Романов')).id;
+    const point=x=>({x,y:0,z:30,dimension:0});let tick=1000;
+    const ped={health:100,position:point(0),dimension:0,seat:0},car={model:123,position:ped.position,dimension:0,velocity:{x:0,y:0,z:0},bodyHealth:1000,engineHealth:1000,getOccupant:()=>ped};ped.vehicle=car;
+    const registry=createExamRegistry(c,{routes:[{id:'courier-license',category:'A',modelHash:123,maxSeconds:90,points:[point(0),point(25),point(50)]}],getContext:()=>({owner:'driver',characterId:driver}),ownsExamVehicle:(p,v)=>p===ped&&v===car,now:()=>tick});
+    assert.equal((await registry.begin(ped,car,'courier-license')).code,'started');
+    let exam;for(let xx=5;xx<=50;xx+=5){tick+=500;ped.position=car.position=point(xx);car.velocity.x=xx===50?0:10;exam=await registry.pulse(ped);}
+    assert.equal(exam.code,'passed');
+    const transport=key=>({owner:'driver',characterId:driver,shiftId:key.repeat(32),transport:'scooter'});
+    const opts={authorize:()=>true,assigned:()=>true};
+    const rides=await Promise.all([startVehicleShift(c,transport('1'),opts),startVehicleShift(d,transport('2'),opts)]);
+    assert.deepEqual(rides.map(r=>r.code).sort(),['active','started']);
+    const ride={...transport('1'),shiftId:rides[0].shift.shiftId},rideJob={...ride,jobId:'3'.repeat(32)};
+    assert.equal((await startParcel(c,rideJob,{...route,xp:5},()=>player(route.pickup))).code,'transportRequired');
+    assert.equal((await startParcel(c,rideJob,{...route,xp:5},()=>player(route.pickup),()=>true)).code,'started');
+    assert.equal((await endShift(d,ride)).code,'returnRequired');
+    let returned=0;const back={authorize:()=>true,returned:()=>{returned++;return true;}};
+    assert.equal((await endVehicleShift(d,ride,back)).code,'busy');assert.equal(returned,0);
+    await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[rideJob.jobId]);
+    assert.equal((await finishParcel(d,rideJob,()=>player(route.dropoff))).code,'paid');
+    const returns=await Promise.all([endVehicleShift(c,ride,back),endVehicleShift(d,ride,back)]);
+    assert.deepEqual(returns.map(r=>r.code).sort(),['ended','replayed']);assert.equal(returned,1);
+    assert.deepEqual(returns[0].report,returns[1].report);assert.equal(returns[0].report.earned,'250');
+    assert.equal(await activeShift(c,'driver',driver),null);
 
   }finally{await Promise.all([x.close(),y.close()]);}
   const reboot=connect(url,config);
