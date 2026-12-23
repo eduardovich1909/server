@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "testing",
+  "phase": "done",
   "task": "REGAL CONSTRUCTION: клиентская сессия",
-  "detail": "Проверяю коррелированные действия, GPS, восстановление и пассивный renderer. Игровые HUD и E будут подключены с CEF; флаги закрыты.",
-  "updatedAt": "2026-12-23T22:02:55.689Z"
+  "detail": "PR №82 в main: 397 тестов и CI PostgreSQL/Node 14. Внутренние GPS/сессия/чек, пассивный renderer в bundle. Далее CEF прораба, HUD и E. GTA-приёмка ожидается.",
+  "updatedAt": "2026-12-23T22:07:10.133Z"
 }
