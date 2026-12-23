@@ -377,3 +377,64 @@ test('city order issue is locked to real paid rank, category and assigned transp
   assert.equal((await finishParcel(c,d,at(1500))).code,'paid');
   assert.equal((await readProgression(c,'alice',a)).xp,'110');
 });
+
+test('fragile domain persists immutable type, fails closed without monitor and never pays damaged cargo',async t=>{
+  const {c,a,input}=await fixture(t);const {markFragileDamaged,activeParcel,prepareHandoff}=require('../packages/rp/jobs/parcels');
+  const walk=input('a'),fragile={...route,type:'fragile',reward:'390',xp:10};
+  const untouched={...walk,jobId:token('b')};await startShift(c,walk);
+  assert.equal((await startParcel(c,untouched,fragile,at(0),()=>true,false,()=>true)).code,'transportRequired');
+  assert.equal((await startParcel(c,untouched,fragile,at(0),()=>true)).code,'invalid');
+  await earnLicense(c,a,'A');await endShift(c,walk);
+  const s=input('c','scooter');await startVehicleShift(c,s,{authorize:()=>true,assigned:()=>true});
+  const first={...s,jobId:token('d')};const proof=()=>true;
+  assert.equal((await startParcel(c,first,fragile,at(0),proof,false,proof)).code,'rankRequired');
+  const level={...s,jobId:token('e')};
+  assert.equal((await startParcel(c,level,{...route,type:'documents',xp:100},at(0),proof)).code,'started');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[level.jobId]);
+  assert.equal((await finishParcel(c,level,at(100))).code,'paid');
+  assert.equal((await startParcel(c,first,fragile,at(0),proof,false,()=>false)).code,'monitorRequired');
+  const issued=await startParcel(c,first,fragile,at(0),proof,false,proof);assert.equal(issued.code,'started');assert.equal(issued.job.type,'fragile');
+  assert.equal((await activeParcel(c,'alice',a,s.shiftId)).type,'fragile');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[first.jobId]);
+  assert.equal((await prepareHandoff(c,first,at(100))).code,'monitorRequired');
+  assert.equal((await finishParcel(c,first,at(100))).code,'monitorRequired');
+  assert.equal((await markFragileDamaged(c,{...first,owner:'bob'},proof)).code,'denied');
+  assert.equal((await markFragileDamaged(c,first,()=>false)).code,'monitorRequired');
+  assert.equal((await markFragileDamaged(c,first,proof)).code,'damaged');
+  assert.equal((await markFragileDamaged(c,first,proof)).code,'damaged');
+  assert.equal((await finishParcel(c,first,at(100),()=>'intact')).code,'damaged');
+  assert.equal(await activeParcel(c,'alice',a,s.shiftId),null);
+  assert.equal(await readProgression(c,'alice',a).then(x=>x.xp),'100');
+  assert.equal((await require('../packages/rp/economy/cash').readCash(c,'alice',a)),'125');
+  const second={...s,jobId:token('f')};assert.equal((await startParcel(c,second,fragile,at(0),proof,false,proof)).code,'started');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[second.jobId]);
+  assert.equal((await prepareHandoff(c,second,at(100),()=>'intact')).code,'ready');
+  assert.equal((await finishParcel(c,second,at(100),()=>'intact')).code,'paid');
+  assert.equal((await finishParcel(c,second,()=>null)).code,'replayed');
+  assert.equal((await markFragileDamaged(c,second,proof)).code,'denied');
+  assert.equal(await readProgression(c,'alice',a).then(x=>x.xp),'110');
+});
+
+test('fragile damage and payout rollback if native proof disappears during storage mutation',async t=>{
+  const {c,a,input}=await fixture(t);const {markFragileDamaged,activeParcel}=require('../packages/rp/jobs/parcels');
+  const walk=input('a');await startShift(c,walk);
+  const local={...walk,jobId:token('b')};await startParcel(c,local,{...route,xp:100},at(0));
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[local.jobId]);await finishParcel(c,local,at(100));
+  await endShift(c,walk);await earnLicense(c,a,'A');
+  const s=input('c','scooter');await startVehicleShift(c,s,{authorize:()=>true,assigned:()=>true});
+  const o={...s,jobId:token('d')};const fragile={...route,type:'fragile'};
+  let proof=true;
+  const wrapped=prefix=>({query:(...args)=>c.query(...args),tx:fn=>c.tx(t=>fn({query:async(sql,args)=>{
+    const r=await t.query(sql,args);if(sql.startsWith(prefix))proof=false;return r;
+  }}))});
+  assert.equal((await startParcel(wrapped('INSERT INTO regal_inventory_slots'),o,fragile,at(0),()=>true,false,()=>proof)).code,'monitorRequired');
+  assert.equal(await activeParcel(c,'alice',a,s.shiftId),null);
+  proof=true;assert.equal((await startParcel(c,o,fragile,at(0),()=>true,false,()=>true)).code,'started');
+  assert.equal((await markFragileDamaged(wrapped("UPDATE regal_courier_jobs SET state='damaged'"),o,()=>proof)).code,'monitorRequired');
+  assert.equal((await activeParcel(c,'alice',a,s.shiftId)).jobId,o.jobId);
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[o.jobId]);
+  proof=true;assert.equal((await finishParcel(wrapped("UPDATE regal_courier_jobs SET state='paid'"),o,at(100),()=>proof?'intact':null)).code,'monitorRequired');
+  assert.equal((await activeParcel(c,'alice',a,s.shiftId)).jobId,o.jobId);
+  assert.equal(await require('../packages/rp/economy/cash').readCash(c,'alice',a),'125');
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_migrations WHERE version=53')).rows[0].n,1);
+});
