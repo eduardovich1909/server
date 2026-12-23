@@ -75,3 +75,19 @@ Native API references: [attachTo](https://wiki.rage.mp/wiki/Entity%3A%3AattachTo
 [getBoneIndex](https://wiki.rage.mp/wiki/Player%3A%3AgetBoneIndex),
 [setAlpha](https://wiki.rage.mp/wiki/Entity%3A%3AsetAlpha),
 [addDataHandler](https://wiki.rage.mp/wiki/Events%3A%3AaddDataHandler).
+
+### Closed server composition
+
+The construction adapter may now be registered at server boot only from an
+explicit isolated profile. `construction-profile.js` validates dimension 0,
+all configured interactions and clearance from existing delivery/school/
+garage/spawn points, rejecting mixed configuration without a complete
+validated shared profile. Standalone creates the existing coordinator without
+a fleet. Mixed profile uses the installed delivery/school coordinator and
+fleet, not another native entry guard. If the builder config or native
+foreman fails, the new profession is unavailable (existing profile remains).
+Boot-selected context and appearance callbacks reapply its own temporary
+uniform and material after the committed selected character is available.
+The release flags remain false. Client bundle, F3/CEF/E/GPS and actual GTA
+acceptance are still pending. The server-only opt-in is for disposable
+integration fixtures, not a complete player-facing feature.

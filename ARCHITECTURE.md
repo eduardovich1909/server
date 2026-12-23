@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## Составной серверный профиль строителя
+
+construction-profile.js допускает standalone (createCoordinator без fleet) или уже установленные валидированные shared delivery/school/warehouse/transport (один существующий coordinator/fleet). Проверка всех рабочих точек против конфликтующих взаимодействий/парковок/спавнов и school checkpoints до native foreman. Ошибка builder не публикует его события/точки и не отключает прежний профиль. После выбора персонажа — announce и refresh после appearance; onApplied подключает свой uniform layer. В release manifest false.
+
+
 ## Клиентский renderer материала
 
 construction-material-client.js работает на read-only synced metadata. Слабые ссылки на историю lease, ограничение 64 объектов включая quarantine; 100 мс pulse только для отслеживаемых носителей и local selected. Не повторяет native allocation при сбое до следующего heartbeat, очищает точную entity из pool и не продлевает одинаковый пакет. Пока внутренний модуль без bundle/boot.

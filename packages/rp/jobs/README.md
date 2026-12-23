@@ -284,3 +284,28 @@ Official RAGE sources: [addDataHandler](https://wiki.rage.mp/wiki/AddDataHandler
 must validate model, create local-only noncolliding object, delay attachment
 100–200 ms (RAGE 1.1), verify the exact current ped/attachment and cleanup
 on stream-out/expiry. It is not built or boot-installed in this slice.
+
+### Closed construction composition (server)
+
+`REGAL_CONSTRUCTION_ENABLED=false` remains the release default. The opt-in
+test profile uses `construction-profile.js` before registering the native
+foreman adapter in boot. Standalone excludes separate delivery/school/legacy
+trial and creates the existing coordinator implementation without a new fleet.
+Mixed mode requires the full validated shared delivery/school profile and
+successful installation of its office, warehouse, service transport and
+school; it reuses exactly the same coordinator and native fleet. An invalid
+construction configuration does not disable previously valid delivery/school.
+No QA DB. No default locations. Construction foreman, common pickup and site
+points must be dimension 0, >6 m from spawn/other E points and >10 m from
+service/garage/school slots and exam checkpoints in the same dimension.
+This is configuration separation, not proof of actual GTA clearance.
+If garage is requested, its explicit validated bay must also be separated.
+
+After actual selected character context, boot announces the foreman, refreshes
+construction uniform and material after the real appearance applies, and
+reconciles uniform on appearance changes. No duplicate economy, inventory or
+license. Closed server boot and shared activity tests exercise both directions
+of exclusion, material, native doubles, payment and report, including actual
+ledger and PGlite. CEF, F3 directory and unified native E/GPS remain separate
+work, and the passive renderer is not packaged yet. Keep flags false until the
+whole loop is integrated and native GTA accepted.

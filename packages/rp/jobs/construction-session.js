@@ -1,5 +1,5 @@
 'use strict';
-// Internal native adapter. Not registered at boot until props, uniform and CEF are integrated.
+// Native adapter. Closed profile checks and shared coordinator are owned by boot.
 const {randomBytes}=require('crypto');
 const D=require('./construction');
 const M=require('./construction-material');
@@ -11,10 +11,10 @@ const id=()=>randomBytes(16).toString('hex');
 const hex=s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
 const validKey=s=>typeof s==='string'&&/^[a-zA-Z0-9_.:-]{1,64}$/.test(s);
 const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
-function options(env,config){
-  // Until integrated into the one shared coordinator at boot, never run beside
-  // a separate job/school adapter (including the old trial).
-  if(['REGAL_DELIVERY_OFFICE_ENABLED','REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED'].some(k=>env?.[k]==='1'))return null;
+function options(env,config,shared=false){
+  // Only the validated common profile may opt into shared mode. The normal
+  // standalone options continue rejecting separate job/school profiles.
+  if(!(shared===true&&env?.REGAL_SHARED_ACTIVITIES_ENABLED==='1')&&['REGAL_DELIVERY_OFFICE_ENABLED','REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED'].some(k=>env?.[k]==='1'))return null;
   const settings=D.options(env,config);if(!settings)return null;
   let uniform=null;
   if(env.REGAL_CONSTRUCTION_UNIFORM_ENABLED==='1'){

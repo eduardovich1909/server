@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -80,8 +80,14 @@ function spawn(player, character, context) {
     if(jobsView)jobsView.announce(player);
     if(warehouseView)warehouseView.announce(player);
     if(schoolView)schoolView.announce(player);
+    if(constructionView)constructionView.announce(player);
     if(appearance)await appearance.selected(player,character,context.owner);
     await jobsView?.refreshUniform?.(player);
+    const fresh=selectedContext(player);
+    if(fresh?.owner===context.owner&&fresh.characterId===character.id){
+      await constructionView?.refreshUniform(player);
+      await constructionView?.refreshMaterial(player);
+    }
   }).catch(()=>console.error('[Regal] Не удалось применить состояние после выбора персонажа.'));
 }
 // Bootstrap-only mode never requires pg, touches storage, or opens a modal.
@@ -107,6 +113,7 @@ const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
 const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
 const jobsRequested=accountsEnabled && process.env.REGAL_DELIVERY_OFFICE_ENABLED==='1';
 const schoolRequested=accountsEnabled && process.env.REGAL_DRIVING_SCHOOL_ENABLED==='1';
+const constructionRequested=accountsEnabled && process.env.REGAL_CONSTRUCTION_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 // The release manifest is authoritative even when an older launcher still requests the starter grant.
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1' && require('./gameplay-flags.json').REGAL_WELCOME_SUPPLY_ENABLED===true;
@@ -139,7 +146,7 @@ if(testUrl) {
   };
   if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{
     onNotSelected:p=>reply(p,'style',selectFirst),
-    onApplied:(p,id,complete)=>{backpackLook?.reconcile(p,id);jobsView?.uniformBaseApplied?.(p,id,complete);}
+    onApplied:(p,id,complete)=>{backpackLook?.reconcile(p,id);jobsView?.uniformBaseApplied?.(p,id,complete);constructionView?.uniformBaseApplied(p,id,complete);}
   });
   const {install}=require('./characters/session');
   if(authFlag==='1') {
@@ -213,6 +220,15 @@ if(testUrl) {
         schoolView=school.install(mp,{settings,getStore,getContext:selectedContext,shared:sharedActivities,enableInstructor:process.env.REGAL_DRIVING_SCHOOL_NPC_ENABLED==='1',registerDirectory:!jobsView});
       } catch(_) { console.warn('[Regal] Автошкола выключена: нужен отдельный закрытый профиль и маршруты A/B.'); }
     }
+    if(constructionRequested)try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      const profile=require('./jobs/construction-profile');
+      const settings=profile.options(process.env,config,sharedActivities?.settings||null);
+      // A partially installed mixed profile cannot supply an exclusive work lease.
+      if(!settings||sharedActivities&&(!jobsView||!warehouseView||!serviceView||!schoolView))throw new Error('Construction profile not ready');
+      const coordinator=sharedActivities?.coordinator||require('./vehicles/shared-activities').createCoordinator({getStore,getContext:selectedContext});
+      constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,coordinator});
+    }catch(_){console.warn('[Regal] Строитель выключен: нужен закрытый профиль и раздельные рабочие точки.');}
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
       const qa=require('./qa/diagnostics');
       let config;
