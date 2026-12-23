@@ -60,3 +60,9 @@ test('office selects only confirmed eligible motorized transport, restores exact
  f.reply({code:'ended',shift:{...active,state:'ended',endedAt:'2026-12-22T13:01:00Z'},report:{deliveries:1,earned:'150',xp:'5',seconds:60},service:profile});
  assert.equal(JSON.parse(f.views.at(-1).calls.at(-1)[1]).shift.transport,'scooter');
 });
+
+test('shared activity rejection stays in dispatcher without inventing a shift',()=>{
+ const f=fixture();ready(f);f.office.interact();f.reply({code:'ready',shift:null});f.fire(UI+'ready');f.fire(UI+'start');
+ f.reply({code:'activityBusy'});assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).code,'activityBusy');assert.equal(f.views[0].destroyed,false);
+ f.advance(1200);f.fire(UI+'start');assert.equal(f.requests.at(-1)[0],NS+'officeStart');
+});

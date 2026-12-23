@@ -233,3 +233,91 @@ test('closed transport lazy initialization cannot start a stale request after pl
   const pending=session.start(p,'scooter');await Promise.resolve();events.get('playerQuit')(p);release();
   assert.equal((await pending).code,'denied');assert.equal(await activeShift(c,'alice',a),null);assert.equal(w.pool.size,0);
 });
+
+function sharedConfig(){
+  const office={...point(0),heading:90},config={bind:'127.0.0.1',announce:false};
+  const service=[{id:'delivery-scooter',model:'faggio',bay:{kiosk:point(0),slot:point(8),dimension:0,heading:90},maxSeconds:1200},{id:'delivery-van',model:'speedo',bay:{kiosk:point(0),slot:point(-8),dimension:0,heading:90},maxSeconds:1200}];
+  const school=[{id:'exam-a',category:'A',model:'faggio',bay:{kiosk:point(1000),slot:point(1008),dimension:0,heading:90},maxSeconds:90,points:[point(1008),point(1033),point(1058)]},{id:'exam-b',category:'B',model:'blista',bay:{kiosk:point(1000),slot:point(992),dimension:0,heading:90},maxSeconds:90,points:[point(992),point(967),point(942)]}];
+  const pickup=point(20),r={...route,pickup,dropoff:point(120),type:'documents',address:'Тестовый адрес'};
+  const env={REGAL_SHARED_ACTIVITIES_ENABLED:'1',REGAL_DRIVING_SCHOOL_ENABLED:'1',REGAL_DELIVERY_TRANSPORT_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_DELIVERY_OFFICE_ENABLED:'1',REGAL_DELIVERY_ORDERS_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgresql://test@127.0.0.1:35432/regal_test',REGAL_DELIVERY_OFFICE_POINT:JSON.stringify(office),REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([r]),REGAL_DELIVERY_TRANSPORT_BAYS:JSON.stringify(service),REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify(school)};
+  return {env,config,office,service,school,pickup,r};
+}
+test('shared profile requires explicit opt-in, both complete closed profiles and non-conflicting native slots and IDs',()=>{
+  const {options}=require('../packages/rp/vehicles/shared-activities');const f=sharedConfig();
+  const s=options(f.env,f.config);assert.equal(s.school.length,2);assert.equal(s.service.length,2);
+  for(const override of [{REGAL_SHARED_ACTIVITIES_ENABLED:'0'},{REGAL_DRIVING_SCHOOL_ENABLED:'0'},{REGAL_DELIVERY_TRANSPORT_ENABLED:'0'},{REGAL_COURIER_ENABLED:'1'},{REGAL_QA_DATABASE_URL:'bad'},{REGAL_DELIVERY_ORDERS_ENABLED:'0'},
+    {REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify([{...f.school[0],id:'delivery-scooter'},f.school[1]])},
+    {REGAL_DRIVING_SCHOOL_ROUTES:JSON.stringify([{...f.school[0],bay:f.service[0].bay,points:[point(8),point(33),point(58)]},f.school[1]])}])assert.equal(options({...f.env,...override},f.config),null);
+  assert.equal(options(f.env,{...f.config,announce:true}),null);
+  assert.equal(require('../packages/rp/driving-school/session').options(f.env,f.config),null);
+  assert.equal(require('../packages/rp/jobs/transport-session').options(f.env,f.config,f.office),null);
+  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_SHARED_ACTIVITIES_ENABLED,false);
+});
+test('one shared native fleet: exam blocks another entity of character from starting work, then genuine A unlocks scooter; active shift blocks B',async t=>{
+  const {c,a}=await fixture(t);const w=world(a),p=w.player(),q=w.player(),f=sharedConfig();
+  w.mp.joaat=k=>({faggio:456,speedo:789,blista:987,s_m_m_postal_01:111})[k];
+  const events=new Map(),commands=new Map(),pulses=new Map(),out=[],chat=[];let clock=1000,service;
+  w.mp.events={add:(name,fn)=>events.set(name,[...(events.get(name)||[]),fn]),addCommand:(name,fn)=>commands.set(name,fn)};
+  const npc={};w.mp.peds={new:()=>npc,exists:n=>n===npc};
+  for(const x of [p,q]){x.call=(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):JSON.parse(args[0])});x.outputChatBox=s=>chat.push(s);}
+  const getStore=async()=>({connection:c}),getContext=w.getContext,now=()=>clock,schedule=(fn,ms)=>pulses.set(ms,fn);
+  const combined=require('../packages/rp/vehicles/shared-activities');const settings=combined.options(f.env,f.config),shared=combined.install(w.mp,{settings,getStore,getContext,now});
+  const office=require('../packages/rp/jobs/directory').install(w.mp,{office:f.office,getStore,getContext,now,ordersAvailable:()=>true,getService:()=>service,coordinator:shared.coordinator});
+  service=require('../packages/rp/jobs/transport-session').install(w.mp,{settings:settings.service,office:f.office,getStore,getContext,atOffice:office.isNear,now,schedule,shared});
+  require('../packages/rp/driving-school/session').install(w.mp,{settings:settings.school,getStore,getContext,now,schedule,shared});
+  const officeCall=async(player,action,...args)=>{clock+=1200;for(const fn of events.get('regal:jobs:'+action))await fn(player,...args);return out.at(-1)?.value;};
+  assert.equal(events.get('playerEnterVehicle').length,1);
+  assert.equal((await service.start(q,'scooter')).code,'denied');
+  p.position=point(1000);q.position=f.office;
+  await commands.get('school')(p,'A');assert.equal(w.pool.size,1);
+  assert.equal((await officeCall(q,'officeStart','whileexam','walk')).code,'activityBusy');assert.equal(await activeShift(c,'alice',a),null);
+  const v=[...w.pool.values()][0];p.position=v.position=point(1008);p.vehicle=v;p.seat=0;v.occupants=[p];v.getOccupant=()=>p;v.velocity={x:0,y:0,z:0};v.engineHealth=v.bodyHealth=1000;
+  clock+=250;await pulses.get(250)();
+  for(let x=1013;x<=1058;x+=5){clock+=500;p.position=v.position=point(x);v.velocity.x=x===1058?0:10;await pulses.get(250)();}
+  assert.equal(await require('../packages/rp/driving-school/licenses').hasLicense(c,'alice',a,'A'),true);
+  p.vehicle=null;v.occupants=[];await pulses.get(500)();assert.equal(w.pool.size,0);
+  const started=await officeCall(q,'officeStart','scooter','scooter');assert.equal(started.code,'started');assert.equal(w.pool.size,1);
+  p.position=point(1000);clock+=1200;await commands.get('school')(p,'B');assert.equal(w.pool.size,1);assert.match(chat.at(-1),/смен/);
+  assert.equal(await require('../packages/rp/driving-school/licenses').hasLicense(c,'alice',a,'B'),false);
+  const ended=await officeCall(q,'officeEnd','end',started.shift.shiftId);assert.equal(ended.code,'ended');assert.equal(w.pool.size,0);
+  clock+=1200;await commands.get('school')(p,'B');assert.equal(w.pool.size,1);await commands.get('school')(p,'cancel');assert.equal(w.pool.size,0);
+  assert.equal((await officeCall(q,'officeStart','walk','walk')).code,'started');
+});
+
+test('activity lease holds pending work and stale exam cleanup cannot unlock newer work on same character',async t=>{
+  const {c,a}=await fixture(t);const w=world(a),p=w.player(),q=w.player();
+  const {createCoordinator}=require('../packages/rp/vehicles/shared-activities');
+  let release;const gate=new Promise(resolve=>{release=resolve;});
+  const coordinator=createCoordinator({getStore:async()=>{await gate;return {connection:c};},getContext:w.getContext});
+  const exam=coordinator.acquire(p,'exam');const check=coordinator.checkExam(exam);await Promise.resolve();
+  assert.equal(coordinator.acquire(q,'work'),null);coordinator.release(exam);
+  const work=coordinator.acquire(q,'work');assert.ok(work);assert.equal(coordinator.acquire(p,'exam'),null);
+  release();assert.equal(await check,'denied');coordinator.release(exam);assert.equal(coordinator.current(work),true);
+  assert.equal(coordinator.acquire(p,'exam'),null);coordinator.release(work);
+  const next=coordinator.acquire(p,'exam');assert.equal(await coordinator.checkExam(next),'ready');coordinator.release(next);
+});
+test('boot binds one fleet to both real installers and fails closed if combined profile is invalid or off',()=>{
+  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),base=path.join(__dirname,'../packages/rp'),source=fs.readFileSync(path.join(base,'index.js'),'utf8'),f=sharedConfig();
+  function boot(env){
+    const w=world('1'),events=new Map(),commands=new Map(),seen={},npc={};
+    w.mp.joaat=k=>({faggio:456,speedo:789,blista:987,s_m_m_postal_01:111})[k];
+    w.mp.peds={new:()=>npc,exists:n=>n===npc};w.mp.events={add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),addCommand:(n,fn)=>commands.set(n,fn)};
+    vm.runInNewContext(source,{mp:w.mp,process:{env},console:{warn(){}},require:k=>{
+      if(k==='fs')return {readFileSync:()=>JSON.stringify(f.config)};if(k==='path')return path;
+      if(k==='./characters/session')return {install:()=>({ready(){},selectedContext:w.getContext})};
+      if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
+      if(k==='./inventory')return {install:()=>({})};
+      if(['./vehicles/shared-activities','./jobs/transport-session','./driving-school/session'].includes(k)){
+        const real=require(path.join(base,k));return {...real,install:(mp,o)=>{const r=real.install(mp,{...o,schedule:()=>{}});seen[k]=k.includes('shared-activities')?r:o.shared;return r;}};
+      }
+      return require(path.join(base,k));
+    }});
+    return {seen,events,commands};
+  }
+  const on=boot(f.env),shared=on.seen['./vehicles/shared-activities'];assert.ok(shared);
+  assert.equal(on.seen['./jobs/transport-session'],shared);assert.equal(on.seen['./driving-school/session'],shared);
+  assert.equal(on.events.get('playerEnterVehicle').length,1);assert.equal(on.commands.has('school'),true);assert.equal(on.events.has('regal:jobs:officeStart'),true);
+  for(const override of [{REGAL_SHARED_ACTIVITIES_ENABLED:'0'},{REGAL_DELIVERY_TRANSPORT_BAYS:'[]'}]){
+    const off=boot({...f.env,...override});assert.equal(off.seen['./vehicles/shared-activities'],undefined);assert.equal(off.commands.has('school'),false);assert.equal(off.events.has('regal:jobs:officeStart'),true);
+  }
+});
