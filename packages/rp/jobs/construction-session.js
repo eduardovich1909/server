@@ -2,6 +2,7 @@
 // Internal native adapter. Not registered at boot until props, uniform and CEF are integrated.
 const {randomBytes}=require('crypto');
 const D=require('./construction');
+const {normalize,normalizeHelmet,createUniform}=require('./uniform');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const NS='regal:construction:',tick=100;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -13,7 +14,18 @@ function options(env,config){
   // Until integrated into the one shared coordinator at boot, never run beside
   // a separate job/school adapter (including the old trial).
   if(['REGAL_DELIVERY_OFFICE_ENABLED','REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED'].some(k=>env?.[k]==='1'))return null;
-  return D.options(env,config);
+  const settings=D.options(env,config);if(!settings)return null;
+  let uniform=null;
+  if(env.REGAL_CONSTRUCTION_UNIFORM_ENABLED==='1'){
+    try{
+      const a=env.REGAL_CONSTRUCTION_UNIFORM_COMPONENTS,b=env.REGAL_CONSTRUCTION_HELMET;
+      if(typeof a!=='string'||a.length>512||typeof b!=='string'||b.length>64)return null;
+      const kit=normalize(JSON.parse(a)),helmet=normalizeHelmet(JSON.parse(b));
+      if(!kit||!helmet)return null;
+      uniform=Object.freeze({kit,helmet});
+    }catch(_){return null;}
+  }
+  return Object.freeze({...settings,uniform});
 }
 function createForeman(mp,office){
   if(typeof mp?.peds?.new!=='function'||typeof mp.peds.exists!=='function'||typeof mp.peds.at!=='function'||typeof mp.joaat!=='function'||typeof mp.Vector3!=='function')throw new Error('Invalid foreman setup');
@@ -40,6 +52,7 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     return initialization;
   }
   function context(p){try{const c=getContext(p);return c&&typeof c.owner==='string'&&typeof c.characterId==='string'&&Number.isFinite(p.health)&&p.health>0?c:null;}catch(_){return null;}}
+  const uniform=settings.uniform?createUniform({...settings.uniform,modelHash:mp.joaat('mp_m_freemode_01'),getContext,read:async(owner,characterId)=>D.activeShift(await connection(),owner,characterId)}):null;
   const sameIdentity=(a,b)=>a&&b&&a.owner===b.owner&&a.characterId===b.characterId;
   const near=p=>!!context(p)&&foreman()&&isWithin(interactionOrigin(p),office,3);
   function call(p,event,args){try{p.call(NS+event,args);}catch(_){}}
@@ -116,6 +129,15 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
         result=await build(db,p,{...identity,shiftId,taskId},key,current,request,identity);
         if(['paid','replayed','expired'].includes(result.code))try{const next=await snapshot(db,identity);result={...result,next};}catch(_){}
       }
+      if(uniform&&current()&&['sync','officeOpen','start','end'].includes(action)){
+        // Always read current durable state; an old ended-shift replay must not
+        // remove an outfit for a later active shift. Native failure is visual,
+        // never a fabricated failed/rolled-back economy transaction.
+        try{
+          const active=await D.activeShift(db,identity.owner,identity.characterId);
+          if(current())result={...result,uniformStatus:uniform.observe(p,identity,active)};
+        }catch(_){result={...result,uniformStatus:'unavailable'};}
+      }
     }catch(_){/* Do not leak database or native error details. */}
     finally{
       coordinator.release(lease);
@@ -132,7 +154,9 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     r.stop?.();
     if(!r.busy)requests.delete(p);
   }
-  for(const event of ['playerDeath','playerQuit','playerSpawn'])mp.events.add(event,cancel);
-  return Object.freeze({announce,isNear:near});
+  mp.events.add('playerDeath',p=>{cancel(p);uniform?.invalidate(p);});
+  mp.events.add('playerQuit',p=>{cancel(p);uniform?.drop(p);});
+  mp.events.add('playerSpawn',p=>{cancel(p);uniform?.invalidate(p);if(context(p))return uniform?.refresh(p);});
+  return Object.freeze({announce,isNear:near,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)});
 }
 module.exports={options,install};

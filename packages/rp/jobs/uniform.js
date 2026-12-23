@@ -1,7 +1,7 @@
 'use strict';
 // Temporary native visual layer, never a persistent wardrobe or inventory grant.
 // The actual combination must be verified on a male freemode ped in GTA first.
-const slots=[3,4,6,8,11];
+const slots=[3,4,6,8,11],head='helmet';
 const int=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
 const same=(a,b)=>a&&b&&a.drawable===b.drawable&&a.texture===b.texture&&a.palette===b.palette;
 function normalize(raw){
@@ -15,16 +15,20 @@ function normalize(raw){
   }
   return Object.freeze(kit.sort((a,b)=>a[0]-b[0]));
 }
+function normalizeHelmet(raw){
+  return Array.isArray(raw)&&raw.length===2&&int(raw[0],254)&&int(raw[1],255)?Object.freeze([...raw]):null;
+}
 function options(env){
   if(env?.REGAL_DELIVERY_OFFICE_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_DELIVERY_UNIFORM_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL)return null;
   const raw=env.REGAL_DELIVERY_UNIFORM_COMPONENTS;
   if(typeof raw!=='string'||raw.length>512)return null;
   try{return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function createUniform({kit,modelHash,getContext,read}){
-  const valid=normalize(kit);
-  if(!valid||!Number.isInteger(modelHash)||typeof getContext!=='function'||typeof read!=='function')throw Error('Invalid uniform profile');
+function createUniform({kit,helmet=null,modelHash,getContext,read}){
+  const valid=normalize(kit),hat=helmet===null?null:normalizeHelmet(helmet);
+  if(helmet!==null&&!hat||!valid||!Number.isInteger(modelHash)||typeof getContext!=='function'||typeof read!=='function')throw Error('Invalid uniform profile');
   const target=new Map(valid.map(([s,drawable,texture,palette])=>[s,{drawable,texture,palette}]));
+  if(hat)target.set(head,{drawable:hat[0],texture:hat[1]});
   const states=new WeakMap();
   function context(p){try{return getContext(p);}catch(_){return null;}}
   const matches=(a,b)=>a&&b&&typeof a.owner==='string'&&typeof a.characterId==='string'&&a.owner===b.owner&&a.characterId===b.characterId;
@@ -37,18 +41,26 @@ function createUniform({kit,modelHash,getContext,read}){
     }
     return s;
   }
-  function supported(p){return Number.isInteger(p.model)&&(p.model>>>0)===(modelHash>>>0)&&Number.isFinite(p.health)&&p.health>0&&typeof p.getClothes==='function'&&typeof p.setClothes==='function';}
+  function supported(p){return Number.isInteger(p.model)&&(p.model>>>0)===(modelHash>>>0)&&Number.isFinite(p.health)&&p.health>0&&typeof p.getClothes==='function'&&typeof p.setClothes==='function'&&(!hat||typeof p.getProp==='function'&&typeof p.setProp==='function');}
   function slot(p,i){
     try{
+      if(i===head){
+        const v=p.getProp(0);
+        // Preserve the actual returned tuple (including an explicitly empty
+        // drawable); do not infer missing data means no hat. Native round-trip
+        // for the selected GTA build remains a manual acceptance gate.
+        if(!v||!(v.drawable===-1||int(v.drawable,255))||!(int(v.texture,255)||v.drawable===-1&&v.texture===-1))return null;
+        return {drawable:v.drawable,texture:v.texture};
+      }
       const v=p.getClothes(i);if(!v||!int(v.drawable,255)||!int(v.texture,255)||!int(v.palette,3))return null;
       return {drawable:v.drawable,texture:v.texture,palette:v.palette};
     }catch(_){return null;}
   }
-  const write=(p,i,v)=>p.setClothes(i,v.drawable,v.texture,v.palette);
+  const write=(p,i,v)=>i===head?p.setProp(0,v.drawable,v.texture):p.setClothes(i,v.drawable,v.texture,v.palette);
   function snapshot(p){
     if(!supported(p))return null;
     const full=new Map();
-    for(const i of slots){const v=slot(p,i);if(!v)return null;full.set(i,v);}
+    for(const i of target.keys()){const v=slot(p,i);if(!v)return null;full.set(i,v);}
     return full;
   }
   function restore(p,s){
@@ -65,7 +77,7 @@ function createUniform({kit,modelHash,getContext,read}){
     if(!s.active)return restore(p,s)&&snapshot(p)?'available':'unavailable';
     const current=snapshot(p);if(!current)return 'unavailable';
     for(const [i,v] of current){
-      if(freshBase||!s.original.has(i)||!same(v,target.get(i)))s.original.set(i,v);
+      if(freshBase&&i!==head||!s.original.has(i)||!same(v,target.get(i)))s.original.set(i,v);
     }
     try{
       for(const [i,v] of target){
@@ -103,6 +115,7 @@ function createUniform({kit,modelHash,getContext,read}){
     if(!s||!matches(c,s.identity)||c.characterId!==id||!s.active)return;
     try{return show(p,s,complete===true);}catch(_){return 'unavailable';}
   }
-  return {observe,refresh,baseApplied,drop:p=>states.delete(p)};
+  function invalidate(p){const s=states.get(p);if(s)s.version++;}
+  return {observe,refresh,baseApplied,invalidate,drop:p=>states.delete(p)};
 }
-module.exports={options,createUniform};
+module.exports={options,createUniform,normalize,normalizeHelmet};
