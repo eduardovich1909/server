@@ -33,6 +33,8 @@ const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
+// Optional passive visualization; never grants material or pays for it.
+if(typeof mp.events.addDataHandler==='function')require('./regal/construction-material-client.js')(mp);
 const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);

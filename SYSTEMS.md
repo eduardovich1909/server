@@ -1,5 +1,10 @@
 # Regal RP: реестр игровых систем
 
+## REGAL CONSTRUCTION: клиентская сессия
+
+Внутренний client bridge коррелирует состояние/офис/задачу/жест/чек/отчёт, валидирует координаты и exact ids, восстанавливает только sync, управляет собственным GPS. Пассивный renderer подключён к bundle и boot с проверкой API. E/HUD/CEF ещё не зарегистрированы, флаги false, native GTA ожидается.
+
+
 ## REGAL CONSTRUCTION: F3
 
 В закрытом профиле общий каталог возвращает реальный прораб/availability после выбора; F3 CEF по Figma 2:9, выбор профессии и native карта/GPS. Проверены реальные client и server handlers с doubles и browser. Смена/задачи ещё не подключены к клиентскому HUD/E.

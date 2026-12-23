@@ -90,3 +90,19 @@
   buttons with mocked bridge; no real GTA claim.
 - Next: actual E/GPS construction client adapter and renderer registration,
   then foreman/HUD/report CEF; flags remain false.
+
+### Client session slice
+- Internal installConstruction(mp, isMenuOpen, now) exposes sample, near,
+  interact, choose(start/end), closeOffice/closeReport, no raw CEF IDs or
+  coordinates. Correlate each request, validate shift/task/receipt/report,
+  bounded timestamps and task expiry; rejected or ambiguous results recover
+  through sync only. Near needs on-foot, dimension, health, free controls.
+- Foreman offer bounded 30s and only ends a ready shift without active task.
+  Server-confirmed building duration, no fake payment or report. Dedicated
+  blip is destroyed on invalid context, expiry and receipt; no global waypoint.
+- Client bundle includes bridge (not installed until CEF/input available);
+  passive material renderer is installed only with native addDataHandler.
+  Test packaged startup in both native capability modes and test adapter with
+  native doubles, stale/malformed results, refusal, death and reconnect.
+- Next: approved foreman start/active/report frames 2:41, 3:2, 2:132;
+  then HUD, single E, complete end-to-end closed scenario. No release flags.

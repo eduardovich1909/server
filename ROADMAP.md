@@ -1,5 +1,10 @@
 # Regal RP: дорожная карта
 
+## REGAL CONSTRUCTION: клиентская сессия
+
+Внутренняя клиентская сессия и отдельный material renderer готовы; следом настоящий foreman/report CEF, контекст HUD и единая E binding, затем закрытая интеграционная и native приёмка.
+
+
 ## REGAL CONSTRUCTION: F3
 
 Каталог, native-map fallback и карточка профессии готовы. Далее клиентский E/GPS, renderer bundle, рабочая CEF сессия по оставшимся экранам и нативная проверка.

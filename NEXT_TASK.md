@@ -1,5 +1,10 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: клиентская сессия
+
+Внутренний construction-client.js готов: коррелированный sync/office/start/pickup/build/end, срок оффера/задачи, восстановление через чтение вместо повторных мутаций, собственный native blip, проверка receipt/report, progress только из server building. Renderer включён в bundle/boot при наличии addDataHandler, пассивен. Сам session adapter в bundle, но ещё не установлен: E и HUD не публикуются до реального CEF. Следом approved Figma 2:41/3:2/2:132 foreman/report, затем HUD 2:67/2:84/2:101/2:121, один E и общая focus integration. Флаги false, GTA не проверена.
+
+
 ## REGAL CONSTRUCTION: F3 каталог
 
 Одна серверная выдача подтверждённых профессий и школы, standalone builder через тот же listing; клиент валидирует уникальные ID, точку и dimension. CEF 2:9 реализован, native GPS/карта из подтверждённой точки, выбор courier/construction, видимые controls зависят от состояния. Браузер 4 разрешения. Следом отдельный construction-client.js: контекст E у прораба, текущего материала и площадки, коррелированная сессия, GPS и recovery, bundle renderer, затем оставшиеся 7 экранов Figma. Флаги false, native GTA ожидается.

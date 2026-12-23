@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL CONSTRUCTION: клиентская сессия
+
+construction-client.js — отдельный state adapter без CEF, принимает только коррелированные server snapshots, запрещает произвольные параметры, ограничивает TTL и позицию для действия, таймауты восстанавливает только read-only sync; progress не означает оплату. В bundle, не вызывается до CEF. Пассивный renderer устанавливается при наличии native addDataHandler, не имеет RPC или экономической authority.
+
+
 ## Общий каталог работ
 
 jobs/directory.js installListing регистрирует один F3 handler. Доставка использует dynamic getConstruction, standalone строительство тот же handler без склада/школы. Construction directory проверяет точный native foreman, selected, health и dimension; public uniform boolean только конфигурация. Client retains courier no-arg and school A/B, construction exact ID, current server point and native route.
