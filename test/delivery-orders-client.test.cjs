@@ -80,3 +80,13 @@ test('loss of service transport removes a stale pickup route and restoration res
  f.advance(1200);f.fire('regal:jobs:officeResult','x','{"code":"restored"}');f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');
  f.reply({code:'ready',pickup});assert.equal(f.sample().kind,'warehouse');assert.equal(f.sample().route,true);
 });
+
+test('warehouse forwards confirmed rank and city scope, only server-offered IDs are selectable',()=>{
+ const f=fixture();f.ready();f.reply({code:'ready',pickup});f.sample.interact();
+ const city={...offers[0],routeId:'city',type:'parcel',scope:'city'};
+ f.reply({code:'offers',pickup,rank:'courier',offers:[...offers,city]});f.fire(UI+'ready');
+ const d=JSON.parse(f.views[0].calls.at(-1)[1]);assert.equal(d.rank,'courier');assert.equal(d.offers[1].scope,'city');
+ f.fire(UI+'start','no-city');assert.equal(f.requests.at(-1)[0],NS+'open');
+ f.fire(UI+'start','city');assert.equal(f.requests.at(-1)[2],'city');
+ f.reply({code:'rankRequired'});assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).error,'rankRequired');
+});

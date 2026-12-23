@@ -79,15 +79,23 @@ test('real PostgreSQL: only one active job and one payment across independent co
     assert.deepEqual(rides.map(r=>r.code).sort(),['active','started']);
     const ride={...transport('1'),shiftId:rides[0].shift.shiftId},rideJob={...ride,jobId:'3'.repeat(32)};
     assert.equal((await startParcel(c,rideJob,{...route,xp:5},()=>player(route.pickup))).code,'transportRequired');
-    assert.equal((await startParcel(c,rideJob,{...route,xp:5},()=>player(route.pickup),()=>true)).code,'started');
+    const city={...route,id:'city_pg',type:'parcel',dropoff:{...route.pickup,x:route.pickup.x+1500},reward:'350',xp:10};
+    assert.equal((await startParcel(c,{...ride,jobId:'4'.repeat(32)},city,()=>player(route.pickup),()=>true,true)).code,'rankRequired');
+    assert.equal((await startParcel(c,rideJob,{...route,xp:100},()=>player(route.pickup),()=>true)).code,'started');
     assert.equal((await endShift(d,ride)).code,'returnRequired');
     let returned=0;const back={authorize:()=>true,returned:()=>{returned++;return true;}};
     assert.equal((await endVehicleShift(d,ride,back)).code,'busy');assert.equal(returned,0);
     await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[rideJob.jobId]);
     assert.equal((await finishParcel(d,rideJob,()=>player(route.dropoff))).code,'paid');
+    const cityJob={...ride,jobId:'4'.repeat(32)};
+    const issued=await Promise.all([startParcel(c,cityJob,city,()=>player(route.pickup),()=>true,true),startParcel(d,cityJob,city,()=>player(route.pickup),()=>true,true)]);
+    assert.deepEqual(issued.map(r=>r.code).sort(),['active','started']);
+    await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[cityJob.jobId]);
+    const cityPaid=await Promise.all([finishParcel(c,cityJob,()=>player(city.dropoff)),finishParcel(d,cityJob,()=>player(city.dropoff))]);
+    assert.deepEqual(cityPaid.map(r=>r.code).sort(),['paid','replayed']);assert.equal(await professionXp(c,'driver',driver),'110');
     const returns=await Promise.all([endVehicleShift(c,ride,back),endVehicleShift(d,ride,back)]);
     assert.deepEqual(returns.map(r=>r.code).sort(),['ended','replayed']);assert.equal(returned,1);
-    assert.deepEqual(returns[0].report,returns[1].report);assert.equal(returns[0].report.earned,'250');
+    assert.deepEqual(returns[0].report,returns[1].report);assert.equal(returns[0].report.earned,'600');
     assert.equal(await activeShift(c,'driver',driver),null);
 
   }finally{await Promise.all([x.close(),y.close()]);}

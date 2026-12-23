@@ -4,6 +4,7 @@ const {randomBytes}=require('crypto');
 const {options:officeOptions}=require('./directory');
 const {validRoute}=require('./courier');
 const {activeShift}=require('./shifts');
+const {routeScope,cityDenial,readProgression}=require('./progression');
 const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel}=require('./parcels');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const HANDOFF_MS=1400,HANDOFF_TICK=100;
@@ -13,20 +14,21 @@ const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
 const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
-function normalize(routes,office){
+function normalize(routes,office,cityEnabled=false){
   if(!Array.isArray(routes)||routes.length<1||routes.length>3)return null;
   const ids=new Set(),types=new Set(),result=[];
   let pickup;
   for(const r of routes){
     if(!validRoute(r)||!TYPES.has(r.type)||types.has(r.type)||ids.has(r.id)||
       typeof r.address!=='string'||r.address!==r.address.trim()||r.address.length<1||r.address.length>64||/[\u0000-\u001f\u007f]/.test(r.address)||
-      !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||distance(r.pickup,r.dropoff)>750)return null;
+      !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||!routeScope(r,cityEnabled))return null;
     if(!pickup)pickup=point(r.pickup);
     if(!same(pickup,r.pickup)||office&&(pickup.dimension!==office.dimension||distance(pickup,office)<6||distance(pickup,office)>200))return null;
     ids.add(r.id);types.add(r.type);
-    result.push(Object.freeze({id:r.id,type:r.type,address:r.address,pickup,dropoff:point(r.dropoff),reward:r.reward,xp:r.xp,minSeconds:r.minSeconds,maxSeconds:r.maxSeconds}));
+    result.push(Object.freeze({id:r.id,type:r.type,address:r.address,scope:routeScope(r,cityEnabled),pickup,dropoff:point(r.dropoff),reward:r.reward,xp:r.xp,minSeconds:r.minSeconds,maxSeconds:r.maxSeconds}));
   }
-  return Object.freeze({pickup,routes:Object.freeze(result)});
+  if(!result.some(r=>r.scope==='local'))return null;
+  return Object.freeze({pickup,cityEnabled,routes:Object.freeze(result)});
 }
 function options(env,config,office){
   if(env?.REGAL_DELIVERY_ORDERS_ENABLED!=='1'||env.REGAL_INVENTORY_ENABLED!=='1'||env.REGAL_COURIER_ENABLED==='1'||!office)return null;
@@ -34,13 +36,15 @@ function options(env,config,office){
   if(!configured||!same(configured,office))return null;
   const raw=env.REGAL_DELIVERY_WAREHOUSE_ROUTES;
   if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
-  try{return normalize(JSON.parse(raw),configured);}catch(_){return null;}
+  const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1';
+  if(cityEnabled&&env.REGAL_DELIVERY_TRANSPORT_ENABLED!=='1')return null;
+  try{return normalize(JSON.parse(raw),configured,cityEnabled);}catch(_){return null;}
 }
 function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null}){
-  const warehouse=normalize(configured?.routes);
+  const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const requests=new WeakMap();let initialization;
-  const offers=warehouse.routes.map(r=>({routeId:r.id,type:r.type,address:r.address,reward:r.reward,xp:r.xp}));
+  const offer=r=>({routeId:r.id,type:r.type,address:r.address,reward:r.reward,xp:r.xp,...(r.scope==='city'?{scope:'city'}:{})});
   const routeById=new Map(warehouse.routes.map(r=>[r.id,r]));
   function decorate(job){
     const r=routeById.get(job.routeId);
@@ -102,11 +106,15 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
       if(action==='sync'||action==='open'){
         if(action==='open'&&!near(current())){result={code:'position'};return;}
         result=await state(db,identity,shift,assigned);
-        if(action==='open'&&result.code==='ready')result={code:'offers',pickup:warehouse.pickup,offers};
+        if(action==='open'&&result.code==='ready'){
+          const profile=await readProgression(db,identity.owner,identity.characterId);
+          if(!profile||!near(current())||!assigned()){result={code:'unavailable'};return;}
+          result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer)};
+        }
       }else if(action==='start'){
         const r=routeById.get(arg);
         if(!r){result={code:'invalid'};return;}
-        result=await startParcel(db,{...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')},r,current,assigned);
+        result=await startParcel(db,{...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')},r,current,assigned,warehouse.cityEnabled);
         if(result.job)result={...result,job:decorate(result.job)};
       }else{
         const input={...identity,shiftId:shift.shiftId,jobId:arg};

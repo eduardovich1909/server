@@ -38,4 +38,15 @@ function transportDenial(profile,transport){
   if(transport==='van')return profile.rank.level<4?'rankRequired':profile.van?null:'licenseRequired';
   return 'invalid';
 }
-module.exports={DEFAULT_THRESHOLDS,normalizeThresholds,rankForXp,readProgression,transportDenial};
+// Server-configured distance is straight-line, not a road-length claim.
+function routeScope(route,cityEnabled=false){
+  const n=Math.hypot(route.pickup.x-route.dropoff.x,route.pickup.y-route.dropoff.y,route.pickup.z-route.dropoff.z);
+  if(n<=750)return 'local';
+  return cityEnabled===true&&n<=8000&&['documents','parcel'].includes(route.type)?'city':null;
+}
+function cityDenial(profile,transport){
+  if(transport==='walk')return 'transportRequired';
+  if(!profile?.city)return 'rankRequired';
+  return transportDenial(profile,transport);
+}
+module.exports={routeScope,cityDenial,DEFAULT_THRESHOLDS,normalizeThresholds,rankForXp,readProgression,transportDenial};
