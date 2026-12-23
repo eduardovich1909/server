@@ -8,7 +8,7 @@ const root=path.join(__dirname,'../client_packages/regal/hud');
 test('courier HUD renders only confirmed state; proximity prompt yields to existing interactions',()=>{
   const nodes=new Map(),events=new Map();
   const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
-  for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,dataset:{},setAttribute(){},removeAttribute(){}});
+  for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,style:{},dataset:{},setAttribute(){},removeAttribute(){}});
   vm.runInNewContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),{
     document:{getElementById:id=>nodes.get(id)},mp:{events:{add:(name,fn)=>events.set(name,fn)}}
   });
@@ -35,7 +35,7 @@ test('courier HUD renders only confirmed state; proximity prompt yields to exist
 });
 test('professional HUD shows only real job ID, address, price and single delivery; no batch or fake warehouse price',()=>{
  const nodes=new Map(),events=new Map();const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
- for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,dataset:{},setAttribute(){},removeAttribute(){}});
+ for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,style:{},dataset:{},setAttribute(){},removeAttribute(){}});
  vm.runInNewContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),{document:{getElementById:id=>nodes.get(id)},mp:{events:{add:(name,fn)=>events.set(name,fn)}}});
  const n=id=>nodes.get(id),context=value=>events.get('regal:hud:context')(JSON.stringify(value));
  events.get('regal:hud:draw')('{"v":1,"sessionId":1}');
@@ -48,11 +48,14 @@ test('professional HUD shows only real job ID, address, price and single deliver
  context({delivery:{...job,kind:'interrupted'}});assert.equal(n('delivery-detail').textContent,'Передача прервана');assert.equal(n('delivery-action').hidden,true);
  context({delivery:{...job,kind:'animationUnavailable'}});assert.equal(n('delivery-detail').textContent,'Передача недоступна');assert.equal(n('delivery-action').hidden,true);
  context({delivery:{kind:'paid',jobId:job.jobId,reward:'150',xp:5}});assert.equal(n('delivery-paid').hidden,false);assert.equal(n('delivery-task').hidden,true);assert.equal(n('delivery-paid-progress').textContent,'Доставлено 1 из 1');assert.equal(n('delivery-paid-xp').textContent,'+5 XP');assert.equal(n('delivery-action').hidden,true);
+ context({delivery:{...job,total:5,paid:2,expired:1,chooseAddress:true}});assert.equal(n('delivery-track-fill').style.width,'40%');assert.equal(n('delivery-action-text').textContent,'Выбрать адрес');
+ context({delivery:{kind:'paid',jobId:job.jobId,reward:'150',xp:5,total:5,paid:3,expired:1,nextBatch:true}});assert.equal(n('delivery-paid-fill').style.width,'60%');assert.equal(n('delivery-paid-progress').textContent,'Доставлено 3 из 5 • Истекло 1');
+ context({delivery:{kind:'batchRestored',total:5,paid:2,expired:1,remainingSeconds:121,near:true}});assert.match(n('delivery-restored-time').textContent,/2 посылки/);assert.equal(n('delivery-restored-action').hidden,false);
  context({delivery:{...job,reward:'bad'}});assert.equal(n('delivery-task').hidden,true);
 });
 test('recovery HUD renders only confirmed remaining duration and offers E only when free',()=>{
  const nodes=new Map(),events=new Map();const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
- for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,dataset:{},setAttribute(){},removeAttribute(){}});
+ for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,style:{},dataset:{},setAttribute(){},removeAttribute(){}});
  vm.runInNewContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),{document:{getElementById:id=>nodes.get(id)},mp:{events:{add:(name,fn)=>events.set(name,fn)}}});
  const n=id=>nodes.get(id),context=value=>events.get('regal:hud:context')(JSON.stringify(value));
  events.get('regal:hud:draw')('{"v":1,"sessionId":1}');

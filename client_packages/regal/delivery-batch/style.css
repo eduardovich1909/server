@@ -1,0 +1,29 @@
+/* Approved owner Figma 1:6 layout; native GTA map fallback, not a fictional raster with invented pins. */
+:root{--lime:#e7ff39;--panel:#101116;--muted:#afb1bc;--white:#f7f8fa;--ui-scale:1}
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;font-family:var(--regal-font);color:var(--white);background:transparent}
+body{background:rgba(9,10,16,.52)}
+.panel{position:absolute;left:50%;top:50%;width:1080px;height:656px;transform:translate(-50%,-50%) scale(var(--ui-scale));background:var(--panel);border-radius:20px;overflow:hidden}
+.brand{position:absolute;left:32px;top:28px;font-size:20px;font-weight:900;font-style:italic;white-space:nowrap}.brand span{color:var(--lime)}
+button{border:none;font:inherit;cursor:pointer}button:focus-visible{outline:2px solid #fff;outline-offset:3px}button:disabled{cursor:default;opacity:.5}
+.escape{position:absolute;right:32px;top:26px;width:50px;height:28px;border-radius:6px;background:#34353c;color:var(--white);font-size:13px;font-weight:700;z-index:2}
+.left{position:absolute;left:32px;top:76px;width:450px;bottom:32px;display:flex;flex-direction:column}
+h1{margin:0;font-size:38px;line-height:46px;font-weight:800;letter-spacing:-.03em}
+#subtitle{margin:5px 0 24px;color:var(--muted);font-size:15px;line-height:20px}
+.rows{display:grid;gap:8px;align-content:start;flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.row{width:100%;height:76px;display:grid;grid-template-columns:38px minmax(0,1fr) auto;align-items:center;gap:14px;padding:0 16px;background:#202127;border:1px solid transparent;border-radius:9px;color:var(--white);text-align:left}
+.row[aria-pressed=true]{background:#2c3020;border-color:var(--lime);color:var(--lime)}
+.number{border-radius:50%;width:36px;height:36px;display:grid;place-items:center;background:var(--white);color:#101116;font-size:17px;font-weight:800}
+.row[aria-pressed=true] .number{background:var(--lime)}
+.info{min-width:0}.info strong,.info small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info strong{font-size:18px;font-weight:750}.info small{margin-top:5px;font-size:14px;color:var(--muted)}
+.price{font-size:18px;color:var(--white);font-weight:750;white-space:nowrap}
+.summary{display:flex;justify-content:space-between;align-items:center;margin:15px 0 20px;font-size:16px;color:var(--muted)}.summary strong{font-size:25px;color:var(--white)}
+.primary{height:52px;color:var(--panel);background:var(--lime);font-weight:750;font-size:17px;border-radius:9px;flex-shrink:0}
+.map{position:absolute;left:506px;right:32px;top:76px;bottom:32px;border-radius:12px;background:#1a1b20;border:1px solid #383941;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:35px;text-align:center}
+.map-header{position:absolute;left:24px;top:24px;font-size:13px;letter-spacing:.09em;color:var(--muted);font-weight:750}
+.route-icon{color:var(--lime);margin-bottom:20px}h2{font-size:25px;margin:0 0 12px;max-width:100%;overflow-wrap:anywhere}
+#detail{color:var(--muted);font-size:16px;line-height:24px;margin:0 0 24px;max-width:380px}
+.secondary{background:#24252c;border:1px solid #676b4a;border-radius:8px;color:var(--lime);padding:12px 20px;font-size:15px;font-weight:650}
+.map-note{position:absolute;bottom:24px;left:24px;right:24px;margin:0;font-size:13px;line-height:20px;color:var(--muted)}
+
+.rows[data-count="5"] .row{height:60px}

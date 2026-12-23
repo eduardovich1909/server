@@ -12,7 +12,7 @@ function fixture(){
  const sample=install(mp,(...a)=>locks.push(a),()=>locked,()=>now);
  const fire=(n,...a)=>events.get(n)?.(...a);const reply=r=>fire(NS+'result',requests.at(-1)[1],JSON.stringify(r));
  const ready=()=>{fire(NS+'available');fire('regal:characters:state','{"status":"selected"}');sample();};
- return {sample,player,requests,views,locks,blips,fire,reply,ready,advance:ms=>{now+=ms;},lock:v=>{locked=v;}};
+ return {sample,player,requests,views,locks,blips,fire,reply,ready,nativeMap:fn=>{mp.game.ui.setPauseMenuActive=fn;},advance:ms=>{now+=ms;},lock:v=>{locked=v;}};
 }
 test('warehouse only appears after confirmed shift; E opens actual offers, start forwards only offered ID and native route is restored',()=>{
  const f=fixture();assert.equal(f.sample(),undefined);f.sample.interact();assert.equal(f.requests.length,0);
@@ -102,4 +102,53 @@ test('fragile route uses real offer, rejects unrelated damage and displays confi
  assert.equal(f.blips.at(-1).destroyed,true);
  f.advance(4000);f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');
  f.reply({code:'ready',pickup});assert.equal(f.sample().kind,'warehouse');
+});
+
+const BUI='regal:deliveryBatchUI:',batchId='c'.repeat(32);
+const batchJobs=['d','e','f'].map((k,i)=>({...job,jobId:k.repeat(32),type:'parcel',routeId:'batch_'+i,address:'Пункт '+(i+1),destination:{...dropoff,x:dropoff.x+i*100},reward:'100',xp:10}));
+const batch={batchId,total:3,paid:0,expired:0,jobs:batchJobs};
+const batches=[{groupId:'senior_batch',count:3,reward:'300',xp:30}];
+test('batch warehouse forwards real group, selects arbitrary confirmed address and returns individual receipt and progress',()=>{
+ const f=fixture();f.ready();f.reply({code:'ready',pickup});f.sample.interact();
+ f.reply({code:'offers',pickup,offers,batches,rank:'senior'});f.fire(UI+'ready');
+ assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]).batches,batches);
+ const count=f.requests.length;f.fire(UI+'batchStart','fake');assert.equal(f.requests.length,count);
+ f.fire(UI+'batchStart',batches[0].groupId);assert.deepEqual(f.requests.at(-1).slice(0,1),[NS+'batchStart']);
+ f.reply({code:'started',batch});assert.equal(f.views[0].destroyed,true);assert.equal(f.views[1].url,'http://package/regal/delivery-batch/index.html');
+ f.fire(BUI+'ready');const data=JSON.parse(f.views[1].calls.at(-1)[1]);assert.equal(data.batchId,batchId);assert.equal(data.jobs.length,3);
+ f.fire(BUI+'select',batchId,'a'.repeat(32));assert.equal(f.views[1].destroyed,false);
+ f.fire(BUI+'select',batchId,batchJobs[2].jobId);assert.equal(f.views[1].destroyed,true);
+ assert.equal(f.sample().jobId,batchJobs[2].jobId);assert.equal(f.sample().total,3);assert.equal(f.sample().paid,0);assert.equal(f.sample().route,true);
+ f.player.position=batchJobs[2].destination;f.advance(1200);f.sample.interact();assert.deepEqual(f.requests.at(-1).slice(2),[batchId,batchJobs[2].jobId]);assert.equal(f.requests.at(-1)[0],NS+'batchFinish');
+ const key=f.requests.at(-1)[1];f.fire(NS+'handoff',key,JSON.stringify({jobId:batchJobs[2].jobId,durationMs:1400}));assert.equal(f.sample().kind,'handoff');
+ const remaining={...batch,paid:1,jobs:batchJobs.slice(0,2)};
+ f.reply({code:'paid',receipt:{jobId:batchJobs[2].jobId,reward:'100',xp:10,balanceAfter:'100'},batch:remaining});assert.equal(f.sample().kind,'paid');assert.equal(f.sample().paid,1);assert.equal(f.sample().total,3);
+ f.advance(4000);assert.equal(f.sample().kind,'batchSelect');f.sample.interact();f.fire(BUI+'ready');
+ assert.equal(JSON.parse(f.views.at(-1).calls.at(-1)[1]).paid,1);
+});
+test('batch recovery, malformed progress and parcel lookup are checked before setting native route',()=>{
+ const f=fixture();f.ready();f.reply({code:'batch',batch:{...batch,paid:1}});assert.equal(f.sample(),undefined);
+ f.advance(3000);f.sample();f.reply({code:'batch',batch});assert.equal(f.sample().kind,'batchRestored');assert.equal(f.sample().remainingSeconds,900);assert.equal(f.sample().route,false);
+ f.lock(true);f.advance(1200);const got=[];assert.equal(f.sample.lookupParcel(batchJobs[1].jobId,(...a)=>got.push(a)),true);
+ f.reply({code:'batch',batch});assert.equal(got[0][0].address,batchJobs[1].address);assert.equal(got[0][1](),true);assert.equal(got[0][1](),false);
+ assert.equal(f.sample().jobId,batchJobs[1].jobId);
+ f.fire('regal:auth:open');assert.equal(f.sample(),undefined);assert.equal(f.blips.at(-1).destroyed,true);
+});
+test('batch expiry removes native route, known receipt progress does not fabricate a completed batch',()=>{
+ const f=fixture();f.ready();const one={...batch,paid:1,expired:1,jobs:[{...batchJobs[0],remainingSeconds:2}]};
+ f.reply({code:'batch',batch:one});f.sample.interact();f.fire(BUI+'ready');f.fire(BUI+'select',batchId,batchJobs[0].jobId);assert.equal(f.sample().route,true);
+ f.advance(2100);assert.equal(f.sample(),undefined);assert.equal(f.blips.at(-1).destroyed,true);assert.equal(f.requests.at(-1)[0],NS+'sync');
+ f.reply({code:'batch',batch:{...one,jobs:[batchJobs[0]]}});f.sample.interact();f.fire(BUI+'ready');f.fire(BUI+'select',batchId,batchJobs[0].jobId);
+ f.player.position=batchJobs[0].destination;f.advance(1200);f.sample.interact();
+ f.reply({code:'paid',receipt:{jobId:batchJobs[0].jobId,reward:'100',xp:10,balanceAfter:'200'},pickup});const receipt=f.sample();assert.equal(receipt.kind,'paid');assert.equal(receipt.paid,2);assert.equal(receipt.total,3);assert.equal(receipt.expired,1);assert.equal(receipt.nextWarehouse,true);
+ f.advance(4000);assert.equal(f.sample().kind,'warehouse');
+});
+
+test('native map uses only a selected current batch address, not a CEF-supplied coordinate',()=>{
+ const f=fixture();let opened=0;f.nativeMap(v=>{assert.equal(v,true);opened++;});f.ready();f.reply({code:'batch',batch});f.sample.interact();f.fire(BUI+'ready');
+ assert.equal(JSON.parse(f.views.at(-1).calls.at(-1)[1]).nativeMap,true);
+ f.fire(BUI+'map',batchId,'a'.repeat(32));assert.equal(opened,0);
+ f.fire(BUI+'map',batchId,batchJobs[1].jobId,'fake-coordinate');assert.equal(opened,0);
+ f.fire(BUI+'map',batchId,batchJobs[1].jobId);assert.equal(opened,1);assert.equal(f.sample().jobId,batchJobs[1].jobId);
+ f.fire('regal:auth:open');assert.equal(f.blips.at(-1).destroyed,true);
 });
