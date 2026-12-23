@@ -11,7 +11,7 @@ button{border:none;font:inherit;cursor:pointer;}button:focus-visible{outline:2px
 .rank{position:absolute;left:32px;top:96px;margin:0;font-size:12px;letter-spacing:.08em;font-weight:700;color:var(--lime);}
 h1{position:absolute;left:32px;top:122px;margin:0;font-weight:800;font-size:40px;letter-spacing:-.03em;line-height:normal;}
 #description{position:absolute;left:32px;top:184px;width:476px;margin:0;color:var(--muted);font-size:17px;font-weight:500;line-height:normal;}
-.option{position:absolute;left:32px;width:476px;height:76px;border-radius:10px;background:#202127;}.option.active{top:231px;background:#2c3020;border:1px solid var(--lime);color:var(--lime);}
+.option{position:absolute;left:32px;width:476px;height:76px;border-radius:10px;background:#202127;color:var(--white);text-align:left;}.option:disabled{opacity:1;cursor:default;}.option.walk{top:231px;}.option.active{background:#2c3020;border:1px solid var(--lime);color:var(--lime);}
 .option.scooter{top:319px;}.option.van{top:407px;}
 .option strong{position:absolute;left:18px;top:12px;font-size:19px;font-weight:700;}
 .option small{position:absolute;left:18px;top:41px;color:var(--muted);font-size:14px;font-weight:500;}

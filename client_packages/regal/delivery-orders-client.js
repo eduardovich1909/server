@@ -65,7 +65,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){if(!selected)initialSync=true;selected=true;if(enabled)nextSync=now();}}catch(_){}});
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add('regal:appearance:open',close);
-  mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','ended','replayed'].includes(d.code))nextSync=now();});
+  mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','restored','ended','replayed'].includes(d.code))nextSync=now();});
   mp.events.add(NS+'handoff',(key,raw)=>{
     if(!enabled||!selected||pending?.action!=='finish'||pending.key!==key||pending.handoff||state?.kind!=='delivery')return;
     let d;try{if(typeof raw==='string'&&raw.length<=256)d=JSON.parse(raw);}catch(_){return;}
@@ -76,7 +76,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
     const first=req.action==='sync'&&initialSync;
-    if(first&&d&&(['offShift','ready'].includes(d.code)||d.code==='active'&&validJob(d.job)))initialSync=false;
+    if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)))initialSync=false;
     if(req.lookup){
       const {id,callback}=req.lookup;
       if(d?.code==='active'&&validJob(d.job)&&d.job.remainingSeconds>0&&d.job.jobId===id&&distance(d.job.destination)!==null&&mp.players?.local?.health>0){
@@ -91,6 +91,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     }
     if(!d){recover();return;}nextSync=now()+15000;
     if(d.code==='offShift'){close();change(null);notice=null;return;}
+    if(d.code==='transportRequired'){close();change(null);if(notice?.kind!=='paid')notice=null;if(req.action!=='sync')nextSync=now()+1200;return;}
     if(req.action==='sync'||req.action==='open'){
       if(d.code==='ready'&&point(d.pickup)){change(readyState(d.pickup));if(notice?.kind==='restored')notice=null;return;}
       if(d.code==='active'&&validJob(d.job)){change(jobState(d.job));close();

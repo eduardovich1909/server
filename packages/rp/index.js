@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -176,14 +176,19 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
-        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,
+        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,getService:()=>serviceView,
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{
             const warehouse=require('./jobs/warehouse');
             const settings=warehouse.options(process.env,config,office);
             if(!settings)throw new Error('Warehouse not configured');
-            warehouseView=warehouse.install(mp,{warehouse:settings,getStore,getContext:selectedContext});
+            warehouseView=warehouse.install(mp,{warehouse:settings,getStore,getContext:selectedContext,getService:()=>serviceView});
+            if(process.env.REGAL_DELIVERY_TRANSPORT_ENABLED==='1')try{
+              const transport=require('./jobs/transport-session'),bays=transport.options(process.env,config,office);
+              if(!bays)throw new Error('Service transport not configured');
+              serviceView=transport.install(mp,{settings:bays,office,getStore,getContext:selectedContext,atOffice:jobsView.isNear});
+            }catch(_){console.warn('[Regal] Служебный транспорт выключен: нужен закрытый профиль и проверенные площадки.');}
           }catch(_){console.warn('[Regal] Склад доставки выключен: нужен закрытый профиль и настроенные короткие маршруты.');}
         }
       } catch(_) { console.warn('[Regal] Офис доставки отключён: нужна локальная тестовая конфигурация и точка диспетчера.'); }

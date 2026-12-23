@@ -33,6 +33,17 @@ with sync_playwright() as p:
         assert box['x']>=0 and box['y']>=0 and box['x']+box['width']<=w+1 and box['y']+box['height']<=h+1
         page.screenshot(path=str(OUT/f'dispatcher-{w}x{h}.png'))
         page.locator('#action').click();assert page.evaluate("window.sent.filter(x=>x[0]==='regal:deliveryOfficeUI:start').length")==1
+        profile={"xp":"100","rank":{"id":"courier","label":"Курьер","level":2,"minXp":"100","nextXp":"400"},"scooter":True,"van":False,"assigned":False}
+        page.evaluate("d=>window.events['regal:deliveryOfficeUI:state'](JSON.stringify(d))",{"code":"ready","shift":None,"service":profile,"ordersReady":True,"uniformStatus":"available"})
+        assert page.locator('.rank').inner_text()=='КУРЬЕР'
+        assert page.locator('.option.scooter').is_enabled() and page.locator('.option.van').is_disabled()
+        page.locator('.option.scooter').click();assert page.locator('.option.scooter').get_attribute('aria-pressed')=='true'
+        page.screenshot(path=str(OUT/f'scooter-{w}x{h}.png'))
+        page.locator('#action').click();assert page.evaluate("window.sent.at(-1)")==['regal:deliveryOfficeUI:start','scooter']
+        active={"state":"active","transport":"scooter"}
+        page.evaluate("d=>window.events['regal:deliveryOfficeUI:state'](JSON.stringify(d))",{"code":"ready","shift":active,"service":profile,"ordersReady":True})
+        assert page.locator('.option.scooter').is_enabled();page.locator('.option.scooter').click();assert page.evaluate("window.sent.at(-1)")==['regal:deliveryOfficeUI:restore']
+        page.screenshot(path=str(OUT/f'restore-{w}x{h}.png'))
         page.evaluate("window.events['regal:deliveryOfficeUI:pending']()")
         assert page.locator('#action').is_disabled()
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'started',shift:{state:'active'},uniformStatus:'worn'}))")

@@ -11,7 +11,7 @@ function options(env,config){
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,now=Date.now}){
+function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now}){
   const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
@@ -32,7 +32,7 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     if(args.length!==(action==='officeOpen'?1:2))return;
     const [key,choice]=args;
     if(typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||!near(p))return;
-    if(action==='officeEnd'&&(typeof choice!=='string'||!/^[0-9a-f]{32}$/.test(choice)))return;
+    if((action==='officeEnd'||action==='officeRestore')&&(typeof choice!=='string'||!/^[0-9a-f]{32}$/.test(choice)))return;
     const ctx=getContext(p);if(!ctx)return;
     const identity={owner:ctx.owner,characterId:ctx.characterId};
     const t=now(),previous=officeRequests.get(p);
@@ -45,13 +45,23 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     const authorize=()=>current()&&near(p);
     let result={code:'unavailable'},uniformShift;
     try{
-      if(action==='officeStart'&&choice!=='walk')result={code:'invalid'};
+      const service=ordersAvailable()?getService():null;
+      if((action==='officeStart'&&choice!=='walk'&&(!service||!['scooter','van'].includes(choice)))||(action==='officeRestore'&&!service))result={code:'invalid'};
       else{
         const db=await connection();
         if(!authorize())return;
         if(action==='officeOpen')result={code:'ready',shift:await activeShift(db,identity.owner,identity.characterId)};
-        else if(action==='officeStart')result=await startShift(db,{...identity,shiftId:randomBytes(16).toString('hex'),transport:'walk'},authorize);
-        else result=await endShift(db,{...identity,shiftId:choice},authorize);
+        else if(action==='officeStart')result=choice==='walk'?await startShift(db,{...identity,shiftId:randomBytes(16).toString('hex'),transport:'walk'},authorize):await service.start(p,choice);
+        else if(action==='officeRestore')result=await service.restore(p,choice);
+        else{
+          const active=service?await activeShift(db,identity.owner,identity.characterId):null;
+          if(!authorize())return;
+          result=active?.shiftId===choice&&active.transport!=='walk'?await service.end(p,choice):await endShift(db,{...identity,shiftId:choice},authorize);
+        }
+        if(service&&authorize()){
+          const snapshot=await service.describe(p);
+          if(snapshot)result={...result,service:snapshot};
+        }
         if(uniform&&(result.code==='ready'||result.shift)){
           // A replay of an old ended shift must not remove a newer active uniform.
           uniformShift=result.code==='replayed'?await activeShift(db,identity.owner,identity.characterId):result.shift?.state==='active'?result.shift:null;
@@ -79,9 +89,9 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     // Only public job identity plus server-confirmed office; no price, XP or permission claims.
     try{p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs:[{id:'courier',office:position(office)}]})]);}catch(_){}
   });
-  if(typeof getStore==='function')for(const action of ['officeOpen','officeStart','officeEnd'])mp.events.add(ns+action,(p,...args)=>handle(action,p,args));
+  if(typeof getStore==='function')for(const action of ['officeOpen','officeStart','officeEnd','officeRestore'])mp.events.add(ns+action,(p,...args)=>handle(action,p,args));
   if(uniform)mp.events.add('playerSpawn',p=>{if(getContext(p))void uniform.refresh(p);});
   mp.events.add('playerQuit',p=>{requests.delete(p);officeRequests.delete(p);uniform?.drop(p);});
-  return {announce,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)};
+  return {announce,isNear:near,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)};
 }
 module.exports={options,install};

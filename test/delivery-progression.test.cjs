@@ -172,3 +172,64 @@ test('expediter gets the actual service van only with B, no balance debit or per
   assert.equal((await service.end(p)).code,'ended');assert.equal(w.pool.size,0);
   assert.equal(await readCash(c,'alice',a),before);
 });
+
+test('closed dispatcher and warehouse use the same actual fleet, deny stale shift actions and recover a sealed parcel after vehicle loss',async t=>{
+  const {c,a}=await fixture(t);const w=world(a),p=w.player();
+  const {install:installOffice}=require('../packages/rp/jobs/directory');
+  const {install:installWarehouse}=require('../packages/rp/jobs/warehouse');
+  const transport=require('../packages/rp/jobs/transport-session');
+  const office={...point(0),heading:90},pickup=point(20),destination=point(120),r={...route,pickup,dropoff:destination,type:'documents',address:'Тестовый адрес'};
+  const configs=[{id:'delivery-scooter',model:'faggio',bay:{dimension:0,kiosk:point(0),slot:point(8),heading:90},maxSeconds:120},{id:'delivery-van',model:'speedo',bay:{dimension:0,kiosk:point(0),slot:point(-8),heading:90},maxSeconds:120}];
+  const events=new Map(),out=[];let service,clock=1000,sweep;
+  w.mp.events={add:(name,fn)=>{const prev=events.get(name)||[];events.set(name,[...prev,fn]);}};
+  const npc={};w.mp.peds={new:()=>npc,exists:n=>n===npc};
+  p.call=(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null});p.playAnimation=()=>{};p.stopAnimation=()=>{};
+  const getStore=async()=>({connection:c}),getService=()=>service;
+  const view=installOffice(w.mp,{office,getStore,getContext:w.getContext,ordersAvailable:()=>true,getService,now:()=>clock});
+  installWarehouse(w.mp,{warehouse:{pickup,routes:[r]},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{}});
+  service=transport.install(w.mp,{settings:configs,office,getStore,getContext:w.getContext,atOffice:view.isNear,now:()=>clock,schedule:fn=>{sweep=fn;}});
+  const invoke=async(ns,action,...args)=>{clock+=1100;for(const fn of events.get(ns+action)||[])await fn(p,...args);return out.at(-1)?.value;};
+  const officeCall=(...args)=>invoke('regal:jobs:',...args),warehouseCall=(...args)=>invoke('regal:delivery:',...args);
+  let response=await officeCall('officeOpen','open');assert.equal(response.service.scooter,false);assert.equal(response.service.rank.id,'trainee');
+  assert.equal((await officeCall('officeStart','no-license','scooter')).code,'licenseRequired');assert.equal(w.pool.size,0);
+  await earnLicense(c,a,'A');response=await officeCall('officeOpen','licensed');assert.equal(response.service.scooter,true);assert.equal(response.service.van,false);
+  response=await officeCall('officeStart','start','scooter');assert.equal(response.code,'started');assert.equal(response.service.assigned,true);const s=response.shift.shiftId;
+  assert.equal(w.pool.size,1);
+  const vehicle=[...w.pool.values()][0],foreign=w.player();foreign.vehicle=vehicle;let ejected=0;foreign.removeFromVehicle=()=>{foreign.vehicle=null;ejected++;};
+  for(const fn of events.get('playerEnterVehicle'))fn(foreign,vehicle,0);assert.equal(ejected,1);w.people.delete(foreign);w.contexts.delete(foreign);
+  vehicle.position=point(100);assert.equal((await officeCall('officeEnd','not-returned',s)).code,'returnRequired');vehicle.position=point(8);
+  assert.equal((await officeCall('officeEnd','fake',token('f'))).code,'denied');assert.equal((await activeShift(c,'alice',a)).shiftId,s);
+  p.position=pickup;assert.equal((await warehouseCall('open','offers')).code,'offers');
+  response=await warehouseCall('start','issue',r.id);assert.equal(response.code,'started');const job=response.job.jobId;
+  [...w.pool.values()][0].destroy();sweep();
+  assert.equal((await warehouseCall('sync','resumed')).job.jobId,job);
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job]);
+  p.position=destination;response=await warehouseCall('finish','paid',job);assert.equal(response.code,'paid');assert.equal(response.pickup,undefined);
+  assert.equal((await warehouseCall('sync','after-paid')).code,'transportRequired');
+  p.position=pickup;assert.equal((await warehouseCall('start','not-assigned',r.id)).code,'transportRequired');
+  p.position=office;assert.equal((await officeCall('officeRestore','stale',token('f'))).code,'denied');
+  assert.equal((await officeCall('officeRestore','restore',s)).code,'restored');assert.equal(w.pool.size,1);
+  assert.equal((await officeCall('officeEnd','end',s)).code,'ended');assert.equal(w.pool.size,0);
+});
+
+test('closed transport profile requires real configured office bays, short warehouse routes and exclusive school/trial settings',()=>{
+  const {options}=require('../packages/rp/jobs/transport-session');
+  const office={...point(0),heading:90},config={bind:'127.0.0.1',announce:false};
+  const bays=[{id:'delivery-scooter',model:'faggio',bay:{kiosk:point(0),slot:point(8),dimension:0,heading:90},maxSeconds:120},{id:'delivery-van',model:'speedo',bay:{kiosk:point(0),slot:point(-8),dimension:0,heading:90},maxSeconds:120}];
+  const env={REGAL_DELIVERY_TRANSPORT_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_DELIVERY_OFFICE_ENABLED:'1',REGAL_DELIVERY_ORDERS_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgresql://test@127.0.0.1:35432/regal_test',REGAL_DELIVERY_OFFICE_POINT:JSON.stringify(office),REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,pickup:point(20),dropoff:point(120),type:'documents',address:'Тест'}]),REGAL_DELIVERY_TRANSPORT_BAYS:JSON.stringify(bays)};
+  assert.equal(options(env,config,office)?.length,2);
+  for(const override of [{REGAL_DELIVERY_TRANSPORT_ENABLED:'0'},{REGAL_DRIVING_SCHOOL_ENABLED:'1'},{REGAL_COURIER_ENABLED:'1'},{REGAL_DELIVERY_ORDERS_ENABLED:'0'},{REGAL_QA_DATABASE_URL:'bad'},{REGAL_DELIVERY_TRANSPORT_BAYS:'[]'},{REGAL_DELIVERY_TRANSPORT_BAYS:JSON.stringify([bays[0],{...bays[1],bay:bays[0].bay}])}])assert.equal(options({...env,...override},config,office),null);
+  assert.equal(options(env,{...config,announce:true},office),null);
+  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_TRANSPORT_ENABLED,false);
+});
+
+test('closed transport lazy initialization cannot start a stale request after player quit',async t=>{
+  const {c,a}=await fixture(t);await earnLicense(c,a,'A');const w=world(a),p=w.player();
+  const {install}=require('../packages/rp/jobs/transport-session');
+  const office={...point(0),heading:90},settings=[{id:'delivery-scooter',model:'faggio',bay:{kiosk:point(0),slot:point(8),heading:90,dimension:0},maxSeconds:120},{id:'delivery-van',model:'speedo',bay:{kiosk:point(0),slot:point(-8),heading:90,dimension:0},maxSeconds:120}];
+  const events=new Map();w.mp.events={add:(name,fn)=>events.set(name,fn)};
+  let release;const getting=new Promise(resolve=>{release=resolve;});
+  const session=install(w.mp,{settings,office,getStore:async()=>{await getting;return {connection:c};},getContext:w.getContext,atOffice:w.atOffice,schedule:()=>{}});
+  const pending=session.start(p,'scooter');await Promise.resolve();events.get('playerQuit')(p);release();
+  assert.equal((await pending).code,'denied');assert.equal(await activeShift(c,'alice',a),null);assert.equal(w.pool.size,0);
+});
