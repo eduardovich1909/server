@@ -22,6 +22,8 @@ with sync_playwright() as p:
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'ready',shift:null}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#action').is_enabled()
+        page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'activityBusy',shift:null}))")
+        assert page.locator('#action').is_enabled() and page.locator('#status').inner_text()=='Завершите экзамен или другую рабочую операцию.'
         assert page.locator('#description').inner_text()=='Униформа пока недоступна на стенде.'
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'ready',shift:null,uniformStatus:'available'}))")
         assert page.locator('#description').inner_text()=='Форма выдаётся бесплатно на смену.'

@@ -11,7 +11,7 @@ function options(env,config){
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now}){
+function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null}){
   const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
@@ -42,21 +42,25 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     const current=()=>{try{
       const c=getContext(p);return officeRequests.get(p)===request&&!!c&&c.owner===identity.owner&&c.characterId===identity.characterId;
     }catch(_){return false;}};
-    const authorize=()=>current()&&near(p);
-    let result={code:'unavailable'},uniformShift;
+    const authorize=()=>current()&&near(p)&&(!lease||coordinator.current(lease));
+    let result={code:'unavailable'},uniformShift,lease;
     try{
       const service=ordersAvailable()?getService():null;
       if((action==='officeStart'&&choice!=='walk'&&(!service||!['scooter','van'].includes(choice)))||(action==='officeRestore'&&!service))result={code:'invalid'};
       else{
+        if(coordinator&&action!=='officeOpen'){
+          lease=coordinator.acquire(p,'work');
+          if(!lease){result={code:'activityBusy'};return;}
+        }
         const db=await connection();
         if(!authorize())return;
         if(action==='officeOpen')result={code:'ready',shift:await activeShift(db,identity.owner,identity.characterId)};
-        else if(action==='officeStart')result=choice==='walk'?await startShift(db,{...identity,shiftId:randomBytes(16).toString('hex'),transport:'walk'},authorize):await service.start(p,choice);
-        else if(action==='officeRestore')result=await service.restore(p,choice);
+        else if(action==='officeStart')result=choice==='walk'?await startShift(db,{...identity,shiftId:randomBytes(16).toString('hex'),transport:'walk'},authorize):await service.start(p,choice,lease);
+        else if(action==='officeRestore')result=await service.restore(p,choice,lease);
         else{
           const active=service?await activeShift(db,identity.owner,identity.characterId):null;
           if(!authorize())return;
-          result=active?.shiftId===choice&&active.transport!=='walk'?await service.end(p,choice):await endShift(db,{...identity,shiftId:choice},authorize);
+          result=active?.shiftId===choice&&active.transport!=='walk'?await service.end(p,choice,lease):await endShift(db,{...identity,shiftId:choice},authorize);
         }
         if(service&&authorize()){
           const snapshot=await service.describe(p);
@@ -69,6 +73,7 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
       }
     }catch(_){/* no database details in client responses */}
     finally{
+      coordinator?.release(lease);
       if(current()){
         request.busy=false;
         if(uniform&&uniformShift!==undefined){

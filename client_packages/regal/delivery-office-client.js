@@ -67,13 +67,13 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
     if(!browser||!ready)return;
     if((action==='officeStart'&&['started','active'].includes(d.code)||action==='officeRestore'&&['restored','ready'].includes(d.code))&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d),...serviceFields(d)});return;}
     if(action==='officeEnd'&&['ended','replayed'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='ended'&&validReport(d.report)){draw({code:d.code,shift:d.shift,report:d.report,...serviceFields(d)});return;}
-    if(['busy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','returnRequired','transportRequired','capacity','blocked','occupied','returnPending'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{}),...uniformFields(state),...serviceFields(d)});return;}
+    if(['activityBusy','busy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','returnRequired','transportRequired','capacity','blocked','occupied','returnPending'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{}),...uniformFields(state),...serviceFields(d)});return;}
     close();
   });
   mp.events.add(ui+'ready',()=>{if(!browser||ready||!state)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;draw(state);});
   mp.events.add(ui+'start',(...args)=>{
     const mode=args.length===0?'walk':args.length===1?args[0]:null;
-    if(!browser||!ready||state?.shift||!['ready','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','capacity','blocked','busy','occupied'].includes(state?.code)||
+    if(!browser||!ready||state?.shift||!['ready','activityBusy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','capacity','blocked','busy','occupied'].includes(state?.code)||
       !(mode==='walk'||['scooter','van'].includes(mode)&&state?.service?.[mode]===true))return;
     if(request('officeStart',mode))try{browser.call(ui+'pending');}catch(_){close();}
   });

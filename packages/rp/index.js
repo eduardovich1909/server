@@ -148,6 +148,14 @@ if(testUrl) {
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;
+    let sharedActivities;
+    if(jobsRequested&&schoolRequested&&process.env.REGAL_SHARED_ACTIVITIES_ENABLED==='1')try{
+      const combined=require('./vehicles/shared-activities');
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      const settings=combined.options(process.env,config);
+      if(!settings)throw new Error('Shared activity profile not configured');
+      sharedActivities=combined.install(mp,{settings,getStore,getContext:selectedContext});
+    }catch(_){console.warn('[Regal] Общая работа и автошкола выключены: нужны проверенные раздельные площадки и закрытый профиль.');}
     if(garageRequested) {
       try {
         const garage=require('./vehicles/session');
@@ -176,7 +184,7 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
-        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,getService:()=>serviceView,
+        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,getService:()=>serviceView,coordinator:sharedActivities?.coordinator,
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{
@@ -185,9 +193,9 @@ if(testUrl) {
             if(!settings)throw new Error('Warehouse not configured');
             warehouseView=warehouse.install(mp,{warehouse:settings,getStore,getContext:selectedContext,getService:()=>serviceView});
             if(process.env.REGAL_DELIVERY_TRANSPORT_ENABLED==='1')try{
-              const transport=require('./jobs/transport-session'),bays=transport.options(process.env,config,office);
+              const transport=require('./jobs/transport-session'),bays=sharedActivities?.settings.service||transport.options(process.env,config,office);
               if(!bays)throw new Error('Service transport not configured');
-              serviceView=transport.install(mp,{settings:bays,office,getStore,getContext:selectedContext,atOffice:jobsView.isNear});
+              serviceView=transport.install(mp,{settings:bays,office,getStore,getContext:selectedContext,atOffice:jobsView.isNear,shared:sharedActivities});
             }catch(_){console.warn('[Regal] Служебный транспорт выключен: нужен закрытый профиль и проверенные площадки.');}
           }catch(_){console.warn('[Regal] Склад доставки выключен: нужен закрытый профиль и настроенные короткие маршруты.');}
         }
@@ -197,9 +205,10 @@ if(testUrl) {
       try {
         const school=require('./driving-school/session');
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-        const settings=school.options(process.env,config);
+        const settings=sharedActivities?.settings.school||school.options(process.env,config);
+        if(sharedActivities&&!serviceView)throw new Error('Shared delivery not installed');
         if(!settings)throw new Error('School not configured');
-        school.install(mp,{settings,getStore,getContext:selectedContext});
+        school.install(mp,{settings,getStore,getContext:selectedContext,shared:sharedActivities});
       } catch(_) { console.warn('[Regal] Автошкола выключена: нужен отдельный закрытый профиль и маршруты A/B.'); }
     }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {

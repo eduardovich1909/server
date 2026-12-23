@@ -21,22 +21,23 @@ function normalize(raw){
   }
   return Object.freeze(routes);
 }
-function options(env,config){
+function options(env,config,shared=false){
   const raw=env?.REGAL_DRIVING_SCHOOL_ROUTES;
-  // Until there is a shared activity coordinator, this is a standalone
-  // closed school acceptance profile, not a second job running alongside courier.
+  // Both professions may be configured only via the validated shared installer.
+  const together=shared===true&&env?.REGAL_SHARED_ACTIVITIES_ENABLED==='1';
   if(env?.REGAL_DRIVING_SCHOOL_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL||
-    env.REGAL_COURIER_ENABLED==='1'||env.REGAL_DELIVERY_OFFICE_ENABLED==='1'||env.REGAL_DELIVERY_ORDERS_ENABLED==='1'||
+    env.REGAL_COURIER_ENABLED==='1'||!together&&(env.REGAL_DELIVERY_OFFICE_ENABLED==='1'||env.REGAL_DELIVERY_ORDERS_ENABLED==='1')||
     typeof raw!=='string'||raw.length===0||raw.length>16384)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLicenses,schedule=setInterval}){
+function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLicenses,schedule=setInterval,shared=null}){
   const configs=normalize(settings);
-  if(!configs||typeof getStore!=='function'||typeof getContext!=='function'||typeof schedule!=='function'||
+  if(!configs||shared&&(!shared.fleet||!shared.coordinator)||typeof getStore!=='function'||typeof getContext!=='function'||typeof schedule!=='function'||
     typeof mp?.events?.add!=='function'||typeof mp.events.addCommand!=='function')throw new Error('Invalid school profile');
   const routes=configs.map(r=>({...r,modelHash:mp.joaat(r.model)}));
   if(routes.some(r=>!normalizeRoute(r)))throw new Error('Invalid school model');
-  const fleet=createTemporaryFleet(mp,{catalog:configs.map(r=>({id:r.id,model:r.model,bay:r.bay,maxSeconds:r.maxSeconds+90})),getContext,now,limit:32});
+  const coordinator=shared?.coordinator||null;
+  const fleet=shared?.fleet||createTemporaryFleet(mp,{catalog:configs.map(r=>({id:r.id,model:r.model,bay:r.bay,maxSeconds:r.maxSeconds+90})),getContext,now,limit:32});
   const requests=new Map(),last=new WeakMap(),sequences=new WeakMap();
   let initialization,school;
   function controller(){
@@ -47,7 +48,7 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
     return initialization;
   }
   function context(p){try{return getContext(p);}catch(_){return null;}}
-  function current(s){const c=context(s.player);return requests.get(s.player)===s&&c&&c.owner===s.owner&&c.characterId===s.characterId;}
+  function current(s){const c=context(s.player);return requests.get(s.player)===s&&(!coordinator||coordinator.current(s.lease))&&c&&c.owner===s.owner&&c.characterId===s.characterId;}
   function say(p,line){try{p.outputChatBox(line);}catch(_){}}
   function send(s,data){
     if(!current(s))return;
@@ -57,7 +58,7 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
   function remove(p,notify){
     const s=requests.get(p);if(!s)return;
     if(notify)send(s,{code:'clear'});
-    requests.delete(p);school?.cancel(p);
+    requests.delete(p);try{school?.cancel(p);}finally{coordinator?.release(s.lease);}
   }
   async function command(p,text){
     const arg=typeof text==='string'?text.trim().toUpperCase():'';
@@ -67,9 +68,16 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
     const timestamp=now(),previous=last.get(p);
     if(!Number.isFinite(timestamp)||requests.has(p)||requests.size>=32||previous!==undefined&&timestamp-previous<1000)return;
     last.set(p,timestamp);
-    const s={player:p,owner:c.owner,characterId:c.characterId,attempt:randomBytes(16).toString('hex'),lastSent:timestamp};
+    const lease=coordinator?.acquire(p,'exam');
+    if(coordinator&&!lease){say(p,'Автошкола: завершите рабочую операцию или экзамен.');return;}
+    const s={player:p,owner:c.owner,characterId:c.characterId,attempt:randomBytes(16).toString('hex'),lastSent:timestamp,lease};
     requests.set(p,s);
     try{
+      if(coordinator){
+        const allowed=await coordinator.checkExam(lease);
+        if(!current(s)){if(requests.get(p)===s)remove(p,false);return;}
+        if(allowed!=='ready'){say(p,allowed==='activeShift'?'Автошкола: сначала завершите рабочую смену.':'Автошкола: экзамен сейчас недоступен.');remove(p,true);return;}
+      }
       const registry=await controller();
       if(!current(s)||!atKiosk(p,route.bay)){if(requests.get(p)===s)remove(p,false);return;}
       const r=await registry.request(p,route.id,s.attempt);
@@ -104,7 +112,7 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
     });
   }
   mp.events.addCommand('school',command);
-  mp.events.add('playerEnterVehicle',(p,v,seat)=>{
+  if(!shared)mp.events.add('playerEnterVehicle',(p,v,seat)=>{
     try{
       if(fleet.entryAllowed(p,v,seat)===false&&p.vehicle===v)p.removeFromVehicle?.();
     }catch(_){}

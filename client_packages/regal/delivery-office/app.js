@@ -44,13 +44,13 @@
       action=null;$('title').textContent='Диспетчер недоступен';$('description').textContent='Подключение не подтверждено.';$('options').hidden=true;$('action').hidden=true;$('action').disabled=true;$('status').textContent='Закройте окно и обратитесь к диспетчеру снова.';return;
     }
     const active=s?.state==='active';
-    action=active?'end':d.code==='ready'||['invalid','denied','unavailable','conflict','licenseRequired','rankRequired','capacity','blocked','occupied','busy'].includes(d.code)?'start':null;
+    action=active?'end':d.code==='ready'||['activityBusy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','capacity','blocked','occupied','busy'].includes(d.code)?'start':null;
     $('rank').textContent=(d.service?.rank?.label||'Стажёр').toUpperCase();selectOptions(d);
     $('title').textContent=active?'Смена начата':'Начать смену';
     $('description').textContent=active?(d.uniformStatus==='worn'?'Служебная форма надета.':d.uniformStatus==='unavailable'?'Форму надеть не удалось.':s.transport==='scooter'?'Смена на скутере сохранена.':s.transport==='van'?'Смена на фургоне сохранена.':'Пешая смена сохранена.'):(d.uniformStatus==='available'?'Форма выдаётся бесплатно на смену.':'Униформа пока недоступна на стенде.');
     $('options').hidden=false;$('action').hidden=!action;$('action').disabled=!action;
     $('action').textContent=active?'Завершить смену':'Выйти на смену   →';
-    const error={busy:'Завершите активный заказ.',denied:'Действие недоступно.',invalid:'Транспорт недоступен.',unavailable:'Нет связи. Повторите попытку.',conflict:'Повторите попытку.',licenseRequired:'Нет необходимых водительских прав.',rankRequired:'Недостаточный ранг профессии.',capacity:'Все служебные места заняты.',blocked:'Площадка занята. Попробуйте позже.',occupied:'Освободите площадку.',returnRequired:'Верните пустой транспорт на служебное место.',transportRequired:'Восстановите транспорт у диспетчера.',returnPending:'Транспорт возвращён. Завершите смену.'}[d.code];
+    const error={activityBusy:'Завершите экзамен или другую рабочую операцию.',busy:'Завершите активный заказ.',denied:'Действие недоступно.',invalid:'Транспорт недоступен.',unavailable:'Нет связи. Повторите попытку.',conflict:'Повторите попытку.',licenseRequired:'Нет необходимых водительских прав.',rankRequired:'Недостаточный ранг профессии.',capacity:'Все служебные места заняты.',blocked:'Площадка занята. Попробуйте позже.',occupied:'Освободите площадку.',returnRequired:'Верните пустой транспорт на служебное место.',transportRequired:'Восстановите транспорт у диспетчера.',returnPending:'Транспорт возвращён. Завершите смену.'}[d.code];
     $('status').textContent=error||(active?(s.transport&&s.transport!=='walk'&&!d.service?.assigned?'Восстановите транспорт или завершите смену.':d.ordersReady===true?'Получите заказ на складе.':'Выдача заказов пока недоступна на стенде.'):'');
   }
   $('action').addEventListener('click',()=>{if(action&&!pending&&!closed){if(action==='start'&&mode!=='walk')emit(action,mode);else emit(action);}});
