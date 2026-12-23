@@ -220,3 +220,30 @@ The observed server scenario invocation and timer are not evidence of its
 visual playback in GTA. No boot registration, prop, uniform, CEF or live
 activation in this slice. Native acceptance must check the actual scenario,
 model, stop behavior, physical material and player input.
+
+### Construction uniform and helmet (internal)
+
+Optional `REGAL_CONSTRUCTION_UNIFORM_ENABLED=false` activates no boot path
+on its own. The closed construction options require an explicit
+`REGAL_CONSTRUCTION_UNIFORM_COMPONENTS` JSON array of five entries
+`[slot,drawable,texture,palette]` for slots 3, 4, 6, 8, 11 and
+`REGAL_CONSTRUCTION_HELMET` JSON `[drawable,texture]` for prop slot 0.
+No default cosmetic IDs. Bad profiles are rejected; the courier kit remains
+unchanged. One temporary `uniform.js` overlay reads exact native clothes
+and head prop tuples before writing; no persistent wardrobe or item changes,
+no fee, no other prop slots. Only exact owned values are restored, readback
+is checked, failures roll back observable owned changes (status unavailable).
+An explicitly empty native prop tuple is preserved as returned rather than
+assuming missing metadata means empty. Confirm setProp round-trip for an empty
+slot on the real server before enabling. Base clothing reapplied without a
+head change does not replace the helmet backup with the temporary helmet.
+
+Session start/end/sync/office read current durable shift and emit
+`uniformStatus: worn|available|unavailable`. Replay of an old end does not
+remove newer active uniform; death invalidates pending reads, spawn/selection
+refreshes, quit drops session state. `refreshUniform` and
+`uniformBaseApplied` are returned hooks for later boot/atelier integration.
+Native visual failure cannot cancel a valid saved shift or reward. This slice
+does not install the profession in boot. Physical material prop and UI are
+separate upcoming slices. Native sources: [getProp](https://wiki.rage.mp/wiki/Player%3A%3AgetProp),
+[setProp](https://wiki.rage.mp/wiki/Player%3A%3AsetProp).

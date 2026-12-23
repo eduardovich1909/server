@@ -53,3 +53,28 @@ test('native normalization mismatch also restores the changed slot, without clai
  f.p.setClothes=(s,d,t,p)=>{if(s===6&&d===3){set(s,42,0,0);return;}set(s,d,t,p);};
  assert.equal(f.u.observe(f.p,ctx,shift),'unavailable');assert.deepEqual(f.clothes,before);
 });
+
+test('optional head prop uses the same outfit ownership and restores exact original empty or occupied native tuple',()=>{
+ for(const original of [{drawable:-1,texture:0},{drawable:20,texture:2}]){
+  const f=fixture(),before=new Map(f.clothes),props=new Map([[0,original],[1,{drawable:3,texture:1}]]),writes=[];
+  f.p.getProp=s=>({...props.get(s)});f.p.setProp=(s,d,t)=>{writes.push(s);props.set(s,{drawable:d,texture:t});};
+  const u=createUniform({kit,helmet:[12,1],getContext:()=>ctx,modelHash:1,read:async()=>shift});
+  assert.equal(u.observe(f.p,ctx,shift),'worn');assert.deepEqual(props.get(0),{drawable:12,texture:1});assert.deepEqual(writes,[0]);
+  // Applying base clothes does not necessarily change the prop. Preserve backup.
+  for(const [s,d,t,p] of kit)f.clothes.set(s,parts(s,d+10,t,p));
+  const latest=new Map(f.clothes);u.baseApplied(f.p,'1',true);
+  assert.deepEqual(props.get(0),{drawable:12,texture:1});
+  assert.equal(u.observe(f.p,ctx,null),'available');assert.deepEqual(props.get(0),original);assert.deepEqual(f.clothes,latest);
+  assert.deepEqual(props.get(1),{drawable:3,texture:1});
+ }
+});
+test('helmet API mismatch rolls back outfit; missing prop API does not write clothes; foreign later helmet survives end',()=>{
+ const f=fixture(),before=new Map(f.clothes);let prop={drawable:20,texture:2};
+ const u=createUniform({kit,helmet:[12,1],getContext:()=>ctx,modelHash:1,read:async()=>shift});
+ assert.equal(u.observe(f.p,ctx,shift),'unavailable');assert.deepEqual(f.clothes,before);
+ f.p.getProp=()=>({...prop});f.p.setProp=(s,d,t)=>{prop={drawable:d===12?42:d,texture:t};};
+ assert.equal(u.observe(f.p,ctx,shift),'unavailable');assert.deepEqual(f.clothes,before);assert.deepEqual(prop,{drawable:20,texture:2});
+ f.p.setProp=(s,d,t)=>{prop={drawable:d,texture:t};};
+ assert.equal(u.observe(f.p,ctx,shift),'worn');prop={drawable:41,texture:1};
+ assert.equal(u.observe(f.p,ctx,null),'available');assert.deepEqual(prop,{drawable:41,texture:1});assert.deepEqual(f.clothes,before);
+});
