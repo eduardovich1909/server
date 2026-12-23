@@ -92,3 +92,25 @@ test('batch constraints and conflict rollback protect other orders and invalid r
  let n=0;assert.equal((await parcels.finishBatchParcel(c,{...request,jobId:list[0].jobId},()=>++n===1?at(point(100))():null)).code,'position');
  assert.equal((await snapshot(c,'alice',a)).items.length,3);assert.equal(await readCash(c,'alice',a),'100');
 });
+test('priced warehouse group keeps exact issued address credits after reload, replay and partial expiry',async t=>{
+ const {c,a,shift,assigned,age,earn}=await fixture(t);await earn(400,3);
+ const rates={documents:{base:90,per100m:5,complexity:10},food:{base:100,per100m:5,complexity:10},parcel:{base:170,per100m:8,complexity:30},fragile:{base:170,per100m:8,complexity:100},batch:{base:200,per100m:8,complexity:80}};
+ const group={id:'senior_batch',routes:items().map((i,n)=>({...i.route,reward:undefined,address:'Пункт '+(n+1)}))};
+ const base={pickup:point(0),routes:[{...route(1),id:'normal',type:'documents',address:'Стенд',reward:undefined}],batchEnabled:true,batches:[group],pricingEnabled:true};
+ const events=new Map(),output=[];let tick=1000;
+ const p={health:100,dimension:0,position:point(0),playAnimation(){},stopAnimation(){},call:(name,args)=>{if(name==='regal:delivery:result')output.push(JSON.parse(args[1]));}};
+ const install=rateConfig=>require('../packages/rp/jobs/warehouse').install({events:{add:(name,fn)=>events.set(name,fn)}},{warehouse:{...base,rates:rateConfig},getStore:async()=>({connection:c}),getContext:q=>q===p?{owner:'alice',characterId:a}:null,getService:()=>({hasAssignment:(q,id,mode)=>q===p&&id===shift.shiftId&&mode==='scooter'}),now:()=>tick,pause:async()=>{},schedule:()=>{}});
+ const invoke=async(action,...args)=>{tick+=1100;await events.get('regal:delivery:'+action)(p,...args);return output.at(-1);};
+ install(rates);let result=await invoke('open','priced');assert.deepEqual(result.batches,[{groupId:group.id,count:3,reward:'488',xp:30}]);
+ result=await invoke('batchStart','issue',group.id);const batch=result.batch;assert.equal(result.code,'started');assert.deepEqual(batch.jobs.map(x=>x.reward),['163','163','162']);
+ const [first,second,third]=batch.jobs;
+ for(const j of batch.jobs)await age(j.jobId);
+ p.position=third.destination;result=await invoke('batchFinish','paid-third',batch.batchId,third.jobId);assert.equal(result.receipt.reward,'162');
+ const prior=result.receipt;await age(second.jobId,901);
+ install({...rates,batch:{...rates.batch,base:500}});
+ result=await invoke('sync','reload');assert.equal(result.batch.paid,1);assert.equal(result.batch.expired,1);assert.equal(result.batch.jobs[0].reward,'163');
+ result=await invoke('batchFinish','replay-third',batch.batchId,third.jobId);assert.equal(result.code,'replayed');assert.deepEqual(result.receipt,prior);
+ p.position=first.destination;result=await invoke('batchFinish','paid-first',batch.batchId,first.jobId);assert.equal(result.receipt.reward,'163');assert.equal(await readCash(c,'alice',a),'425');
+ assert.equal(await parcels.professionXp(c,'alice',a),'420');assert.equal((await snapshot(c,'alice',a)).items.length,0);
+ const ended=await endVehicleShift(c,shift,{authorize:assigned,returned:assigned});assert.equal(ended.report.deliveries,3);assert.equal(ended.report.earned,'425');
+});

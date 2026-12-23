@@ -111,6 +111,10 @@ test('real PostgreSQL: only one active job and one payment across independent co
     assert.equal((await finishParcel(d,rankJob,()=>player(route.dropoff))).code,'paid');
     const req={...ride,batchId:'7'.repeat(32)};
     const lines=['8','9','0'].map((k,i)=>({jobId:k.repeat(32),route:{...route,id:'batch_'+i,type:'parcel',xp:10,dropoff:{...route.dropoff,x:100+i*100},reward:'100'}}));
+    const tariff={base:90,per100m:5,complexity:10};
+    const price=require('../packages/rp/jobs/pricing').quoteBatch(lines.map(x=>x.route),{documents:tariff,food:tariff,parcel:tariff,fragile:tariff,batch:{base:200,per100m:8,complexity:80}});
+    assert.equal(price.reward,'488');
+    for(const line of lines)line.route.reward=price.lines.find(p=>p.id===line.route.id).reward;
     const batchStarts=await Promise.all([startBatch(c,req,lines,()=>player(route.pickup),()=>true),startBatch(d,req,lines,()=>player(route.pickup),()=>true)]);
     assert.deepEqual(batchStarts.map(r=>r.code).sort(),['active','started']);
     assert.equal(batchStarts[0].batch.batchId,batchStarts[1].batch.batchId);
@@ -121,14 +125,14 @@ test('real PostgreSQL: only one active job and one payment across independent co
     for(const i of [2,0,1]){
       const q={...req,jobId:lines[i].jobId},where=()=>player(lines[i].route.dropoff);
       const paid=await Promise.all([finishBatchParcel(c,q,where),finishBatchParcel(d,q,where)]);
-      assert.deepEqual(paid.map(r=>r.code).sort(),['paid','replayed']);assert.deepEqual(paid[0].receipt,paid[1].receipt);
+      assert.deepEqual(paid.map(r=>r.code).sort(),['paid','replayed']);assert.deepEqual(paid[0].receipt,paid[1].receipt);assert.equal(paid[0].receipt.reward,lines[i].route.reward);
     }
     assert.equal(await activeBatch(d,'driver',driver,ride.shiftId),null);
     assert.equal(await professionXp(c,'driver',driver),'430');
     assert.equal((await snapshot(c,'driver',driver)).items.length,0);
     const returns=await Promise.all([endVehicleShift(c,ride,back),endVehicleShift(d,ride,back)]);
     assert.deepEqual(returns.map(r=>r.code).sort(),['ended','replayed']);assert.equal(returned,1);
-    assert.deepEqual(returns[0].report,returns[1].report);assert.equal(returns[0].report.earned,'1150');
+    assert.deepEqual(returns[0].report,returns[1].report);assert.equal(returns[0].report.earned,'1338');
     assert.equal(await activeShift(c,'driver',driver),null);
 
   }finally{await Promise.all([x.close(),y.close()]);}
