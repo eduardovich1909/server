@@ -17,7 +17,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const validBatch=b=>b&&hex(b.batchId)&&Number.isInteger(b.total)&&b.total>=3&&b.total<=5&&Number.isInteger(b.paid)&&b.paid>=0&&Number.isInteger(b.expired)&&b.expired>=0&&Array.isArray(b.jobs)&&b.jobs.length>=1&&b.jobs.length===b.total-b.paid-b.expired&&b.jobs.every(j=>validJob(j)&&j.type==='parcel'&&j.shiftId===b.jobs[0].shiftId)&&new Set(b.jobs.map(j=>j.jobId)).size===b.jobs.length;
   const unpackBatch=b=>({batchId:b.batchId,total:b.total,paid:b.paid,expired:b.expired,jobs:b.jobs.map(unpack)});
   const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
-  let initialSync=false,enabled=false,embeddedMap=false,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
+  let initialSync=false,enabled=false,embeddedMap=false,roadLayer=null,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
   let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
   let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],displayBatches=[],displayRank=null,uiError='',browserMode=null;
   function clearBlip(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute?.(false);}catch(_){}try{old?.destroy();}catch(_){}}
@@ -52,7 +52,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){close();clearBlip();enabled=false;embeddedMap=false;selected=false;initialSync=false;state=null;cancelLookup();notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function reset(){close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(){close();change(null);notice=null;cancelLookup();nextSync=now()+2000;}
   function updateBlip(){
     const p=state?.point;if(!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
@@ -85,7 +85,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!browser||!browserReady||browserMode!=='batch'||!state?.batch)return;
     const b=state.batch,jobs=b.jobs.filter(j=>seconds(j)>0).map(j=>({jobId:j.jobId,address:j.address,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),distance:distance(j.destination),...(embeddedMap?{destination:j.destination}:{})}));
     const snapshot={batchId:b.batchId,...counts(b),jobs,selected:state.job?.jobId??null,nativeMap:typeof mp.game.ui.setPauseMenuActive==='function'};
-    if(embeddedMap){snapshot.embeddedMap=true;try{const p=mp.players.local,v=p.position,local=point({x:v.x,y:v.y,z:v.z,dimension:p.dimension});if(local)snapshot.mapPlayer=local;}catch(_){}}
+    if(embeddedMap){snapshot.embeddedMap=true;if(roadLayer)snapshot.roadLayer=roadLayer;try{const p=mp.players.local,v=p.position,local=point({x:v.x,y:v.y,z:v.z,dimension:p.dimension});if(local)snapshot.mapPlayer=local;}catch(_){}}
     try{browser.call(BUI+'state',JSON.stringify(snapshot));}catch(_){close();}
   }
   function openBatch(){
@@ -93,7 +93,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{focusMenu('delivery-warehouse',true);browserMode='batch';browser=mp.browsers.new('http://package/regal/delivery-batch/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;return true;}
     catch(_){focusMenu('delivery-warehouse',false);close();return false;}
   }
-  mp.events.add(NS+'available',flag=>{enabled=true;embeddedMap=flag===true;nextSync=now();});
+  mp.events.add(NS+'available',(flag,raw)=>{enabled=true;embeddedMap=flag===true;roadLayer=null;try{if(embeddedMap&&typeof raw==='string'&&raw.length<=1024)roadLayer=JSON.parse(raw);}catch(_){}nextSync=now();});
   mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){if(!selected)initialSync=true;selected=true;if(enabled)nextSync=now();}}catch(_){}});
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add('regal:appearance:open',close);

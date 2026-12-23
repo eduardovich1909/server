@@ -49,3 +49,13 @@ test('embedded map flag is false by default and opt-in directory advertises only
  install(mp,{office,getContext:()=>({owner:'fixture',characterId:'1'}),embeddedMap:true});
  events.get('regal:jobs:request')(p,'id1');assert.deepEqual(JSON.parse(output[0][1][1]),{status:'ready',jobs:[{id:'courier',office:{x:1,y:2,z:3,dimension:0}}],embeddedMap:true});
 });
+test('road capability follows the embedded directory opt-in and is off by default',()=>{
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_ROAD_LAYER_ENABLED,false);
+ const layer={width:800,height:600,minX:-400,maxX:400,minY:-300,maxY:300,attribution:'fixture',sha256:'a'.repeat(64)};
+ for(const embeddedMap of [false,true]){
+ const events=new Map(),output=[],npc={};const p={health:100,dimension:0,call:(...a)=>output.push(a)};
+ const mp={events:{add:(n,f)=>events.set(n,f)},joaat:()=>5,Vector3:class{},peds:{new:()=>npc,exists:q=>q===npc}};
+ install(mp,{office,getContext:()=>({owner:'fixture',characterId:'1'}),embeddedMap,roadLayer:layer});
+ events.get('regal:jobs:request')(p,'id1');assert.deepEqual(JSON.parse(output[0][1][1]).roadLayer,embeddedMap?layer:undefined);
+ }
+});

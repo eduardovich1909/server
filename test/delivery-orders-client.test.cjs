@@ -169,3 +169,10 @@ test('warehouse with no ordinary recipients still displays valid batch-only offe
  assert.deepEqual(JSON.parse(f.views.at(-1).calls.at(-1)[1]).offers,[]);assert.deepEqual(JSON.parse(f.views.at(-1).calls.at(-1)[1]).batches,batches);
  f.fire(UI+'batchStart',batches[0].groupId);assert.equal(f.requests.at(-1)[0],NS+'batchStart');
 });
+test('batch road capability is opt-in and discarded at session reset',()=>{
+ const f=fixture(),layer={width:800,height:600,minX:-400,maxX:400,minY:-300,maxY:300,attribution:'Fixture',sha256:'a'.repeat(64)};
+ f.fire(NS+'available',true,JSON.stringify(layer));f.fire('regal:characters:state','{"status":"selected"}');f.sample();f.reply({code:'batch',batch});f.sample.interact();f.fire(BUI+'ready');
+ assert.deepEqual(JSON.parse(f.views.at(-1).calls.at(-1)[1]).roadLayer,layer);
+ f.fire('regal:auth:open');f.ready();f.reply({code:'batch',batch});f.sample.interact();f.fire(BUI+'ready');
+ assert.equal(JSON.parse(f.views.at(-1).calls.at(-1)[1]).roadLayer,undefined);
+});

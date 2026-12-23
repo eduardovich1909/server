@@ -13,3 +13,4 @@ node_modules/
 *.sqlite3
 *.sql.gz
 /dumps/
+/client_packages/regal/map/authorized-map.png
