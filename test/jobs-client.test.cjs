@@ -60,3 +60,8 @@ test('opt-in embedded map carries only correlated current-dimension server point
  assert.deepEqual(d.mapPlayer,{x:4,y:5,z:6,dimension:0});
  f.fire(UI+'mark','B');assert.equal(f.waypoints.length,0);f.fire(UI+'mark','A');assert.deepEqual(f.waypoints,[[11,12]]);
 });
+test('road metadata is carried only in the correlated opt-in map snapshot',()=>{
+ const f=fixture(),layer={width:800,height:600,minX:-400,maxX:400,minY:-300,maxY:300,attribution:'Fixture',sha256:'a'.repeat(64)};
+ available(f);f.key();f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',embeddedMap:true,roadLayer:layer,jobs:[{id:'courier',office:{x:1,y:2,z:3,dimension:0}}]}));f.fire(UI+'ready');
+ assert.deepEqual(JSON.parse(f.views[0].calls[0][1]).roadLayer,layer);
+});

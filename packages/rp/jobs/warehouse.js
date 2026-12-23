@@ -79,7 +79,7 @@ function options(env,config,office){
     return settings&&(!recipientEnabled||recipientPoints(settings,configured))?Object.freeze({...settings,recipientEnabled,embeddedMap:env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'}):null;
   }catch(_){return null;}
 }
-function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
+function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
   const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true,configured?.batchEnabled===true,configured?.batches,configured?.pricingEnabled===true,configured?.rates);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const recipients=configured.recipientEnabled===true?createRecipients(mp,warehouse):null;
@@ -240,7 +240,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
       }else if(requests.get(p)===session)requests.delete(p);
     }
   }
-  function announce(p){if(context(p))try{p.call(NS+'available',configured.embeddedMap===true?[true]:[]);}catch(_){};}
+  function announce(p){if(context(p))try{p.call(NS+'available',configured.embeddedMap===true?(roadLayer?[true,JSON.stringify(roadLayer)]:[true]):[]);}catch(_){};}
   for(const action of ['sync','open','start','finish',...(warehouse.batchEnabled?['batchStart','batchFinish']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',p=>requests.delete(p));
   return {announce};

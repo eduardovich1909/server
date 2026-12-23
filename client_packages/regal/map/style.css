@@ -14,3 +14,4 @@
 .regal-map-viewport [hidden]{display:none!important}
 .regal-map-marker.is-label{height:30px;border-radius:8px;transform:translate(-50%,calc(-100% - 8px));padding:0 10px}
 .regal-map-marker.is-label::after{content:"";position:absolute;left:50%;bottom:-14px;transform:translateX(-50%);width:10px;height:10px;border-radius:50%;background:#e7ff39;border:2px solid #22262a;box-sizing:border-box}
+.regal-map-raster{position:absolute;max-width:none;max-height:none;pointer-events:none;object-fit:fill;display:block}
