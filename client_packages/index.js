@@ -556,7 +556,7 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
 'use strict';
 // Separate closed profession; no offer, money or route is synthesized on the client.
 module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now){
-  const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:';
+  const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:',BUI='regal:deliveryBatchUI:';
   const types=new Set(['documents','food','parcel','fragile']),hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
   const routeId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v),dollars=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&Number(v)<=Number.MAX_SAFE_INTEGER;
   const xp=v=>Number.isInteger(v)&&v>=1&&v<=100000,address=v=>typeof v==='string'&&v.length>=1&&v.length<=64;
@@ -568,9 +568,13 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const remaining=v=>Number.isInteger(v)&&v>=0&&v<=86400;
   const validJob=j=>j&&hex(j.jobId)&&hex(j.shiftId)&&routeId(j.routeId)&&point(j.destination)&&types.has(j.type)&&address(j.address)&&dollars(j.reward)&&xp(j.xp)&&remaining(j.remainingSeconds);
   const unpack=j=>({jobId:j.jobId,shiftId:j.shiftId,routeId:j.routeId,destination:point(j.destination),address:j.address,type:j.type,reward:j.reward,xp:j.xp,remainingSeconds:j.remainingSeconds,confirmedAt:now()});
+  const batchOffers=v=>Array.isArray(v)&&v.length<=2&&v.every(o=>o&&routeId(o.groupId)&&Number.isInteger(o.count)&&o.count>=3&&o.count<=5&&dollars(o.reward)&&Number.isInteger(o.xp)&&o.xp>=3&&o.xp<=500000)&&new Set(v.map(o=>o.groupId)).size===v.length;
+  const validBatch=b=>b&&hex(b.batchId)&&Number.isInteger(b.total)&&b.total>=3&&b.total<=5&&Number.isInteger(b.paid)&&b.paid>=0&&Number.isInteger(b.expired)&&b.expired>=0&&Array.isArray(b.jobs)&&b.jobs.length>=1&&b.jobs.length===b.total-b.paid-b.expired&&b.jobs.every(j=>validJob(j)&&j.type==='parcel'&&j.shiftId===b.jobs[0].shiftId)&&new Set(b.jobs.map(j=>j.jobId)).size===b.jobs.length;
+  const unpackBatch=b=>({batchId:b.batchId,total:b.total,paid:b.paid,expired:b.expired,jobs:b.jobs.map(unpack)});
+  const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
   let initialSync=false,enabled=false,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
-  let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null;
-  let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],displayRank=null,uiError='';
+  let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
+  let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],displayBatches=[],displayRank=null,uiError='',browserMode=null;
   function clearBlip(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute?.(false);}catch(_){}try{old?.destroy();}catch(_){}}
   function distance(target){
     try{const p=mp.players.local,v=p?.position;if(!p||p.dimension!==target.dimension||![v?.x,v?.y,v?.z].every(Number.isFinite))return null;return Math.hypot(v.x-target.x,v.y-target.y,v.z-target.z);}catch(_){return null;}
@@ -581,20 +585,32 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   function free(){
     try{const p=mp.players.local,t=p?.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}
   }
-  function change(n){if(!same(state?.point,n?.point)||state?.kind!==n?.kind){clearBlip();blipRetry=-Infinity;}state=n;}
+  function change(n){if(!same(state?.point,n?.point)||state?.kind!==n?.kind){mapPending=null;clearBlip();blipRetry=-Infinity;}state=n;}
   const readyState=p=>({kind:'warehouse',point:point(p)});
   const jobState=j=>({kind:'delivery',point:point(j.destination),job:unpack(j)});
+  const batchSelection=b=>({kind:'batchSelect',point:null,batch:b});
+  const batchDelivery=(b,j)=>({kind:'delivery',point:j.destination,job:j,batch:b});
+  function applyBatch(b,choose=null){
+    if(!validBatch(b))return false;
+    const updated=unpackBatch(b),id=choose||(state?.batch?.batchId===b.batchId?state.job?.jobId:null),j=updated.jobs.find(x=>x.jobId===id&&x.remainingSeconds>0);
+    change(j?batchDelivery(updated,j):batchSelection(updated));return true;
+  }
+  function chooseBatch(id,line){
+    const b=state?.batch,j=b?.jobs.find(x=>x.jobId===line);
+    if(!b||b.batchId!==id||!j||seconds(j)<=0||distance(j.destination)===null||!(mp.players?.local?.health>0))return false;
+    change(batchDelivery(b,j));notice=null;clearBlip();blipRetry=-Infinity;updateBlip();return true;
+  }
   function decode(raw){try{if(typeof raw==='string'&&raw.length<=4096){const d=JSON.parse(raw);if(d&&typeof d.code==='string')return d;}}catch(_){}return null;}
   function close(){
-    const old=browser;browser=null;browserReady=false;displayOffers=[];displayRank=null;uiError='';loadDeadline=0;
+    const old=browser;browser=null;browserReady=false;browserMode=null;displayOffers=[];displayBatches=[];displayRank=null;uiError='';loadDeadline=0;
     if(!old&&!ownsCursor)return;
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){close();clearBlip();enabled=false;selected=false;initialSync=false;state=null;cancelLookup();notice=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function reset(){close();clearBlip();enabled=false;selected=false;initialSync=false;state=null;cancelLookup();notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(){close();change(null);notice=null;cancelLookup();nextSync=now()+2000;}
   function updateBlip(){
-    const p=state?.point;if(!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension){clearBlip();return;}
+    const p=state?.point;if(!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
     if(blip&&!same(p,blipPoint))clearBlip();
     if(!blip){
       if(now()-blipRetry<3000)return;blipRetry=now();
@@ -602,21 +618,33 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     }
     if(!routeSet&&blip?.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearBlip();blipRetry=now();}
   }
-  function request(action,arg){
+  function request(action,arg,line){
     if(!enabled||!selected||pending)return false;
     const time=now(),last=action==='sync'?lastSync:action==='open'?lastOpen:lastMutation;
     if(time-last<1150)return false;
-    const key='w'+time.toString(36)+'_'+(++seq).toString(36);pending={key,action,arg,deadline:time+8000};
+    const key='w'+time.toString(36)+'_'+(++seq).toString(36);pending={key,action,arg,line,deadline:time+8000};
     if(action==='sync')lastSync=time;else if(action==='open')lastOpen=time;else lastMutation=time;
-    try{mp.events.callRemote(NS+action,key,...(arg?[arg]:[]));return true;}catch(_){recover();return false;}
+    try{mp.events.callRemote(NS+action,key,...(arg?[arg]:[]),...(line?[line]:[]));return true;}catch(_){recover();return false;}
   }
-  function draw(error=''){uiError=error;if(!browser||!browserReady)return;try{browser.call(UI+'state',JSON.stringify({offers:displayOffers,rank:displayRank,error:uiError}));}catch(_){close();}}
+  function draw(error=''){uiError=error;if(!browser||!browserReady)return;try{browser.call(UI+'state',JSON.stringify({offers:displayOffers,batches:displayBatches,rank:displayRank,error:uiError}));}catch(_){close();}}
   function open(d){
     if(!free()||!at(d.pickup)||!offerList(d.offers))return;
     displayRank=ranks.has(d.rank)?d.rank:null;
+    displayBatches=batchOffers(d.batches)?d.batches.map(o=>({groupId:o.groupId,count:o.count,reward:o.reward,xp:o.xp})):[];
     displayOffers=d.offers.map(o=>({routeId:o.routeId,type:o.type,address:o.address,reward:o.reward,xp:o.xp,...(o.scope==='city'?{scope:'city'}:{})}));
-    try{focusMenu('delivery-warehouse',true);browser=mp.browsers.new('http://package/regal/delivery-warehouse/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;}
+    try{focusMenu('delivery-warehouse',true);browserMode='warehouse';browser=mp.browsers.new('http://package/regal/delivery-warehouse/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;}
     catch(_){focusMenu('delivery-warehouse',false);close();}
+  }
+  const onFoot=()=>{try{const p=mp.players.local;return p&&p.health>0&&!p.vehicle&&state?.batch?.jobs.every(j=>seconds(j)>0&&distance(j.destination)!==null);}catch(_){return false;}};
+  function drawBatch(){
+    if(!browser||!browserReady||browserMode!=='batch'||!state?.batch)return;
+    const b=state.batch,jobs=b.jobs.filter(j=>seconds(j)>0).map(j=>({jobId:j.jobId,address:j.address,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),distance:distance(j.destination)}));
+    try{browser.call(BUI+'state',JSON.stringify({batchId:b.batchId,...counts(b),jobs,selected:state.job?.jobId??null,nativeMap:typeof mp.game.ui.setPauseMenuActive==='function'}));}catch(_){close();}
+  }
+  function openBatch(){
+    if(browser||pending||notice||!free()||!onFoot())return false;
+    try{focusMenu('delivery-warehouse',true);browserMode='batch';browser=mp.browsers.new('http://package/regal/delivery-batch/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;return true;}
+    catch(_){focusMenu('delivery-warehouse',false);close();return false;}
   }
   mp.events.add(NS+'available',()=>{enabled=true;nextSync=now();});
   mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){if(!selected)initialSync=true;selected=true;if(enabled)nextSync=now();}}catch(_){}});
@@ -624,9 +652,9 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add('regal:appearance:open',close);
   mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','restored','ended','replayed'].includes(d.code))nextSync=now();});
   mp.events.add(NS+'handoff',(key,raw)=>{
-    if(!enabled||!selected||pending?.action!=='finish'||pending.key!==key||pending.handoff||state?.kind!=='delivery')return;
+    if(!enabled||!selected||!['finish','batchFinish'].includes(pending?.action)||pending.key!==key||pending.handoff||state?.kind!=='delivery')return;
     let d;try{if(typeof raw==='string'&&raw.length<=256)d=JSON.parse(raw);}catch(_){return;}
-    if(d?.jobId!==pending.arg||d.jobId!==state.job.jobId||d.durationMs!==1400)return;
+    if(d?.jobId!==(pending.action==='batchFinish'?pending.line:pending.arg)||d.jobId!==state.job.jobId||d.durationMs!==1400)return;
     pending.handoff=true;
   });
   function showDamage(id){
@@ -638,7 +666,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
     const first=req.action==='sync'&&initialSync;
-    if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)))initialSync=false;
+    if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)||d.code==='batch'&&validBatch(d.batch)))initialSync=false;
     if(req.lookup){
       const {id,callback}=req.lookup;
       if(d?.code==='active'&&validJob(d.job)&&d.job.remainingSeconds>0&&d.job.jobId===id&&distance(d.job.destination)!==null&&mp.players?.local?.health>0){
@@ -648,6 +676,17 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
           if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed||seconds(confirmed.job)<=0||distance(confirmed.point)===null||!(mp.players?.local?.health>0))return false;
           used=true;clearBlip();blipRetry=-Infinity;updateBlip();return !!blip;
         });return;
+      }
+      if(d?.code==='batch'&&validBatch(d.batch)){
+        applyBatch(d.batch);nextSync=now()+15000;
+        const b=state.batch,j=b.jobs.find(x=>x.jobId===id&&seconds(x)>0&&distance(x.destination)!==null);
+        if(j&&mp.players?.local?.health>0){
+          const confirmed=state,confirmedAt=now();let used=false;
+          callback({jobId:id,address:j.address},()=>{
+            if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed)return false;
+            used=true;return chooseBatch(b.batchId,id)&&!!blip;
+          });return;
+        }
       }
       callback(null);
     }
@@ -660,7 +699,30 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
         if(first&&!req.lookup&&d.job.remainingSeconds>0)notice={kind:'restored',jobId:d.job.jobId,until:now()+8000};
         else if(notice?.kind==='restored'&&notice.jobId!==d.job.jobId)notice=null;
         return;}
+      if(d.code==='batch'&&validBatch(d.batch)){applyBatch(d.batch);close();if(first&&!req.lookup)notice={kind:'batchRestored',until:now()+8000};else if(notice?.kind!=='batchRestored')notice=null;return;}
       if(req.action==='open'&&d.code==='offers'&&point(d.pickup)&&offerList(d.offers)){change(readyState(d.pickup));open(d);return;}
+      if(d.code==='position')return;recover();return;
+    }
+    if(req.action==='batchStart'){
+      if(['started','active'].includes(d.code)&&validBatch(d.batch)){applyBatch(d.batch);close();notice=null;openBatch();return;}
+      if(['rankRequired','licenseRequired'].includes(d.code)){displayBatches=displayBatches.filter(o=>o.groupId!==req.arg);if(browser)draw(d.code);else nextSync=now();return;}
+      if(['full','busy','invalid','position','missing','conflict','unavailable','denied'].includes(d.code)){if(browser)draw(d.code);else nextSync=now();return;}
+      recover();return;
+    }
+    if(req.action==='batchFinish'){
+      const b=state?.batch,j=state?.job;
+      if(!b||b.batchId!==req.arg||j?.jobId!==req.line){recover();return;}
+      if(['paid','replayed','expired'].includes(d.code)){
+        if(d.code!=='expired'&&(!d.receipt||d.receipt.jobId!==req.line||d.receipt.reward!==j.reward||d.receipt.xp!==j.xp)){recover();return;}
+        if(d.batch!==undefined&&(!validBatch(d.batch)||d.batch.batchId!==req.arg||d.batch.total!==b.total||d.batch.jobs.some(x=>x.jobId===req.line)||d.batch.paid<b.paid+(d.code==='paid'||d.code==='replayed'?1:0)||d.batch.expired<b.expired)){recover();return;}
+        let progress={...counts(b),paid:b.paid+(d.code==='paid'||d.code==='replayed'?1:0)};
+        if(d.batch){progress=counts(d.batch);change(batchSelection(unpackBatch(d.batch)));}
+        else{change(point(d.pickup)?readyState(d.pickup):null);if(!state)nextSync=now();}
+        if(d.code==='paid'){notice={kind:'paid',jobId:req.line,reward:j.reward,xp:j.xp,...progress,nextBatch:state?.kind==='batchSelect',nextWarehouse:state?.kind==='warehouse',until:now()+3500};clearBlip();}
+        return;
+      }
+      if(d.code==='tooSoon'){notice={kind:'early',until:now()+2200};return;}
+      if(['interrupted','animationUnavailable'].includes(d.code)){notice={kind:d.code,until:now()+2200};return;}
       if(d.code==='position')return;recover();return;
     }
     if(req.action==='start'){
@@ -683,44 +745,64 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
       if(d.code==='position')return;recover();
     }
   });
-  mp.events.add(UI+'ready',()=>{if(browser&&!browserReady){browserReady=true;loadDeadline=0;draw();}});
+  mp.events.add(UI+'ready',()=>{if(browser&&browserMode==='warehouse'&&!browserReady){browserReady=true;loadDeadline=0;draw();}});
   mp.events.add(UI+'start',(...args)=>{
-    if(args.length!==1||!browser||!browserReady||!displayOffers.some(o=>o.routeId===args[0])||state?.kind!=='warehouse'||!at(state.point))return;
+    if(args.length!==1||!browser||browserMode!=='warehouse'||!browserReady||!displayOffers.some(o=>o.routeId===args[0])||state?.kind!=='warehouse'||!at(state.point))return;
     if(request('start',args[0]))try{browser.call(UI+'pending');}catch(_){close();}
   });
-  mp.events.add(UI+'close',()=>{if(browser)close();});mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
+  mp.events.add(UI+'batchStart',(...args)=>{
+    if(args.length!==1||!browser||browserMode!=='warehouse'||!browserReady||!displayBatches.some(o=>o.groupId===args[0])||state?.kind!=='warehouse'||!at(state.point))return;
+    if(request('batchStart',args[0]))try{browser.call(UI+'pending');}catch(_){close();}
+  });
+  mp.events.add(BUI+'ready',()=>{if(browser&&browserMode==='batch'&&!browserReady){browserReady=true;loadDeadline=0;drawBatch();}});
+  function selectFromBatch(map,args){
+    if(args.length!==2||!browser||browserMode!=='batch'||!browserReady||!onFoot()||map&&typeof mp.game.ui.setPauseMenuActive!=='function')return;
+    if(!chooseBatch(args[0],args[1]))return;
+    close();if(map){mapPending={batchId:args[0],jobId:args[1],until:now()+2500};tryOpenMap();}
+  }
+  function tryOpenMap(){
+    if(!mapPending)return;
+    const target=mapPending;
+    if(now()>=target.until||state?.batch?.batchId!==target.batchId||state.job?.jobId!==target.jobId||!onFoot()||!free()){mapPending=null;return;}
+    if(routeSet){mapPending=null;try{mp.game.ui.setPauseMenuActive(true);}catch(_){}}
+  }
+  mp.events.add(BUI+'select',(...args)=>selectFromBatch(false,args));
+  mp.events.add(BUI+'map',(...args)=>selectFromBatch(true,args));mp.events.add(BUI+'close',()=>{if(browserMode==='batch')close();});
+  mp.events.add(UI+'close',()=>{if(browserMode==='warehouse')close();});mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
   function tick(){
     if(pending&&now()>=pending.deadline)recover();
-    if(browser&&(!at(state?.point)||loadDeadline&&now()>=loadDeadline))close();
+    if(browser&&((browserMode==='batch'?!onFoot():!at(state?.point))||loadDeadline&&now()>=loadDeadline))close();
     if(notice&&now()>=notice.until)notice=null;
   }
   mp.events.add('render',tick);
   const seconds=j=>Math.max(0,j.remainingSeconds-Math.floor(Math.max(0,now()-j.confirmedAt)/1000));
   const resumeAvailable=()=>notice?.kind==='restored'&&state?.kind==='delivery'&&notice.jobId===state.job.jobId&&seconds(state.job)>0&&!pending&&!browser&&free()&&distance(state.point)!==null&&mp.players?.local?.health>0;
-  const near=()=>resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point);
+  const canChoose=()=>!!state?.batch&&(!notice||notice.kind==='batchRestored')&&!pending&&!browser&&free()&&onFoot()&&(state.kind==='batchSelect'||!at(state.point));
+  const near=()=>canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point);
   function sample(){
     if(!enabled||!selected)return undefined;tick();
-    if(state?.kind==='delivery'&&seconds(state.job)<=0){
-      clearBlip();notice=null;nextSync=Math.min(nextSync,now());
+    if(state?.batch?.jobs.some(j=>seconds(j)<=0)||state?.kind==='delivery'&&seconds(state.job)<=0){
+      close();clearBlip();notice=null;nextSync=Math.min(nextSync,now());
       if(!pending&&!browser&&!isMenuOpen())request('sync');return undefined;
     }
     if(!pending&&!browser&&!isMenuOpen()&&now()>=nextSync)request('sync');
-    updateBlip();
+    updateBlip();tryOpenMap();
     if(notice?.kind==='damaged')return {kind:'damaged',jobId:notice.jobId,near:false};
-    if(notice?.kind==='paid')return {kind:'paid',jobId:notice.jobId,reward:notice.reward,xp:notice.xp,nextWarehouse:notice.nextWarehouse,near:false};
+    if(notice?.kind==='paid')return {kind:'paid',jobId:notice.jobId,reward:notice.reward,xp:notice.xp,nextWarehouse:notice.nextWarehouse,...(notice.total?{total:notice.total,paid:notice.paid,expired:notice.expired,nextBatch:notice.nextBatch}:{}),near:false};
     if(!state)return undefined;
     if(state.kind==='warehouse')return {kind:'warehouse',near:near(),route:routeSet};
+    if(state.kind==='batchSelect')return {kind:notice?.kind==='batchRestored'?'batchRestored':'batchSelect',...counts(state.batch),...(notice?.kind==='batchRestored'?{remainingSeconds:Math.min(...state.batch.jobs.map(seconds))}:{}),near:canChoose(),route:false};
     const j=state.job;
     if(notice?.kind==='restored'&&notice.jobId===j.jobId&&seconds(j)>0)return {kind:'restored',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),near:resumeAvailable(),route:routeSet};
     const meters=distance(state.point);
-    return {kind:pending?.handoff?'handoff':['early','interrupted','animationUnavailable','monitorRequired'].includes(notice?.kind)?notice.kind:'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet};
+    return {kind:pending?.handoff?'handoff':['early','interrupted','animationUnavailable','monitorRequired'].includes(notice?.kind)?notice.kind:'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet,...(state.batch?{...counts(state.batch),chooseAddress:canChoose()}: {})};
   }
   sample.lookupParcel=(id,callback)=>{
     if(!hex(id)||typeof callback!=='function'||!request('sync'))return false;
     pending.lookup={id,callback};return true;
   };
   sample.near=near;
-  sample.interact=()=>{if(resumeAvailable()){clearBlip();blipRetry=-Infinity;updateBlip();notice=null;return;}if(near())request(state.kind==='warehouse'?'open':'finish',state.job?.jobId);};
+  sample.interact=()=>{if(resumeAvailable()){clearBlip();blipRetry=-Infinity;updateBlip();notice=null;return;}if(canChoose()){if(notice?.kind==='batchRestored')notice=null;openBatch();return;}if(near()){if(state.batch)request('batchFinish',state.batch.batchId,state.job.jobId);else request(state.kind==='warehouse'?'open':'finish',state.job?.jobId);}};
   return sample;
 };
   };

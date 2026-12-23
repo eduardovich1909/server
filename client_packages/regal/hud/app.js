@@ -115,10 +115,11 @@
   }
   function renderProfession(value,otherPrompt){
     if(!deliveryTask||!deliveryAction||!deliveryPaid||!deliveryRestored)return false;
-    const warehouse=value?.kind==='warehouse',paid=value?.kind==='paid',restored=value?.kind==='restored',early=value?.kind==='early',handoff=value?.kind==='handoff',interrupted=value?.kind==='interrupted',unavailable=value?.kind==='animationUnavailable',monitorRequired=value?.kind==='monitorRequired',damaged=value?.kind==='damaged',enRoute=value?.kind==='delivery'||early||handoff||interrupted||unavailable||monitorRequired;
+    const batchRestored=value?.kind==='batchRestored',batchSelect=value?.kind==='batchSelect',warehouse=value?.kind==='warehouse',paid=value?.kind==='paid',restored=value?.kind==='restored',early=value?.kind==='early',handoff=value?.kind==='handoff',interrupted=value?.kind==='interrupted',unavailable=value?.kind==='animationUnavailable',monitorRequired=value?.kind==='monitorRequired',damaged=value?.kind==='damaged',enRoute=value?.kind==='delivery'||early||handoff||interrupted||unavailable||monitorRequired;
     const typeLabel={documents:'Документы',food:'Еда',parcel:'Посылка',fragile:'Хрупкий груз'};
     const receipt=typeof value?.jobId==='string'&&/^[0-9a-f]{32}$/.test(value.jobId)&&typeof value.reward==='string'&&/^[1-9][0-9]{0,15}$/.test(value.reward)&&Number(value.reward)<=Number.MAX_SAFE_INTEGER&&Number.isInteger(value.xp)&&value.xp>=1&&value.xp<=100000;
-    const valid=warehouse||receipt&&(paid||(enRoute||restored)&&typeof value.address==='string'&&value.address.length>=1&&value.address.length<=64&&Object.prototype.hasOwnProperty.call(typeLabel,value.type));
+    const hasBatch=Number.isInteger(value?.total)&&value.total>=3&&value.total<=5&&Number.isInteger(value.paid)&&value.paid>=0&&Number.isInteger(value.expired)&&value.expired>=0&&value.paid+value.expired<=value.total;
+    const valid=warehouse||(batchSelect||batchRestored)&&hasBatch&&value.paid+value.expired<value.total||receipt&&(paid||(enRoute||restored)&&typeof value.address==='string'&&value.address.length>=1&&value.address.length<=64&&Object.prototype.hasOwnProperty.call(typeLabel,value.type));
     deliveryTask.hidden=true;deliveryAction.hidden=true;deliveryPaid.hidden=true;deliveryRestored.hidden=true;if(deliveryShade)deliveryShade.hidden=true;
     if(damaged&&typeof value.jobId==='string'&&/^[0-9a-f]{32}$/.test(value.jobId)){
       deliveryTask.hidden=false;deliveryTask.dataset.kind='damaged';
@@ -128,13 +129,32 @@
       text(node('delivery-price'),'');node('delivery-track').hidden=true;text(node('delivery-progress'),'');
       return true;
     }
-    if(!valid)return false;
+    if(!valid||value?.total!==undefined&&!hasBatch)return false;
+    const track=node('delivery-track-fill');if(track?.style)track.style.width=hasBatch?String(100*value.paid/value.total)+'%':'';
+    const progress=hasBatch?'Доставлено  '+value.paid+'/'+value.total+(value.expired?'  •  Истекло '+value.expired:''):null;
+    if(batchSelect){
+      deliveryTask.hidden=false;deliveryTask.dataset.kind='batchSelect';
+      text(node('delivery-number'),'');text(node('delivery-address'),'Мой маршрут');
+      text(node('delivery-detail'),'Выберите следующий адрес');text(node('delivery-price'),'');
+      node('delivery-track').hidden=false;text(node('delivery-progress'),progress);
+      const near=!otherPrompt&&value.near===true;deliveryAction.hidden=!near;text(node('delivery-action-text'),near?'Выбрать адрес':'');
+      return true;
+    }
+    if(batchRestored){
+      const seconds=value.remainingSeconds,left=value.total-value.paid-value.expired;
+      if(!Number.isInteger(seconds)||seconds<=0||seconds>86400)return false;
+      deliveryRestored.hidden=false;if(deliveryShade){deliveryShade.dataset.kind='restored';deliveryShade.hidden=false;}
+      text(node('delivery-restored-time'),left+(left===1?' посылка':left===5?' посылок':' посылки')+' в инвентаре  •  '+(seconds<60?'Менее 1 мин':'Осталось '+Math.floor(seconds/60)+' мин'));
+      const action=!otherPrompt&&value.near===true;node('delivery-restored-action').hidden=!action;text(node('delivery-restored-status'),action?'':'Выберите адрес после остановки');
+      return true;
+    }
     if(paid){
+      const fill=node('delivery-paid-fill');if(fill?.style)fill.style.width=hasBatch?String(100*value.paid/value.total)+'%':'';
       deliveryPaid.hidden=false;if(deliveryShade){deliveryShade.dataset.kind='paid';deliveryShade.hidden=false;}
       text(node('delivery-paid-number'),'ЗАКАЗ #'+value.jobId.slice(-6).toUpperCase()+' ДОСТАВЛЕН');
       text(node('delivery-paid-money'),'+$'+new Intl.NumberFormat('ru-RU').format(Number(value.reward)));
       text(node('delivery-paid-xp'),'+'+value.xp+' XP');
-      text(node('delivery-paid-progress'),'Доставлено 1 из 1');text(node('delivery-paid-next'),value.nextWarehouse===true?'Вернитесь на склад за заказом':'Проверяем следующий заказ');
+      text(node('delivery-paid-progress'),hasBatch?'Доставлено '+value.paid+' из '+value.total+(value.expired?' • Истекло '+value.expired:''):'Доставлено 1 из 1');text(node('delivery-paid-next'),value.nextBatch===true?'Выберите следующий адрес':value.nextWarehouse===true?'Вернитесь на склад за заказом':'Проверяем следующий заказ');
       return true;
     }
     if(restored){
@@ -152,13 +172,13 @@
     text(node('delivery-number'),warehouse?'':'#'+value.jobId.slice(-6).toUpperCase());
     text(node('delivery-address'),warehouse?'Склад доставки':paid?'Доставка выполнена':value.address);
     const meters=Number.isFinite(value.distance)&&value.distance>=0?Math.round(value.distance):null;
-    const detail=warehouse?'Получите заказ на складе':paid?'+'+value.xp+' XP • зачислено наличными':early?'Ещё рано сдавать посылку':handoff?'Передача посылки…':interrupted?'Передача прервана':unavailable?'Передача недоступна':monitorRequired?'Подвезите служебное ТС':value.near===true?'Получатель рядом':typeLabel[value.type]+(meters===null?'':' • '+meters+' м по прямой');
+    const detail=warehouse?'Получите заказ на складе':paid?'+'+value.xp+' XP • зачислено наличными':early?'Ещё рано сдавать посылку':handoff?'Передача посылки…':interrupted?'Передача прервана':unavailable?'Передача недоступна':monitorRequired?'Подвезите служебное ТС':value.near===true&&!value.chooseAddress?'Получатель рядом':hasBatch&&meters!==null?meters+' м по прямой':typeLabel[value.type]+(meters===null?'':' • '+meters+' м по прямой');
     text(node('delivery-detail'),detail);
     text(node('delivery-price'),warehouse?'':(paid?'+ ':'')+'$'+new Intl.NumberFormat('ru-RU').format(Number(value.reward)));
     node('delivery-track').hidden=warehouse;
-    text(node('delivery-progress'),warehouse?'Один заказ за выезд':paid?'Доставлено  1/1':'Доставлено  0/1');
+    text(node('delivery-progress'),warehouse?'Выберите заказ на складе':progress|| (paid?'Доставлено  1/1':'Доставлено  0/1'));
     const near=!otherPrompt&&!paid&&!early&&!handoff&&!interrupted&&!unavailable&&!monitorRequired&&value.near===true;deliveryAction.hidden=!near;
-    text(node('delivery-action-text'),near?(warehouse?'Выбрать заказ':'Передать посылку'):'');
+    text(node('delivery-action-text'),near?(warehouse?'Выбрать заказ':hasBatch&&value.chooseAddress?'Выбрать адрес':'Передать посылку'):'');
     return true;
   }
   const decode=raw=>typeof raw==='string'&&raw.length<=2048?JSON.parse(raw):null;
