@@ -815,6 +815,301 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   return sample;
 };
   };
+  factories["./regal/construction-client.js"]=function(module,exports,require){
+'use strict';
+// Internal session bridge. The upcoming CEF owns the foreman modal; no key
+// binding or visible action is installed until that UI can show its result.
+module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now){
+ const NS='regal:construction:',hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
+ const numberText=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,20})$/.test(v);
+ const integer=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
+ const point=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&integer(p.dimension,0,2147483647)?{x:p.x,y:p.y,z:p.z,dimension:p.dimension}:null;
+ const separation=(a,b)=>a&&b&&a.dimension===b.dimension?Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z):Infinity;
+ const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
+ const date=v=>typeof v==='string'&&v.length<=32&&Number.isFinite(Date.parse(v));
+ const reward=v=>numberText(v)&&Number(v)>0&&Number(v)<=1000000;
+ const xp=v=>integer(v,1,100000);
+ const statuses=(d)=>({uniformStatus:['worn','available','unavailable'].includes(d.uniformStatus)?d.uniformStatus:undefined,materialStatus:['published','inactive','hidden','unavailable'].includes(d.materialStatus)?d.materialStatus:undefined});
+ let office=null,selected=false,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
+ let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false;
+ const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
+ const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
+ const alive=()=>{try{return selected&&!!office&&Number.isFinite(mp.players.local.health)&&mp.players.local.health>0&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
+ const at=t=>alive()&&!mp.players.local.vehicle&&distance(t)<=3;
+ const free=()=>{try{const p=mp.players.local,t=p.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}};
+ function shiftOf(s,ended=false){
+  if(!s||!hex(s.shiftId)||!same(point(s.office),office)||!date(s.startedAt)||s.state!==(ended?'ended':'active')||(ended?(!date(s.endedAt)||Date.parse(s.endedAt)<Date.parse(s.startedAt)):s.endedAt!==null))return null;
+  return {shiftId:s.shiftId,office:point(s.office),state:s.state,startedAt:s.startedAt,endedAt:s.endedAt};
+ }
+ function taskOf(t,s,confirmedAt=now()){
+  const p=point(t?.pickup),site=point(t?.site);
+  if(!t||!hex(t.taskId)||t.shiftId!==s?.shiftId||typeof t.routeId!=='string'||!/^[a-z][a-z0-9_-]{0,31}$/.test(t.routeId)||
+    typeof t.material!=='string'||t.material.trim()!==t.material||t.material.length<1||t.material.length>64||/[\x00-\x1f\x7f]/.test(t.material)||!p||!site||p.dimension!==office.dimension||site.dimension!==office.dimension||
+    separation(p,office)<=6||separation(p,office)>100||separation(site,office)<=6||separation(site,office)>200||separation(p,site)<=6||separation(p,site)>150||
+    !reward(t.reward)||!xp(t.xp)||!integer(t.buildSeconds,2,12)||!integer(t.remainingSeconds,0,3600))return null;
+  return {taskId:t.taskId,shiftId:t.shiftId,routeId:t.routeId,material:t.material,pickup:p,site,reward:t.reward,xp:t.xp,buildSeconds:t.buildSeconds,remainingSeconds:t.remainingSeconds,confirmedAt};
+ }
+ const seconds=t=>Math.max(0,t.remainingSeconds-Math.ceil(Math.max(0,now()-t.confirmedAt)/1000));
+ function snapshot(d,officeOpen=false,confirmedAt=now()){
+  if(!d)return null;
+  if(d.code==='offShift'&&!officeOpen||officeOpen&&d.code==='ready'&&d.shift===undefined&&d.task===undefined&&d.pickup===undefined)
+    return {kind:'offShift',...statuses(d)};
+  if(officeOpen?d.code!=='ready':!['ready','carrying'].includes(d.code))return null;
+  const shift=shiftOf(d.shift);if(!shift||!numberText(d.xp))return null;
+  if(d.task){
+   const task=taskOf(d.task,shift,confirmedAt);
+   return task&&(officeOpen||d.code==='carrying')&&d.pickup===null?{kind:'carrying',shift,task,xp:d.xp,...statuses(d)}:null;
+  }
+  const pickup=point(d.pickup);
+  return d.task===null&&d.code==='ready'&&pickup?.dimension===office.dimension&&separation(pickup,office)>6&&separation(pickup,office)<=100?{kind:'pickup',shift,pickup,xp:d.xp,...statuses(d)}:null;
+ }
+ function clearRoute(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute(false);}catch(_){}try{old?.destroy();}catch(_){}}
+ function change(next){const old=state?.task?.site||state?.pickup,target=next?.task?.site||next?.pickup;if(!same(old,target)){clearRoute();retry=-Infinity;}state=next;}
+ function recover(delay=1600,keepNotice=false){pending=null;offer=null;change(null);if(!keepNotice)notice=null;nextSync=now()+delay;}
+ function reset(){office=null;selected=false;wasAlive=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
+ function route(){
+  const target=state?.task?.site||state?.pickup;
+  if(!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
+  if(blip&&!same(blipPoint,target))clearRoute();
+  if(!blip&&now()-retry>=3000){
+   retry=now();try{blip=mp.blips.new(1,new mp.Vector3(target.x,target.y,target.z),{name:state.task?'Строительство • Участок':'Строительство • Материалы',color:1,shortRange:false,dimension:target.dimension});blipPoint=target;}catch(_){clearRoute();}
+  }
+  if(blip&&!routeSet&&blip.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearRoute();}
+ }
+ function request(action,...args){
+  if(!alive()||pending)return false;
+  const t=now(),last=action==='sync'?lastSync:action==='officeOpen'?lastOffice:lastMutation;
+  if(t-last<1150)return false;
+  const key='c'+t.toString(36)+'_'+(++seq).toString(36);
+  pending={key,action,args,at:t,deadline:t+8000};
+  if(action==='sync')lastSync=t;else if(action==='officeOpen')lastOffice=t;else lastMutation=t;
+  try{mp.events.callRemote(NS+action,key,...args);return true;}catch(_){recover();return false;}
+ }
+ function tick(){
+  if(!alive()){
+   if(wasAlive){recover(0);report=null;clearRoute();}wasAlive=false;return false;
+  }
+  if(!wasAlive){wasAlive=true;nextSync=now();}
+  if(pending&&now()>=pending.deadline)recover();
+  if(offer&&(now()>=offer.until||!at(office)))offer=null;
+  if(notice&&now()>=notice.until)notice=null;
+  if(state?.task&&seconds(state.task)<=0&&!pending){offer=null;change(null);nextSync=now();}
+  if(!pending&&!offer&&!notice&&!isMenuOpen()&&now()>=nextSync)request('sync');
+  route();return true;
+ }
+ function readReport(d,req){
+  const shift=shiftOf(d.shift,true),r=d.report;
+  return shift?.shiftId===req.args[0]&&r&&integer(r.completed,0,2147483647)&&numberText(r.earned)&&numberText(r.xp)&&integer(r.seconds,0,Number.MAX_SAFE_INTEGER)?
+   {completed:r.completed,earned:r.earned,xp:r.xp,seconds:r.seconds}:null;
+ }
+ mp.events.add(NS+'available',raw=>{
+  const p=point(parse(raw)?.office);if(!p)return;
+  if(office&&!same(office,p)){recover(0);report=null;}
+  office=p;nextSync=now();
+ });
+ mp.events.add('regal:characters:state',raw=>{if(parse(raw)?.status==='selected'){if(!selected)nextSync=now();selected=true;}});
+ for(const n of ['regal:auth:open','regal:characters:open'])mp.events.add(n,reset);
+ mp.events.add('regal:appearance:open',()=>{offer=null;});
+ mp.events.add('playerDeath',()=>{recover(0);report=null;wasAlive=false;clearRoute();});
+ mp.events.add(NS+'building',(key,raw)=>{
+  if(!alive()||pending?.action!=='build'||pending.key!==key||now()>=pending.deadline||pending.build||state?.kind!=='carrying')return;
+  const d=parse(raw),t=state.task;
+  if(d?.taskId!==pending.args[1]||d.taskId!==t.taskId||d.durationMs!==t.buildSeconds*1000)return;
+  pending.build={at:now(),durationMs:d.durationMs};pending.deadline=now()+d.durationMs+8000;
+ });
+ mp.events.add(NS+'result',(key,raw)=>{
+  if(!pending||pending.key!==key||!alive()||now()>=pending.deadline)return;
+  const req=pending;pending=null;const d=parse(raw);nextSync=now()+15000;
+  if(!d||typeof d.code!=='string'){recover();return;}
+  if(req.action==='sync'||req.action==='officeOpen'){
+   const n=snapshot(d,req.action==='officeOpen',req.at);if(!n){recover();return;}
+   change(n);if(req.action==='officeOpen'&&at(office)&&free())offer={until:now()+30000,kind:n.kind,shiftId:n.shift?.shiftId};return;
+  }
+  offer=null;
+  if(req.action==='start'){
+   // An existing shift can have an active material. Always recover via sync.
+   recover(['started','active'].includes(d.code)&&shiftOf(d.shift)?0:1600);return;
+  }
+  if(req.action==='pickup'&&['started','active'].includes(d.code)&&state?.kind==='pickup'){
+   const t=taskOf(d.task,state.shift,req.at);
+   if(t&&same(t.pickup,state.pickup)&&state.shift.shiftId===req.args[0]){change({kind:'carrying',shift:state.shift,task:t,xp:state.xp,...statuses(d)});return;}
+  }
+  if(req.action==='build'&&['paid','replayed','expired'].includes(d.code)&&state?.task?.taskId===req.args[1]&&state.shift.shiftId===req.args[0]){
+   const t=state.task,r=d.receipt;
+   if(d.code!=='expired'&&(!r||r.taskId!==t.taskId||r.reward!==t.reward||r.xp!==t.xp||!numberText(r.balanceAfter))){recover();return;}
+   const next=snapshot(d.next,false,req.at);
+   // Never accept the just-completed material as a new active task.
+   if(next?.task?.taskId===t.taskId){recover();return;}
+   change(next);if(!next)nextSync=now();
+   if(d.code==='paid'){notice={kind:'paid',reward:r.reward,xp:r.xp,until:now()+3500};clearRoute();}
+   return;
+  }
+  if(req.action==='end'&&['ended','replayed'].includes(d.code)){
+   const r=readReport(d,req);if(!r){recover();return;}
+   report=r;recover(0);return;
+  }
+  if(['tooSoon','interrupted','animationUnavailable','activityBusy','busy','position','unavailable'].includes(d.code)){
+   recover(1600);notice={kind:'error',code:d.code,until:now()+2000};return;
+  }
+  recover();
+ });
+ function target(){return state?.kind==='carrying'&&seconds(state.task)>0?state.task.site:state?.kind==='pickup'?state.pickup:null;}
+ function near(){return alive()&&state&&!pending&&!offer&&!notice&&!report&&free()&&(at(office)||at(target()));}
+ function interact(){
+  if(!tick()||!near())return false;
+  if(at(office))return request('officeOpen');
+  return state.kind==='pickup'?request('pickup',state.shift.shiftId):request('build',state.shift.shiftId,state.task.taskId);
+ }
+ function choose(action){
+  if(!offer||!alive()||!at(office)||now()>=offer.until||pending)return false;
+  // The trusted native modal may own focus here; its own readiness and
+  // zero-argument action checks are the responsibility of the CEF adapter.
+  if(action==='start'&&offer.kind==='offShift'&&state?.kind==='offShift')return request('start');
+  if(action==='end'&&offer.kind==='pickup'&&state?.kind==='pickup'&&offer.shiftId===state.shift.shiftId)return request('end',offer.shiftId);
+  return false;
+ }
+ function sample(){
+  if(!tick())return undefined;
+  if(report)return {kind:'report',report:{...report},near:false};
+  if(notice?.kind==='paid')return {kind:'paid',reward:notice.reward,xp:notice.xp,near:false};
+  if(notice?.kind==='error')return {kind:'error',code:notice.code,near:false};
+  if(!state)return {kind:'syncing',near:false};
+  const meters=distance(target()),build=pending?.build;
+  return {kind:build?'building':state.kind,near:!!near(),officeNear:at(office),officeOpen:!!offer,route:routeSet,pending:pending?.action,
+   ...(state.shift?{shift:{...state.shift,office:{...state.shift.office}},xp:state.xp}:{}),
+   ...(state.task?{task:{...state.task,pickup:{...state.task.pickup},site:{...state.task.site},remainingSeconds:seconds(state.task)}}:{}),
+   ...(Number.isFinite(meters)?{distance:Math.round(meters)}:{}),
+   ...(build?{progress:Math.min(1,Math.max(0,(now()-build.at)/build.durationMs))}:{}),
+   ...statuses(state)};
+ }
+ return Object.freeze({sample,near,interact,choose,closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
+};
+  };
+  factories["./regal/construction-material-client.js"]=function(module,exports,require){
+'use strict';
+// Internal passive renderer. No remote events, inventory or economy authority.
+const KEY='regal:construction:material',BONE=57005,MAX=64;
+const vec=(v,n)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=n);
+function decode(raw){
+  try{
+    if(typeof raw!=='string'||raw.length>512)return null;
+    const d=JSON.parse(raw);
+    if(!d||Object.keys(d).sort().join(',')!=='bone,heartbeat,model,offset,revision,rotation,ttlMs'||
+      typeof d.revision!=='string'||!/^[0-9a-f]{16}$/.test(d.revision)||
+      !Number.isSafeInteger(d.heartbeat)||d.heartbeat<1||!Number.isSafeInteger(d.model)||d.model<1||d.model>0xffffffff||
+      d.bone!==BONE||!vec(d.offset,1.5)||!vec(d.rotation,360)||!Number.isInteger(d.ttlMs)||d.ttlMs<1||d.ttlMs>10000)return null;
+    return d;
+  }catch(_){return null;}
+}
+const shape=d=>JSON.stringify([d.model,d.bone,d.offset,d.rotation]);
+module.exports=function install(mp,now=()=>typeof performance!=='undefined'?performance.now():Date.now(),schedule=(fn,ms)=>setInterval(fn,ms)){
+  const records=new Map(),history=new WeakMap(),streamedOut=new WeakSet();
+  let selected=false,lastTime=-Infinity;
+  function time(){const n=now();if(!Number.isFinite(n))return Infinity;lastTime=Math.max(lastTime,n);return lastTime;}
+  function exactPlayer(p){
+    try{return !!p&&p.type==='player'&&Number.isInteger(p.id)&&mp.players.exists(p)===true&&mp.players.at(p.id)===p;}catch(_){return false;}
+  }
+  function eligible(p){
+    try{return exactPlayer(p)&&!streamedOut.has(p)&&Number.isInteger(p.handle)&&p.handle>0&&
+      Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&Number.isSafeInteger(p.dimension)&&p.dimension>=0&&
+      p.dimension===mp.players.local.dimension&&[p.position.x,p.position.y,p.position.z].every(Number.isFinite)&&
+      (p!==mp.players.local||selected);}catch(_){return false;}
+  }
+  function exactObject(o){
+    try{return !!o&&mp.objects.exists(o)===true&&mp.objects.at(o.id)===o;}catch(_){return null;}
+  }
+  function cleanup(p,r){
+    r.closing=true;
+    const o=r.object;
+    if(!o){records.delete(p);return true;}
+    const exact=exactObject(o);
+    if(exact===false){records.delete(p);return true;}
+    if(exact!==true)return false;
+    try{o.setAlpha(0);}catch(_){}
+    try{o.destroy();}catch(_){}
+    if(exactObject(o)===false){records.delete(p);return true;}
+    return false; // uncertain destroy: quarantine, never allocate a duplicate
+  }
+  function retire(h){if(h)h.blocked=true;}
+  function failed(p,r,h){h.failed=true;if(r)cleanup(p,r);}
+  function read(p){try{return decode(p.getVariable(KEY));}catch(_){return null;}}
+  function observe(p){
+    if(!exactPlayer(p))return null;
+    const d=read(p),t=time(),old=history.get(p);
+    if(!d){retire(old);return null;}
+    const signature=shape(d);
+    if(old&&old.revision===d.revision){
+      if(old.blocked||d.heartbeat<old.heartbeat||old.signature!==signature)return null;
+      if(d.heartbeat===old.heartbeat){
+        if(old.ttlMs!==d.ttlMs)return null;
+        return t<old.until?old:null;
+      }
+    }else if(old?.retired?.includes(d.revision))return null;
+    // Keep a small history for delayed packets, bounded to this entity's life.
+    const retired=old&&old.revision!==d.revision?[old.revision,...old.retired].slice(0,8):old?.retired||[];
+    const h={...d,signature,until:t+d.ttlMs,retired,blocked:false};
+    history.set(p,h);return h;
+  }
+  function update(p){
+    let r=records.get(p);
+    if(r?.closing){cleanup(p,r);return;}
+    const h=observe(p);
+    if(!h||!eligible(p)){
+      if(r)cleanup(p,r);return;
+    }
+    const t=time();
+    if(r&&(r.revision!==h.revision||r.handle!==p.handle||r.dimension!==p.dimension)){
+      if(r.revision===h.revision&&r.handle!==p.handle)retire(h);
+      cleanup(p,r);return;
+    }
+    if(!r){
+      if(records.size>=MAX||h.blocked||h.failed||t>=h.until)return;
+      try{
+        const s=mp.game.streaming;
+        if(s.isModelValid(h.model)!==true||s.isModelInCdimage(h.model)!==true){h.failed=true;return;}
+        // The native constructor creates client-local objects, initially hidden.
+        const v=p.position,object=mp.objects.new(h.model,new mp.Vector3(v.x,v.y,v.z),{rotation:new mp.Vector3(0,0,0),alpha:0,dimension:p.dimension});
+        r={object,revision:h.revision,handle:p.handle,dimension:p.dimension,attachAt:t+150,attachDeadline:t+1000,attached:false,closing:false};
+        records.set(p,r);
+        if(exactObject(object)!==true||object.setCollision(false,false)===false)failed(p,r,h);
+      }catch(_){failed(p,r,h);}
+      return;
+    }
+    const o=r.object;
+    try{
+      if(exactObject(o)!==true){failed(p,r,h);return;}
+      if(r.attached){
+        if(o.isAttachedTo(r.handle)!==true)failed(p,r,h);
+        return;
+      }
+      if(t<r.attachAt)return;
+      if(!Number.isInteger(o.handle)||o.handle<=0){if(t>=r.attachDeadline)failed(p,r,h);return;}
+      const bone=p.getBoneIndex(BONE);
+      if(!Number.isInteger(bone)||bone<0){failed(p,r,h);return;}
+      if(o.setCollision(false,false)===false||
+        o.attachTo(r.handle,bone,...h.offset,...h.rotation,false,false,false,true,2,true)===false||
+        o.isAttachedTo(r.handle)!==true||o.setAlpha(255)===false){failed(p,r,h);return;}
+      r.attached=true;
+    }catch(_){failed(p,r,h);}
+  }
+  function withdraw(p,block=false){
+    if(block)retire(history.get(p));
+    const r=records.get(p);if(r)cleanup(p,r);
+  }
+  mp.events.addDataHandler(KEY,p=>{if(exactPlayer(p))update(p);});
+  mp.events.add('entityStreamIn',p=>{if(exactPlayer(p)){streamedOut.delete(p);update(p);}});
+  mp.events.add('entityStreamOut',p=>{if(p&&typeof p==='object'){streamedOut.add(p);withdraw(p);}});
+  mp.events.add('regal:characters:state',raw=>{
+    try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw).status==='selected'){selected=true;update(mp.players.local);}}catch(_){}
+  });
+  for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,()=>{selected=false;withdraw(mp.players.local,true);});
+  mp.events.add('playerDeath',()=>withdraw(mp.players.local,true));
+  schedule(()=>{
+    for(const p of records.keys())update(p);
+    if(selected&&!records.has(mp.players.local))update(mp.players.local);
+  },100);
+};
+  };
   factories["./regal/garage-client.js"]=function(module,exports,require){
 'use strict';
 module.exports=function installGarage(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,timing={set:(...args)=>setTimeout(...args),clear:id=>clearTimeout(id)}){
@@ -1325,6 +1620,8 @@ const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
+// Optional passive visualization; never grants material or pays for it.
+if(typeof mp.events.addDataHandler==='function')require('./regal/construction-material-client.js')(mp);
 const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);
