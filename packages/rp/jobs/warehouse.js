@@ -49,7 +49,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
   function decorate(job){
     const r=routeById.get(job.routeId);
     // Stored coordinates and receipt are authoritative after configuration changes.
-    return {...job,address:r&&same(r.dropoff,job.destination)?r.address:'Адрес по GPS',type:r&&same(r.dropoff,job.destination)?r.type:'parcel'};
+    return {...job,address:r&&same(r.dropoff,job.destination)?r.address:'Адрес по GPS',type:job.type||(r&&same(r.dropoff,job.destination)?r.type:'parcel')};
   }
   function connection(){
     if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{await prepareParcels(s.connection);return s.connection;}).catch(e=>{initialization=null;throw e;});
