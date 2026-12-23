@@ -71,8 +71,9 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
   function announce(p){if(directory(p)){call(p,'available',[JSON.stringify({office:point(office)})]);try{p.call('regal:jobs:available',[]);}catch(_){}}}
   async function snapshot(db,i){
     const shift=await D.activeShift(db,i.owner,i.characterId);
-    if(!shift)return {code:'offShift'};
-    const task=await D.activeTask(db,i.owner,i.characterId,shift.shiftId),xp=await D.experience(db,i.owner,i.characterId);
+    const xp=await D.experience(db,i.owner,i.characterId);
+    if(!shift)return {code:'offShift',xp};
+    const task=await D.activeTask(db,i.owner,i.characterId,shift.shiftId);
     return {code:task?'carrying':'ready',shift,task,pickup:!task?pickup:null,xp};
   }
   async function refreshMaterial(p){

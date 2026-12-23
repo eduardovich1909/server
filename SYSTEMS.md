@@ -1,5 +1,10 @@
 # Regal RP: реестр игровых систем
 
+## REGAL CONSTRUCTION: прораб и отчёт
+
+CEF прораба и отчёт по Figma; показ totals XP из DB даже вне смены, uniform status, start/end только из открытого валидного оффера, активный материал блокирует finish, выход снимает собственный focus. Bundle содержит adapter, entry ждёт HUD и единую E. Флаги false, GTA не проверена.
+
+
 ## REGAL CONSTRUCTION: клиентская сессия
 
 Внутренний client bridge коррелирует состояние/офис/задачу/жест/чек/отчёт, валидирует координаты и exact ids, восстанавливает только sync, управляет собственным GPS. Пассивный renderer подключён к bundle и boot с проверкой API. E/HUD/CEF ещё не зарегистрированы, флаги false, native GTA ожидается.

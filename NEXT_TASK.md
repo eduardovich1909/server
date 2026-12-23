@@ -1,5 +1,10 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: прораб и отчёт
+
+Три approved CEF кадра 2:41/3:2/2:132 и native office adapter готовы в bundle; actual XP вне смены из DB, формы только по status, без вымышленного rank/порогов. Start/end/close без CEF ID, ожидание/ошибки/expire/close, отчёт от сервера. Проверены 4 разрешения. Следом approved HUD 2:67/2:84/2:101/2:121, собрать entry с единым E/CEF/HUD, передать factory require explicitly в installOffice(mp, focusMenu, isMenuOpen, Date.now, require('./regal/construction-client.js')). Только после совместных тестов и нативной GTA-приёмки активировать. Release flags false.
+
+
 ## REGAL CONSTRUCTION: клиентская сессия
 
 Внутренний construction-client.js готов: коррелированный sync/office/start/pickup/build/end, срок оффера/задачи, восстановление через чтение вместо повторных мутаций, собственный native blip, проверка receipt/report, progress только из server building. Renderer включён в bundle/boot при наличии addDataHandler, пассивен. Сам session adapter в bundle, но ещё не установлен: E и HUD не публикуются до реального CEF. Следом approved Figma 2:41/3:2/2:132 foreman/report, затем HUD 2:67/2:84/2:101/2:121, один E и общая focus integration. Флаги false, GTA не проверена.
