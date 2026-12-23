@@ -247,3 +247,40 @@ Native visual failure cannot cancel a valid saved shift or reward. This slice
 does not install the profession in boot. Physical material prop and UI are
 separate upcoming slices. Native sources: [getProp](https://wiki.rage.mp/wiki/Player%3A%3AgetProp),
 [setProp](https://wiki.rage.mp/wiki/Player%3A%3AsetProp).
+
+### Construction carried material visual state (internal)
+
+`REGAL_CONSTRUCTION_MATERIAL_ENABLED=false`, optional
+`REGAL_CONSTRUCTION_MATERIAL_MODELS` JSON array covers each configured
+route exactly once, entries `{routeId,model,offset:[x,y,z],rotation:[x,y,z]}`.
+Only explicit nonzero unsigned 32-bit GTA model hashes, bounded offsets
+(±1.5 m), rotation (±360°), no default models. Bind the catalog to the
+frozen task material label and route points, so an old persisted route
+cannot silently show a different prop. Real model availability and offsets
+are a native acceptance gate.
+
+Server-only `regal:construction:material` entity variable is a JSON string
+`{revision,heartbeat,model,bone:57005,offset,rotation,ttlMs}` or empty string.
+No owner, task ID, reward, XP or data that can authorize a mutation. Publication
+requires current selected character and a live durable task; same task cannot
+extend its deadline. Exact set/get readback, bounded 128 tracked entities,
+one visible carrier per character and retry of ambiguous clear. Material sync
+and refresh acquire the same character lease as build, so a second entity
+cannot revive a prop mid-animation. The 500 ms
+pulse has no database queries: expires/revokes, suspends for vehicle/dimension,
+renews the 10-second-max cosmetic lease every five seconds with stable
+revision and incremented heartbeat. A client must not reset its TTL merely
+because it rereads the same heartbeat; later renderer must clear stale or
+unattached objects, even if a clear message is lost. During the hammering
+scenario the existing material is withdrawn; after the operation recover only
+the confirmed still-active task. No visual result grants payment or inventory.
+Death/quit/spawn/context change clears previous publication; reconnect
+and selection restore from DB through sync / refreshMaterial hook.
+`materialStatus` reports publication only, not a rendered object.
+
+Official RAGE sources: [addDataHandler](https://wiki.rage.mp/wiki/AddDataHandler),
+[Bones](https://wiki.rage.mp/wiki/Bones), [Object constructor](https://wiki.rage.mp/wiki/Object%3A%3AObject),
+[attachTo](https://wiki.rage.mp/wiki/Entity%3A%3AattachTo). The client renderer
+must validate model, create local-only noncolliding object, delay attachment
+100–200 ms (RAGE 1.1), verify the exact current ped/attachment and cleanup
+on stream-out/expiry. It is not built or boot-installed in this slice.
