@@ -36,7 +36,7 @@ function options(env,config,office){
   if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
   try{return normalize(JSON.parse(raw),configured);}catch(_){return null;}
 }
-function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep}){
+function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null}){
   const warehouse=normalize(configured?.routes);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const requests=new WeakMap();let initialization;
@@ -53,11 +53,11 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
   }
   function context(p){try{const c=getContext(p);return c&&p.dimension===warehouse.pickup.dimension&&Number.isFinite(p.health)&&p.health>0?c:null;}catch(_){return null;}}
   const near=p=>isWithin(interactionOrigin(p),warehouse.pickup,3);
-  const state=async(db,identity,shift)=>{
+  const state=async(db,identity,shift,assigned)=>{
     const job=await activeParcel(db,identity.owner,identity.characterId,shift.shiftId);
     if(job)return {code:'active',job:decorate(job)};
     const again=await activeShift(db,identity.owner,identity.characterId);
-    return again?.shiftId===shift.shiftId?{code:'ready',pickup:warehouse.pickup}:{code:'offShift'};
+    return again?.shiftId===shift.shiftId?(assigned()?{code:'ready',pickup:warehouse.pickup}:{code:'transportRequired'}):{code:'offShift'};
   };
   // Only the server starts, times and ends the animation. Do not retain a DB lock during it.
   async function handoff(p,key,jobId,destination,current){
@@ -96,15 +96,17 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
       if((action==='open'||action==='start')&&!near(current())){result={code:'position'};return;}
       const shift=await activeShift(db,identity.owner,identity.characterId);
       if(!current())return;
-      if(!shift||shift.transport!=='walk'){result={code:'offShift'};return;}
+      const service=getService();
+      if(!shift||shift.transport!=='walk'&&!service){result={code:'offShift'};return;}
+      const assigned=()=>shift.transport==='walk'||service?.hasAssignment(p,shift.shiftId,shift.transport)===true;
       if(action==='sync'||action==='open'){
         if(action==='open'&&!near(current())){result={code:'position'};return;}
-        result=await state(db,identity,shift);
+        result=await state(db,identity,shift,assigned);
         if(action==='open'&&result.code==='ready')result={code:'offers',pickup:warehouse.pickup,offers};
       }else if(action==='start'){
         const r=routeById.get(arg);
         if(!r){result={code:'invalid'};return;}
-        result=await startParcel(db,{...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')},r,current);
+        result=await startParcel(db,{...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')},r,current,assigned);
         if(result.job)result={...result,job:decorate(result.job)};
       }else{
         const input={...identity,shiftId:shift.shiftId,jobId:arg};
@@ -115,7 +117,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
           if(result.code==='ready')result=await finishParcel(db,input,current);
         }
         if(['paid','replayed','expired'].includes(result.code))try{
-          const next=await state(db,identity,shift);
+          const next=await state(db,identity,shift,assigned);
           result={...result,...(next.job?{job:next.job}:next.code==='ready'?{pickup:warehouse.pickup}:{})};
         }catch(_){/* Keep confirmed cash receipt even if resync failed. */}
       }

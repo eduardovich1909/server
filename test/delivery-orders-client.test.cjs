@@ -72,3 +72,11 @@ test('handoff progress is correlated with the pending order, no new finish or pa
  const n=f.requests.length;f.sample.interact();assert.equal(f.requests.length,n);
  f.reply({code:'interrupted'});assert.equal(f.sample().kind,'interrupted');assert.notEqual(f.sample().kind,'paid');
 });
+
+test('loss of service transport removes a stale pickup route and restoration resyncs without fabricating a parcel',()=>{
+ const f=fixture();f.ready();f.reply({code:'ready',pickup});f.sample();assert.equal(f.blips.at(-1).route,true);
+ f.sample.interact();f.reply({code:'offers',pickup,offers});f.fire(UI+'ready');f.fire(UI+'start','docs');f.reply({code:'transportRequired'});
+ assert.equal(f.views[0].destroyed,true);assert.equal(f.sample(),undefined);assert.equal(f.blips.at(-1).destroyed,true);
+ f.advance(1200);f.fire('regal:jobs:officeResult','x','{"code":"restored"}');f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');
+ f.reply({code:'ready',pickup});assert.equal(f.sample().kind,'warehouse');assert.equal(f.sample().route,true);
+});

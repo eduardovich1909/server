@@ -44,3 +44,19 @@ test('office forwards only recognized, server-confirmed uniform states',()=>{
  const other=fixture();ready(other);other.office.interact();other.reply({code:'ready',shift:null,uniformStatus:'fake'});other.fire(UI+'ready');
  assert.equal(JSON.parse(other.views[0].calls.at(-1)[1]).uniformStatus,undefined);
 });
+
+test('office selects only confirmed eligible motorized transport, restores exact shift and accepts motorized report',()=>{
+ const f=fixture(),profile={xp:'100',rank:{id:'courier',label:'Курьер',level:2,minXp:'100',nextXp:'400'},scooter:true,van:false,assigned:false};
+ ready(f);f.office.interact();f.reply({code:'ready',shift:null,service:profile,ordersReady:true});f.fire(UI+'ready');
+ assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).service.scooter,true);
+ f.fire(UI+'start','van');assert.equal(f.requests.length,1);
+ f.fire(UI+'start','scooter');assert.equal(f.requests.at(-1)[2],'scooter');
+ const active={...shift,transport:'scooter'};f.reply({code:'started',shift:active,service:{...profile,assigned:true},ordersReady:true});f.advance(1200);
+ f.fire(UI+'restore');assert.equal(f.requests.length,2);
+ f.fire(UI+'close');f.office.interact();f.reply({code:'ready',shift:active,service:profile,ordersReady:true});f.fire(UI+'ready');
+ f.fire(UI+'restore','fake');assert.equal(f.requests.length,3);f.fire(UI+'restore');assert.equal(f.requests.at(-1)[0],NS+'officeRestore');assert.equal(f.requests.at(-1)[2],shift.shiftId);
+ f.reply({code:'restored',shift:active,service:{...profile,assigned:true},ordersReady:true});f.advance(1200);
+ f.fire(UI+'end');assert.equal(f.requests.at(-1)[2],shift.shiftId);
+ f.reply({code:'ended',shift:{...active,state:'ended',endedAt:'2026-12-22T13:01:00Z'},report:{deliveries:1,earned:'150',xp:'5',seconds:60},service:profile});
+ assert.equal(JSON.parse(f.views.at(-1).calls.at(-1)[1]).shift.transport,'scooter');
+});

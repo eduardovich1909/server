@@ -87,10 +87,11 @@ function createServiceTransport(c,{fleet,getContext,atOffice,thresholds=DEFAULT_
       }finally{if(!keep)forget(a);}
     });
   }
-  async function restore(p){
+  async function restore(p,expectedShiftId){
     return run(p,async s=>{
       const shift=await activeShift(c,s.owner,s.characterId);
       if(!current(s))return result('denied');
+      if(expectedShiftId!==undefined&&shift?.shiftId!==expectedShiftId)return result('denied');
       if(!shift||!modes.has(shift.transport))return result('invalid');
       const prior=assignments.get(p);
       if(prior?.shiftId===shift.shiftId&&prior.returned)return {code:'returnPending',shift};
@@ -108,10 +109,11 @@ function createServiceTransport(c,{fleet,getContext,atOffice,thresholds=DEFAULT_
       }finally{if(!keep)forget(a);}
     });
   }
-  async function end(p){
+  async function end(p,expectedShiftId){
     return run(p,async s=>{
       const shift=await activeShift(c,s.owner,s.characterId);
       if(!current(s))return result('denied');
+      if(expectedShiftId!==undefined&&shift?.shiftId!==expectedShiftId)return result('denied');
       if(!shift||!modes.has(shift.transport))return result('invalid');
       const a=assignments.get(p);
       const same=a&&a.shiftId===shift.shiftId&&a.mode===shift.transport&&identity(a);

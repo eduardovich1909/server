@@ -460,8 +460,16 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
   const ns='regal:jobs:',ui='regal:deliveryOfficeUI:';
   let selected=false,office=null,browser=null,ownsCursor=false,ready=false,state=null,pending=null,requestTimer=null,loadTimer=null,lastOpen=-Infinity,lastMutation=-Infinity,seq=0;
   const validPoint=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(p.dimension)&&p.dimension>=0;
-  const validShift=s=>s&&typeof s.shiftId==='string'&&/^[0-9a-f]{32}$/.test(s.shiftId)&&s.transport==='walk'&&['active','ended'].includes(s.state)&&typeof s.startedAt==='string'&&Number.isFinite(Date.parse(s.startedAt))&&(s.state==='active'?s.endedAt===null:typeof s.endedAt==='string'&&Number.isFinite(Date.parse(s.endedAt)));
+  const validShift=s=>s&&typeof s.shiftId==='string'&&/^[0-9a-f]{32}$/.test(s.shiftId)&&['walk','scooter','van'].includes(s.transport)&&['active','ended'].includes(s.state)&&typeof s.startedAt==='string'&&Number.isFinite(Date.parse(s.startedAt))&&(s.state==='active'?s.endedAt===null:typeof s.endedAt==='string'&&Number.isFinite(Date.parse(s.endedAt)));
   const uniformFields=d=>['available','worn','unavailable'].includes(d?.uniformStatus)?{uniformStatus:d.uniformStatus}:{};
+  const rankLabels={trainee:'Стажёр',courier:'Курьер',senior:'Старший курьер',forwarder:'Экспедитор'};
+  const digits=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,99})$/.test(v);
+  function serviceFields(d){
+    const s=d?.service,r=s?.rank;
+    if(!s||!digits(s.xp)||!r||!Object.prototype.hasOwnProperty.call(rankLabels,r.id)||r.label!==rankLabels[r.id]||r.level!==Object.keys(rankLabels).indexOf(r.id)+1||
+      !digits(r.minXp)||!(r.nextXp===null&&r.level===4||digits(r.nextXp)&&r.level<4)||typeof s.scooter!=='boolean'||typeof s.van!=='boolean'||typeof s.assigned!=='boolean')return {};
+    return {service:{xp:s.xp,rank:{id:r.id,label:r.label,level:r.level,minXp:r.minXp,nextXp:r.nextXp},scooter:s.scooter,van:s.van,assigned:s.assigned}};
+  }
   const validReport=r=>r&&Number.isSafeInteger(r.deliveries)&&r.deliveries>=0&&Number.isSafeInteger(r.seconds)&&r.seconds>=0&&[r.earned,r.xp].every(v=>typeof v==='string'&&/^[0-9]{1,30}$/.test(v));
   function near(){
     try{const p=mp.players.local,v=p?.position;return !!(selected&&office&&p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&p.dimension===office.dimension&&[v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-office.x)**2+(v.y-office.y)**2+(v.z-office.z)**2<=9);}
@@ -506,20 +514,29 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
     if(!d||typeof d.code!=='string'){close();return;}
     if(action==='officeOpen'){
       if(!free())return;
-      if(d.code==='ready'&&(d.shift===null||(validShift(d.shift)&&d.shift.state==='active')))state={code:'ready',shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d)};
+      if(d.code==='ready'&&(d.shift===null||(validShift(d.shift)&&d.shift.state==='active')))state={code:'ready',shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d),...serviceFields(d)};
       else if(d.code==='unavailable')state={code:'notReady',shift:null};
       else return;
       try{focusMenu('delivery-office',true);browser=mp.browsers.new('http://package/regal/delivery-office/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadTimer=timing.set(()=>{if(!ready)close();},10000);}
       catch(_){focusMenu('delivery-office',false);close();}return;
     }
     if(!browser||!ready)return;
-    if(action==='officeStart'&&['started','active'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d)});return;}
-    if(action==='officeEnd'&&['ended','replayed'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='ended'&&validReport(d.report)){draw({code:d.code,shift:d.shift,report:d.report});return;}
-    if(['busy','invalid','denied','unavailable','conflict'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{}),...uniformFields(state)});return;}
+    if((action==='officeStart'&&['started','active'].includes(d.code)||action==='officeRestore'&&['restored','ready'].includes(d.code))&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d),...serviceFields(d)});return;}
+    if(action==='officeEnd'&&['ended','replayed'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='ended'&&validReport(d.report)){draw({code:d.code,shift:d.shift,report:d.report,...serviceFields(d)});return;}
+    if(['busy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','returnRequired','transportRequired','capacity','blocked','occupied','returnPending'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{}),...uniformFields(state),...serviceFields(d)});return;}
     close();
   });
   mp.events.add(ui+'ready',()=>{if(!browser||ready||!state)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;draw(state);});
-  mp.events.add(ui+'start',(...args)=>{if(args.length||!browser||!ready||state?.shift||!['ready','invalid','denied','unavailable','conflict'].includes(state?.code))return;if(request('officeStart','walk'))try{browser.call(ui+'pending');}catch(_){close();}});
+  mp.events.add(ui+'start',(...args)=>{
+    const mode=args.length===0?'walk':args.length===1?args[0]:null;
+    if(!browser||!ready||state?.shift||!['ready','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','capacity','blocked','busy','occupied'].includes(state?.code)||
+      !(mode==='walk'||['scooter','van'].includes(mode)&&state?.service?.[mode]===true))return;
+    if(request('officeStart',mode))try{browser.call(ui+'pending');}catch(_){close();}
+  });
+  mp.events.add(ui+'restore',(...args)=>{
+    if(args.length||!browser||!ready||state?.shift?.state!=='active'||state.shift.transport==='walk'||state?.service?.[state.shift.transport]!==true||state.service.assigned)return;
+    if(request('officeRestore',state.shift.shiftId))try{browser.call(ui+'pending');}catch(_){close();}
+  });
   mp.events.add(ui+'end',(...args)=>{if(args.length||!browser||!ready||state?.shift?.state!=='active')return;if(request('officeEnd',state.shift.shiftId))try{browser.call(ui+'pending');}catch(_){close();}});
   mp.events.add(ui+'close',()=>{if(browser)close();});
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
@@ -596,7 +613,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){if(!selected)initialSync=true;selected=true;if(enabled)nextSync=now();}}catch(_){}});
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add('regal:appearance:open',close);
-  mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','ended','replayed'].includes(d.code))nextSync=now();});
+  mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','restored','ended','replayed'].includes(d.code))nextSync=now();});
   mp.events.add(NS+'handoff',(key,raw)=>{
     if(!enabled||!selected||pending?.action!=='finish'||pending.key!==key||pending.handoff||state?.kind!=='delivery')return;
     let d;try{if(typeof raw==='string'&&raw.length<=256)d=JSON.parse(raw);}catch(_){return;}
@@ -607,7 +624,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
     const first=req.action==='sync'&&initialSync;
-    if(first&&d&&(['offShift','ready'].includes(d.code)||d.code==='active'&&validJob(d.job)))initialSync=false;
+    if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)))initialSync=false;
     if(req.lookup){
       const {id,callback}=req.lookup;
       if(d?.code==='active'&&validJob(d.job)&&d.job.remainingSeconds>0&&d.job.jobId===id&&distance(d.job.destination)!==null&&mp.players?.local?.health>0){
@@ -622,6 +639,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     }
     if(!d){recover();return;}nextSync=now()+15000;
     if(d.code==='offShift'){close();change(null);notice=null;return;}
+    if(d.code==='transportRequired'){close();change(null);if(notice?.kind!=='paid')notice=null;if(req.action!=='sync')nextSync=now()+1200;return;}
     if(req.action==='sync'||req.action==='open'){
       if(d.code==='ready'&&point(d.pickup)){change(readyState(d.pickup));if(notice?.kind==='restored')notice=null;return;}
       if(d.code==='active'&&validJob(d.job)){change(jobState(d.job));close();
