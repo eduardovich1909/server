@@ -5,7 +5,7 @@ const {options:officeOptions}=require('./directory');
 const {validRoute}=require('./courier');
 const {activeShift}=require('./shifts');
 const {routeScope,cityDenial,readProgression}=require('./progression');
-const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged}=require('./parcels');
+const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel}=require('./parcels');
 const {createFragileMonitor}=require('./fragile-monitor');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const HANDOFF_MS=1400,HANDOFF_TICK=100;
@@ -14,14 +14,34 @@ const NS='regal:delivery:',TYPES=new Set(['documents','food','parcel']);
 const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
 const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+const routeId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
+const validAddress=v=>typeof v==='string'&&v===v.trim()&&v.length>=1&&v.length<=64&&!/[\u0000-\u001f\u007f]/.test(v);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
-function normalize(routes,office,cityEnabled=false,fragileEnabled=false){
+function normalizeBatches(groups,pickup,normalIds){
+  if(!Array.isArray(groups)||groups.length<1||groups.length>2)return null;
+  const ids=new Set(normalIds),groupIds=new Set(),result=[];
+  for(const g of groups){
+    if(!g||!routeId(g.id)||groupIds.has(g.id)||!Array.isArray(g.routes)||g.routes.length<3||g.routes.length>5)return null;
+    groupIds.add(g.id);const routes=[];
+    let reward=0n,xp=0;
+    for(const r of g.routes){
+      if(!validRoute(r)||r.type!=='parcel'||ids.has(r.id)||!validAddress(r.address)||!same(r.pickup,pickup)||
+        !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||!routeScope(r,true)||routes.some(x=>distance(x.dropoff,r.dropoff)<=6))return null;
+      ids.add(r.id);reward+=BigInt(r.reward);xp+=r.xp;
+      routes.push(Object.freeze({id:r.id,type:'parcel',address:r.address,pickup,dropoff:point(r.dropoff),reward:r.reward,xp:r.xp,minSeconds:r.minSeconds,maxSeconds:r.maxSeconds}));
+    }
+    if(reward>9007199254740991n)return null;
+    result.push(Object.freeze({id:g.id,routes:Object.freeze(routes),reward:String(reward),xp}));
+  }
+  return Object.freeze(result);
+}
+function normalize(routes,office,cityEnabled=false,fragileEnabled=false,batchEnabled=false,groups=[]){
   if(!Array.isArray(routes)||routes.length<1||routes.length>(fragileEnabled?4:3))return null;
   const ids=new Set(),types=new Set(),result=[];
   let pickup;
   for(const r of routes){
     if(!validRoute(r)||(!TYPES.has(r.type)&&!(fragileEnabled&&r.type==='fragile'))||types.has(r.type)||ids.has(r.id)||
-      typeof r.address!=='string'||r.address!==r.address.trim()||r.address.length<1||r.address.length>64||/[\u0000-\u001f\u007f]/.test(r.address)||
+      !validAddress(r.address)||
       !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||!routeScope(r,cityEnabled))return null;
     if(!pickup)pickup=point(r.pickup);
     if(!same(pickup,r.pickup)||office&&(pickup.dimension!==office.dimension||distance(pickup,office)<6||distance(pickup,office)>200))return null;
@@ -29,7 +49,8 @@ function normalize(routes,office,cityEnabled=false,fragileEnabled=false){
     result.push(Object.freeze({id:r.id,type:r.type,address:r.address,scope:routeScope(r,cityEnabled),pickup,dropoff:point(r.dropoff),reward:r.reward,xp:r.xp,minSeconds:r.minSeconds,maxSeconds:r.maxSeconds}));
   }
   if(!result.some(r=>r.scope==='local'&&r.type!=='fragile'))return null;
-  return Object.freeze({pickup,cityEnabled,fragileEnabled,routes:Object.freeze(result)});
+  const batches=batchEnabled?normalizeBatches(groups,pickup,ids):Object.freeze([]);
+  return batches?Object.freeze({pickup,cityEnabled,fragileEnabled,batchEnabled,batches,routes:Object.freeze(result)}):null;
 }
 function options(env,config,office){
   if(env?.REGAL_DELIVERY_ORDERS_ENABLED!=='1'||env.REGAL_INVENTORY_ENABLED!=='1'||env.REGAL_COURIER_ENABLED==='1'||!office)return null;
@@ -37,21 +58,28 @@ function options(env,config,office){
   if(!configured||!same(configured,office))return null;
   const raw=env.REGAL_DELIVERY_WAREHOUSE_ROUTES;
   if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
-  const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1',fragileEnabled=env.REGAL_DELIVERY_FRAGILE_ENABLED==='1';
-  if((cityEnabled||fragileEnabled)&&env.REGAL_DELIVERY_TRANSPORT_ENABLED!=='1')return null;
-  try{return normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled);}catch(_){return null;}
+  const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1',fragileEnabled=env.REGAL_DELIVERY_FRAGILE_ENABLED==='1',batchEnabled=env.REGAL_DELIVERY_BATCH_ENABLED==='1';
+  if((cityEnabled||fragileEnabled||batchEnabled)&&env.REGAL_DELIVERY_TRANSPORT_ENABLED!=='1')return null;
+  const groups=env.REGAL_DELIVERY_BATCH_ROUTES;
+  if(batchEnabled&&(typeof groups!=='string'||groups.length===0||groups.length>16384))return null;
+  try{return normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled,batchEnabled,batchEnabled?JSON.parse(groups):[]);}catch(_){return null;}
 }
 function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
-  const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true);
+  const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true,configured?.batchEnabled===true,configured?.batches);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const requests=new WeakMap();let initialization;
   const offer=r=>({routeId:r.id,type:r.type,address:r.address,reward:r.reward,xp:r.xp,...(r.scope==='city'?{scope:'city'}:{})});
   const routeById=new Map(warehouse.routes.map(r=>[r.id,r]));
-  function decorate(job){
-    const r=routeById.get(job.routeId);
+  const batchById=new Map(warehouse.batches.map(g=>[g.id,g]));
+  const batchRoutes=new Map(warehouse.batches.flatMap(g=>g.routes.map(r=>[r.id,r])));
+  const batchOffer=g=>({groupId:g.id,count:g.routes.length,reward:g.reward,xp:g.xp});
+  const eligible=(g,profile,shift)=>profile.maxBatch>=g.routes.length&&!cityDenial(profile,shift.transport);
+  function decorate(job,batched=false){
+    const r=(batched?batchRoutes:routeById).get(job.routeId);
     // Stored coordinates and receipt are authoritative after configuration changes.
     return {...job,address:r&&same(r.dropoff,job.destination)?r.address:'Адрес по GPS',type:job.type||(r&&r.type!=='fragile'&&same(r.dropoff,job.destination)?r.type:'parcel')};
   }
+  const decorateBatch=batch=>({...batch,jobs:batch.jobs.map(job=>decorate(job,true))});
   function connection(){
     if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{await prepareParcels(s.connection);return s.connection;}).catch(e=>{initialization=null;throw e;});
     return initialization;
@@ -73,6 +101,9 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
       if(job.type==='fragile'&&current())monitor.track(p,{...identity,shiftId:shift.shiftId,jobId:job.jobId},shift.transport,job.remainingSeconds*1000);
       return {code:'active',job:decorate(job)};
     }
+    const batch=await activeBatch(db,identity.owner,identity.characterId,shift.shiftId);
+    if(batch?.missing)return {code:'missing'};
+    if(batch)return warehouse.batchEnabled?{code:'batch',batch:decorateBatch(batch)}:{code:'batchUnavailable'};
     const again=await activeShift(db,identity.owner,identity.characterId);
     return again?.shiftId===shift.shiftId?(assigned()?{code:'ready',pickup:warehouse.pickup}:{code:'transportRequired'}):{code:'offShift'};
   };
@@ -97,10 +128,11 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
     return result;
   }
   async function handle(action,p,args){
-    if(args.length!==(action==='start'||action==='finish'?2:1))return;
-    const [key,arg]=args;
-    if(typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||action==='start'&&(typeof arg!=='string'||!/^[a-z][a-z0-9_-]{0,31}$/.test(arg))||action==='finish'&&!hex(arg))return;
-    if((action==='open'||action==='start')&&!near(p))return;
+    const batchAction=action==='batchStart'||action==='batchFinish',issuing=action==='start'||action==='batchStart',atWarehouse=action==='open'||issuing;
+    if(batchAction&&!warehouse.batchEnabled||args.length!==(action==='batchFinish'?3:issuing||action==='finish'?2:1))return;
+    const [key,arg,line]=args;
+    if(typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||issuing&&!routeId(arg)||(action==='finish'||action==='batchFinish')&&!hex(arg)||action==='batchFinish'&&!hex(line))return;
+    if(atWarehouse&&!near(p))return;
     const ctx=context(p);if(!ctx)return;
     const identity={owner:ctx.owner,characterId:ctx.characterId},time=now(),previous=requests.get(p);
     const field=action==='sync'?'syncAt':action==='open'?'openAt':'mutationAt';
@@ -110,7 +142,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
     let result={code:'unavailable'};
     try{
       const db=await connection();if(!current())return;
-      if((action==='open'||action==='start')&&!near(current())){result={code:'position'};return;}
+      if(atWarehouse&&!near(current())){result={code:'position'};return;}
       const shift=await activeShift(db,identity.owner,identity.characterId);
       if(!current())return;
       const service=getService();
@@ -122,8 +154,15 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
         if(action==='open'&&result.code==='ready'){
           const profile=await readProgression(db,identity.owner,identity.characterId);
           if(!profile||!near(current())||!assigned()){result={code:'unavailable'};return;}
-          result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>r.type==='fragile'?!cityDenial(profile,shift.transport)&&monitor.available(p,{...identity,shiftId:shift.shiftId},shift.transport):r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer)};
+          result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>r.type==='fragile'?!cityDenial(profile,shift.transport)&&monitor.available(p,{...identity,shiftId:shift.shiftId},shift.transport):r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer),...(warehouse.batchEnabled?{batches:warehouse.batches.filter(g=>eligible(g,profile,shift)).map(batchOffer)}:{})};
         }
+      }else if(action==='batchStart'){
+        const group=batchById.get(arg);
+        if(!group){result={code:'invalid'};return;}
+        const input={...identity,shiftId:shift.shiftId,batchId:randomBytes(16).toString('hex')};
+        const items=group.routes.map(route=>({route,jobId:randomBytes(16).toString('hex')}));
+        result=await startBatch(db,input,items,current,assigned);
+        if(result.batch)result={...result,batch:decorateBatch(result.batch)};
       }else if(action==='start'){
         const r=routeById.get(arg);
         if(!r){result={code:'invalid'};return;}
@@ -137,6 +176,17 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
         }else result=await startParcel(db,input,r,current,assigned,warehouse.cityEnabled);
 
         if(result.job)result={...result,job:decorate(result.job)};
+      }else if(action==='batchFinish'){
+        const input={...identity,shiftId:shift.shiftId,batchId:arg,jobId:line};
+        result=await prepareBatchHandoff(db,input,current);
+        if(result.code==='ready'){
+          result=await handoff(p,key,line,result.destination,current);
+          if(result.code==='ready')result=await finishBatchParcel(db,input,current);
+        }
+        if(['paid','replayed','expired'].includes(result.code))try{
+          const next=await state(db,identity,shift,assigned,p,current);
+          result={...result,...(next.batch?{batch:next.batch}:next.job?{job:next.job}:next.code==='ready'?{pickup:warehouse.pickup}:{})};
+        }catch(_){/* Keep confirmed cash receipt even if resync failed. */}
       }else{
         const input={...identity,shiftId:shift.shiftId,jobId:arg};
         const before=await activeParcel(db,identity.owner,identity.characterId,shift.shiftId);
@@ -163,7 +213,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
     }
   }
   function announce(p){if(context(p))try{p.call(NS+'available',[]);}catch(_){};}
-  for(const action of ['sync','open','start','finish'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  for(const action of ['sync','open','start','finish',...(warehouse.batchEnabled?['batchStart','batchFinish']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',p=>requests.delete(p));
   return {announce};
 }

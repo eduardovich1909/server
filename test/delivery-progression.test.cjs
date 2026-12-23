@@ -181,6 +181,8 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   const office={...point(0),heading:90},pickup=point(20),destination=point(120),r={...route,pickup,dropoff:destination,type:'documents',address:'Тестовый адрес',xp:100};
   const city={...r,id:'city_parcel',type:'parcel',dropoff:point(1600),reward:'350'};
   const fragile={...r,id:'fragile_local',type:'fragile',reward:'390'};
+  const batch={id:'senior_batch',routes:[1,2,3].map(n=>({...r,id:'batch_'+n,type:'parcel',address:'Пункт '+n,dropoff:point(200+n*100),reward:'100',xp:10}))};
+  const longBatch={id:'forwarder_batch',routes:[1,2,3,4,5].map(n=>({...r,id:'long_'+n,type:'parcel',address:'Точка '+n,dropoff:point(900+n*100),reward:'100',xp:10}))};
   const configs=[{id:'delivery-scooter',model:'faggio',bay:{dimension:0,kiosk:point(0),slot:point(8),heading:90},maxSeconds:120},{id:'delivery-van',model:'speedo',bay:{dimension:0,kiosk:point(0),slot:point(-8),heading:90},maxSeconds:120}];
   const events=new Map(),out=[];let service,clock=1000,sweep,observe;
   w.mp.events={add:(name,fn)=>{const prev=events.get(name)||[];events.set(name,[...prev,fn]);}};
@@ -188,7 +190,7 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   p.call=(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null});p.playAnimation=()=>{};p.stopAnimation=()=>{};
   const getStore=async()=>({connection:c}),getService=()=>service;
   const view=installOffice(w.mp,{office,getStore,getContext:w.getContext,ordersAvailable:()=>true,getService,now:()=>clock});
-  installWarehouse(w.mp,{warehouse:{pickup,routes:[r,city,fragile],cityEnabled:true,fragileEnabled:true},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{},schedule:fn=>{observe=fn;}});
+  installWarehouse(w.mp,{warehouse:{pickup,routes:[r,city,fragile],cityEnabled:true,fragileEnabled:true,batchEnabled:true,batches:[batch,longBatch]},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{},schedule:fn=>{observe=fn;}});
   service=transport.install(w.mp,{settings:configs,office,getStore,getContext:w.getContext,atOffice:view.isNear,now:()=>clock,schedule:fn=>{sweep=fn;}});
   const invoke=async(ns,action,...args)=>{clock+=1100;for(const fn of events.get(ns+action)||[])await fn(p,...args);return out.at(-1)?.value;};
   const officeCall=(...args)=>invoke('regal:jobs:',...args),warehouseCall=(...args)=>invoke('regal:delivery:',...args);
@@ -201,7 +203,8 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   for(const fn of events.get('playerEnterVehicle'))fn(foreign,vehicle,0);assert.equal(ejected,1);w.people.delete(foreign);w.contexts.delete(foreign);
   vehicle.position=point(100);assert.equal((await officeCall('officeEnd','not-returned',s)).code,'returnRequired');vehicle.position=point(8);
   assert.equal((await officeCall('officeEnd','fake',token('f'))).code,'denied');assert.equal((await activeShift(c,'alice',a)).shiftId,s);
-  p.position=pickup;response=await warehouseCall('open','offers');assert.equal(response.code,'offers');assert.equal(response.rank,'trainee');assert.deepEqual(response.offers.map(o=>o.routeId),[r.id]);
+  p.position=pickup;response=await warehouseCall('open','offers');assert.equal(response.code,'offers');assert.equal(response.rank,'trainee');assert.deepEqual(response.offers.map(o=>o.routeId),[r.id]);assert.deepEqual(response.batches,[]);
+  assert.equal((await warehouseCall('batchStart','early-batch',batch.id)).code,'rankRequired');
   assert.equal((await warehouseCall('start','forged-city',city.id)).code,'rankRequired');
   response=await warehouseCall('start','issue',r.id);assert.equal(response.code,'started');const job=response.job.jobId;
   [...w.pool.values()][0].destroy();sweep();
@@ -233,7 +236,41 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   const recovered=[...w.pool.values()][0];p.position=pickup;assert.equal((await warehouseCall('sync','fragile-resume')).job.jobId,intactId);
   p.vehicle=recovered;recovered.occupants=[p];recovered.position=destination;p.position=destination;clock+=500;await observe();
   p.vehicle=null;recovered.occupants=[];response=await warehouseCall('finish','fragile-paid',intactId);assert.equal(response.code,'paid');
-  p.position=office;recovered.position=point(8);assert.equal((await officeCall('officeEnd','end',s)).code,'ended');assert.equal(w.pool.size,0);
+  p.position=pickup;response=await warehouseCall('start','rank-for-batch',r.id);assert.equal(response.code,'started');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[response.job.jobId]);
+  p.position=destination;assert.equal((await warehouseCall('finish','rank-pay',response.job.jobId)).code,'paid');
+  p.position=pickup;response=await warehouseCall('open','batch-offers');assert.equal(response.rank,'senior');
+  assert.deepEqual(response.batches,[{groupId:batch.id,count:3,reward:'300',xp:30}]);
+  assert.equal((await warehouseCall('batchStart','too-large',longBatch.id)).code,'rankRequired');
+  assert.equal((await warehouseCall('batchStart','fake','fake')).code,'invalid');
+  response=await warehouseCall('batchStart','batch-issue',batch.id);assert.equal(response.code,'started');
+  const work=response.batch;assert.equal(work.total,3);assert.equal(work.jobs.length,3);assert.equal(work.jobs[1].address,'Пункт 2');
+  assert.equal((await warehouseCall('sync','batch-resume')).batch.batchId,work.batchId);
+  // An inconsistent slot must never masquerade as an empty warehouse.
+  const vanished=(await c.query('DELETE FROM regal_inventory_slots WHERE parcel_job_id=$1 RETURNING slot',[work.jobs[0].jobId])).rows[0];
+  assert.equal((await warehouseCall('sync','missing-batch-slot')).code,'missing');
+  await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity,parcel_job_id,parcel_shift_id) VALUES($1,$2,'delivery_parcel',1,$3,$4)",[a,vanished.slot,work.jobs[0].jobId,s]);
+  assert.equal((await warehouseCall('batchStart','batch-repeat',batch.id)).batch.batchId,work.batchId);
+  assert.equal((await warehouseCall('start','single-bypass',r.id)).code,'busy');
+  const beforeForged=out.length;await warehouseCall('batchStart','extra-arg',batch.id,'999999');assert.equal(out.length,beforeForged);
+  recovered.destroy();sweep();assert.equal(w.pool.size,0);
+  assert.equal((await warehouseCall('sync','batch-lost-vehicle')).batch.batchId,work.batchId);
+  assert.equal((await warehouseCall('batchStart','lost-vehicle',batch.id)).code,'transportRequired');
+  p.position=work.jobs[2].destination;
+  assert.equal((await warehouseCall('batchFinish','early',work.batchId,work.jobs[2].jobId)).code,'tooSoon');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE batch_id=$1",[work.batchId]);
+  assert.equal((await warehouseCall('finish','single-finish',work.jobs[2].jobId)).code,'denied');
+  assert.equal((await warehouseCall('batchFinish','wrong-batch',token('e'),work.jobs[2].jobId)).code,'denied');
+  response=await warehouseCall('batchFinish','paid-third',work.batchId,work.jobs[2].jobId);assert.equal(response.code,'paid');assert.equal(response.batch.paid,1);
+  assert.equal(out.at(-2).name,'regal:delivery:handoff');assert.equal(out.at(-2).value.jobId,work.jobs[2].jobId);
+  response=await warehouseCall('batchFinish','paid-replay',work.batchId,work.jobs[2].jobId);assert.equal(response.code,'replayed');assert.equal(response.batch.paid,1);
+  for(const i of [1,0]){p.position=work.jobs[i].destination;response=await warehouseCall('batchFinish','paid-'+i,work.batchId,work.jobs[i].jobId);assert.equal(response.code,'paid');}
+  assert.equal(response.pickup,undefined);assert.equal(response.batch,undefined);
+  assert.equal((await require('../packages/rp/inventory/move').snapshot(c,'alice',a)).items.length,0);
+  assert.equal((await warehouseCall('sync','need-vehicle')).code,'transportRequired');
+  p.position=office;assert.equal((await officeCall('officeRestore','batch-restore',s)).code,'restored');
+  assert.equal((await warehouseCall('sync','warehouse-ready')).code,'ready');
+  assert.equal((await officeCall('officeEnd','end',s)).code,'ended');assert.equal(w.pool.size,0);
 });
 
 test('closed transport profile requires real configured office bays, short warehouse routes and exclusive school/trial settings',()=>{

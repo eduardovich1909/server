@@ -211,7 +211,8 @@ async function activeBatch(c,owner,id,shiftId){
     if(await lockInventory(t,owner,id)===null||!await activeShift(t,{characterId:id,shiftId}))return null;
     await expireAttachedLocked(t,id);
     const b=await batchRow(t,id,shiftId);
-    return b?batchSnapshot(t,id,b):null;
+    // A known but inconsistent batch is not an empty warehouse.
+    return b?(await batchSnapshot(t,id,b)||{batchId:b.batchId,missing:true}):null;
   });
 }
 function snapshotBatchTerms(items){

@@ -29,10 +29,10 @@ async function fixture(t){
  const setContext=value=>{ctx=value;};
  const logIn=()=>setContext({owner:'alice',characterId:id});
  const begin=()=>startShift(connection,{owner:'alice',characterId:id,shiftId:'a'.repeat(32),transport:'walk'});
- return {id,p,out,api,invoke,logIn,setContext,begin,connection,animations,onStep:fn=>{step=fn;},stores:()=>stores};
+ return {id,p,out,api,invoke,logIn,setContext,begin,connection,animations,events,onStep:fn=>{step=fn;},stores:()=>stores};
 }
 test('real warehouse flow: no shift no order, server offer, protected parcel, reconnect, single paid receipt',async t=>{
- const f=await fixture(t);f.api.announce(f.p);await f.invoke('sync','anon');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
+ const f=await fixture(t);assert.equal(f.events.has('regal:delivery:batchStart'),false);assert.equal(f.events.has('regal:delivery:batchFinish'),false);f.api.announce(f.p);await f.invoke('sync','anon');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
  f.logIn();f.api.announce(f.p);assert.equal(f.out.at(-1).name,'regal:delivery:available');
  await f.invoke('sync','before');assert.equal(f.out.at(-1).value.code,'offShift');
  await f.invoke('start','fake','documents_local');assert.equal(f.out.at(-1).value.code,'offShift');
@@ -108,4 +108,19 @@ test('fragile route config is explicitly closed, short, transport-dependent and 
  assert.equal(opts([route,fragile],{REGAL_DELIVERY_FRAGILE_ENABLED:'0'}),null);
  assert.equal(opts([route,{...fragile,dropoff:{...dropoff,x:1500}}]),null);
  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_FRAGILE_ENABLED,false);
+});
+
+test('batch groups require explicit closed transport, distinct actual parcel routes and the same warehouse pickup',()=>{
+ const group={id:'senior_batch',routes:[1,2,3].map(n=>({...route,id:'batch_'+n,type:'parcel',address:'Адрес '+n,dropoff:{...dropoff,x:100+n*100}}))};
+ const opts=(groups,flags={})=>options({...env,REGAL_DELIVERY_BATCH_ENABLED:'1',REGAL_DELIVERY_TRANSPORT_ENABLED:'1',REGAL_DELIVERY_BATCH_ROUTES:JSON.stringify(groups),...flags},config,office);
+ const valid=opts([group]);assert.equal(valid.batchEnabled,true);assert.equal(valid.batches[0].routes.length,3);
+ assert.equal(opts([group],{REGAL_DELIVERY_BATCH_ENABLED:'0'}).batches.length,0);
+ assert.equal(opts([group],{REGAL_DELIVERY_TRANSPORT_ENABLED:'0'}),null);
+ assert.equal(opts([]),null);assert.equal(opts([{...group,routes:group.routes.slice(0,2)}]),null);
+ assert.equal(opts([{...group,routes:[group.routes[0],group.routes[0],group.routes[2]]}]),null);
+ assert.equal(opts([{...group,routes:[group.routes[0],{...group.routes[1],pickup:office},group.routes[2]]}]),null);
+ assert.equal(opts([{...group,routes:[group.routes[0],{...group.routes[1],dropoff:group.routes[0].dropoff},group.routes[2]]}]),null);
+ assert.equal(opts([{...group,routes:[group.routes[0],{...group.routes[1],type:'fragile'},group.routes[2]]}]),null);
+ assert.equal(opts([{...group,routes:[group.routes[0],{...group.routes[1],id:route.id},group.routes[2]]}]),null);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_BATCH_ENABLED,false);
 });
