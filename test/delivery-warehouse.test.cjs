@@ -17,14 +17,14 @@ test('warehouse profile requires validated private office and inventory plus exp
  for(const [e,c,officePoint] of [[{...env,REGAL_DELIVERY_ORDERS_ENABLED:'0'},config,office],[{...env,REGAL_INVENTORY_ENABLED:'0'},config,office],[{...env,REGAL_COURIER_ENABLED:'1'},config,office],[{...env,REGAL_DELIVERY_OFFICE_ENABLED:'0'},config,office],[env,{...config,announce:true},office],[env,config,null],[{...env,REGAL_QA_DATABASE_URL:'bad'},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:'[]'},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,type:'batch'}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,dropoff:{...dropoff,x:1500}}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([route,{...route,id:'copy'}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,pickup:office}])},config,office]])assert.equal(options(e,c,officePoint),null);
  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_ORDERS_ENABLED,false);
 });
-async function fixture(t,settings=options(env,config,office),getService=()=>null){
+async function fixture(t,settings=options(env,config,office),getService=()=>null,native={}){
  const db=new PGlite();t.after(()=>db.close());
  const connection={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
  await prepareCourier(connection);await prepareShifts(connection);const store=new Store(connection);
  const id=(await store.create('alice','create-a','Анна','Север')).id;
  const events=new Map(),out=[],animations=[];let now=0,ctx=null,stores=0,step=null;
  const p={health:100,dimension:0,position:pickup,playAnimation:(...a)=>animations.push(['start',...a]),stopAnimation:()=>animations.push(['stop']),call:(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null})};
- const activate=warehouse=>install({events:{add:(n,f)=>events.set(n,f)}},{warehouse,getService,getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>now,pause:async ms=>{now+=ms;if(step)await step(ms);}});
+ const activate=warehouse=>install({...native,events:{add:(n,f)=>events.set(n,f)}},{warehouse,getService,getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>now,pause:async ms=>{now+=ms;if(step)await step(ms);}});
  const api=activate(settings);
  const invoke=async(action,...args)=>{now+=1100;await events.get('regal:delivery:'+action)(p,...args);};
  const setContext=value=>{ctx=value;};
@@ -151,4 +151,38 @@ test('calculated quote matches actual one-time cash/XP after rates change and ne
  await f.invoke('finish','price-replay',job.jobId);assert.deepEqual(f.out.at(-1).value.receipt,receipt);
  assert.equal(await readCash(f.connection,'alice',f.id),'110');assert.equal(await professionXp(f.connection,'alice',f.id),'5');
  f.p.position=pickup;await f.invoke('open','new-price');assert.equal(f.out.at(-1).value.offers[0].reward,'210');
+});
+
+const {nativeRecipients}=require('./recipient-native-fixture.cjs');
+const npcSettings=(routes=[route])=>options({...env,REGAL_DELIVERY_RECIPIENT_NPC_ENABLED:'1',REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify(routes)},config,office);
+test('physical recipients are opt-in, exact shared points deduplicate, nearby separate points fail closed and partial native spawn unwinds',()=>{
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_RECIPIENT_NPC_ENABLED,false);
+ const food={...route,id:'food',type:'food'};
+ assert.equal(npcSettings([route,{...food,dropoff:{...dropoff,x:122}}]),null);
+ const n=nativeRecipients(),setup=warehouse=>install({...n.native,events:{add(){}}},{warehouse,getStore:()=>null,getContext:()=>null,schedule:()=>{}});
+ setup(npcSettings([route,food]));
+ assert.equal(n.created.length,1);assert.deepEqual({...n.created[0].position},{x:dropoff.x,y:dropoff.y,z:dropoff.z});assert.equal(n.created[0].opts.frozen,true);
+ const failed=nativeRecipients(2);assert.throws(()=>install({...failed.native,events:{add(){throw Error('registered before spawn');}}},{warehouse:npcSettings([route,{...food,dropoff:{...dropoff,x:250}}]),getStore:()=>null,getContext:()=>null,schedule:()=>{}}),/spawn failed/);assert.equal(failed.entities.size,0);
+});
+test('recipient loss hides offers, blocks stale issuance and interrupts physical handoff without losing parcel or cash',async t=>{
+ const n=nativeRecipients(),f=await fixture(t,npcSettings(),()=>null,n.native);f.logIn();await f.begin();
+ const npc=n.created[0];
+ await f.invoke('open','offer');assert.equal(f.out.at(-1).value.offers.length,1);
+ n.entities.delete(npc.id);await f.invoke('open','missing');assert.equal(f.out.at(-1).value.offers.length,0);
+ await f.invoke('start','blocked',route.id);assert.equal(f.out.at(-1).value.code,'recipientUnavailable');
+ n.entities.set(npc.id,npc);await f.invoke('start','issue',route.id);const job=f.out.at(-1).value.job;assert.ok(job);
+ await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);f.p.position=dropoff;
+ n.entities.set(npc.id,{...npc});await f.invoke('finish','recycled',job.jobId);assert.equal(f.out.at(-1).value.code,'recipientUnavailable');assert.equal(f.animations.length,0);
+ n.entities.set(npc.id,npc);f.onStep(async()=>{npc.position={...dropoff,x:dropoff.x+10};});
+ await f.invoke('finish','ped-moved',job.jobId);assert.equal(f.out.at(-1).value.code,'recipientUnavailable');assert.equal(f.animations.at(-1)[0],'stop');
+ assert.equal(await readCash(f.connection,'alice',f.id),'0');assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,1);
+ npc.position=dropoff;f.onStep(null);
+ // Lose the exact recipient after the transaction mutates the payout, not just before animation.
+ const tx=f.connection.tx;f.connection.tx=fn=>tx(t=>fn({query:async(sql,...args)=>{
+  const result=await t.query(sql,...args);if(sql.includes("SET state='paid'"))n.entities.delete(npc.id);return result;
+ }}));
+ await f.invoke('finish','lost-after-write',job.jobId);assert.equal(f.out.at(-1).value.code,'recipientUnavailable');
+ assert.equal(await readCash(f.connection,'alice',f.id),'0');assert.equal(await professionXp(f.connection,'alice',f.id),'0');assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,1);
+ f.connection.tx=tx;n.entities.set(npc.id,npc);await f.invoke('finish','paid',job.jobId);assert.equal(f.out.at(-1).value.code,'paid');
+ n.entities.delete(npc.id);await f.invoke('finish','replay',job.jobId);assert.equal(f.out.at(-1).value.code,'replayed');assert.equal(await readCash(f.connection,'alice',f.id),'150');
 });
