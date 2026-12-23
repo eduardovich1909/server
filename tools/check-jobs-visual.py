@@ -37,6 +37,17 @@ with sync_playwright() as p:
         assert page.evaluate("window.sent.filter(x=>x[0]==='regal:jobsUI:mark').length")==1
         page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'unavailable'}))")
         assert not page.locator('#mark').is_visible() and page.locator('#status').is_visible()
+        page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:'courier',nativeMap:true,schools:[{category:'A'},{category:'B'}]}))")
+        page.locator('#tab-important').click();assert page.locator('#title').inner_text()=='Автошкола' and not page.locator('#office').is_visible()
+        assert page.locator('#category-A').get_attribute('aria-pressed')=='true';page.screenshot(path=str(OUT/f'school-{w}x{h}.png'))
+        page.locator('#category-B').click();page.locator('#school-map').click();assert page.evaluate("window.sent.at(-1)")==['regal:jobsUI:map','B']
+        page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:null,nativeMap:false,mode:'exam',schools:[{category:'A',licensed:false},{category:'B',licensed:false}]}))")
+        assert page.locator('#mark').inner_text()=='Начать экзамен' and not page.locator('#tabs').is_visible();page.screenshot(path=str(OUT/f'instructor-{w}x{h}.png'))
+        page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:null,nativeMap:false,mode:'exam',schools:[{category:'A',licensed:true},{category:'B',licensed:false}]}))")
+        assert page.locator('#category-A').is_disabled() and page.locator('#category-B').get_attribute('aria-pressed')=='true'
+        page.locator('#mark').click();assert page.evaluate("window.sent.at(-1)")==['regal:jobsUI:startExam','B']
+        page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:null,nativeMap:false,mode:'exam',schools:[{category:'A',licensed:true}]}))")
+        assert not page.locator('#mark').is_visible() and not page.locator('#category-B').is_visible()
         page.keyboard.press('Escape');assert page.evaluate("window.sent.some(x=>x[0]==='regal:jobsUI:close')")
         assert not errors,errors
         print(f'{w}x{h}: correct geometry, asset, mark gating and close')

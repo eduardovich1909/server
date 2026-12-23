@@ -15,3 +15,21 @@ h1{position:absolute;margin:0;left:32px;top:249px;width:336px;text-align:center;
 .map-note{position:absolute;bottom:8px;right:8px;background:rgba(16,17,22,.86);color:var(--delivery-muted);padding:4px 6px;border-radius:5px;font-size:12px;}
 #status{position:absolute;left:32px;top:450px;margin:0;width:376px;text-align:center;color:var(--delivery-muted);font-size:15px;}
 [hidden]{display:none!important;}
+
+/* School extension: editable Figma J7BerBQZjHampFTevjDPyd frames 1:2, 1:27. */
+.section-tabs{position:absolute;left:442px;top:26px;display:flex;gap:12px;}
+.section-tabs button{height:36px;width:130px;border-radius:8px;background:#202127;color:var(--delivery-muted);font-size:16px;font-weight:600;}
+.section-tabs button[aria-pressed=true]{background:var(--delivery-lime);color:var(--delivery-panel);font-weight:700;}
+.school-mode .brand{font-style:normal;font-weight:800;}.school-mode .brand span{color:var(--delivery-white);width:auto;margin-right:5px;}
+.school-mode .section-tabs button[aria-pressed=true],.school-mode .primary{background:#d6293e;color:var(--delivery-white);}
+.school-mode h1{width:376px;font-size:40px;line-height:48px;top:249px;}.school-mode.exam-mode h1{top:233px;}
+.school-mode #description{width:376px;white-space:pre-line;line-height:22px;}
+.school-panel{position:absolute;left:442px;top:80px;width:490px;height:468px;}
+.school-panel h2{position:absolute;left:0;top:20px;margin:0;font-size:20px;line-height:32px;font-weight:700;}
+.category{position:absolute;left:0;width:490px;height:104px;top:65px;border-radius:10px;background:#202127;border:1px solid transparent;text-align:left;color:var(--delivery-white);}
+.category#category-B{top:181px;}.category[aria-pressed=true]{border-color:#d6293e;}.category:disabled{opacity:.7;}
+.category b{position:absolute;left:20px;top:20px;width:46px;text-align:center;font-size:32px;line-height:44px;font-weight:800;}.category[aria-pressed=true] b{color:#d6293e;}
+.category strong{position:absolute;left:86px;top:17px;font-size:20px;line-height:31px;font-weight:700;}.category small{position:absolute;left:86px;top:51px;line-height:28px;color:var(--delivery-muted);font-size:15px;}
+.category span{position:absolute;right:20px;bottom:7px;font-size:12px;color:var(--delivery-muted);font-weight:600;}.category[aria-pressed=true] span{color:#e15b6b;}
+.school-map{position:absolute;left:0;bottom:0;width:490px;height:52px;border-radius:9px;background:#202127;color:var(--delivery-white);font-weight:700;font-size:17px;}
+#school-help{position:absolute;top:318px;left:0;width:490px;line-height:22px;color:var(--delivery-muted);font-size:15px;margin:0;}

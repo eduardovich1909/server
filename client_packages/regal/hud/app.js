@@ -178,14 +178,14 @@
     try { value=decode(raw)||{}; } catch (_) { value={}; }
     paused=value.paused===true;
     radarHidden=value.radarHidden===true;
-    const arrival=value.welcome===true,garage=value.garage===true,office=value.deliveryOffice===true;
-    welcome.hidden=!arrival&&!garage&&!office;
+    const arrival=value.welcome===true,garage=value.garage===true,office=value.deliveryOffice===true,school=value.schoolOffice===true;
+    welcome.hidden=!arrival&&!garage&&!office&&!school;
     if(!welcome.hidden){
       const k=node('near-key'),title=node('near-title'),action=node('near-action');
-      if(k&&title&&action){k.textContent=arrival||!garage?'E':'G';title.textContent=arrival?'Пункт прибытия':garage?'Гараж':'REGAL DELIVERY';action.textContent=arrival?'Получить воду':garage?'Открыть гараж':'Поговорить с диспетчером';}
+      if(k&&title&&action){k.textContent=arrival||!garage?'E':'G';title.textContent=arrival?'Пункт прибытия':garage?'Гараж':office?'REGAL DELIVERY':'Автошкола';action.textContent=arrival?'Получить воду':garage?'Открыть гараж':office?'Поговорить с диспетчером':'Выбрать категорию';}
     }
-    const professional=renderProfession(value.delivery,arrival||garage||office);
-    renderCourier(professional?null:value.courier,arrival||garage||office);
+    const professional=renderProfession(value.delivery,arrival||garage||office||school);
+    renderCourier(professional?null:value.courier,arrival||garage||office||school);
     renderLocation(value);
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });

@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -79,6 +79,7 @@ function spawn(player, character, context) {
     if(courierView)courierView.announce(player);
     if(jobsView)jobsView.announce(player);
     if(warehouseView)warehouseView.announce(player);
+    if(schoolView)schoolView.announce(player);
     if(appearance)await appearance.selected(player,character,context.owner);
     await jobsView?.refreshUniform?.(player);
   }).catch(()=>console.error('[Regal] Не удалось применить состояние после выбора персонажа.'));
@@ -184,7 +185,7 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
-        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,getService:()=>serviceView,coordinator:sharedActivities?.coordinator,
+        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{
@@ -208,7 +209,7 @@ if(testUrl) {
         const settings=sharedActivities?.settings.school||school.options(process.env,config);
         if(sharedActivities&&!serviceView)throw new Error('Shared delivery not installed');
         if(!settings)throw new Error('School not configured');
-        school.install(mp,{settings,getStore,getContext:selectedContext,shared:sharedActivities});
+        schoolView=school.install(mp,{settings,getStore,getContext:selectedContext,shared:sharedActivities,enableInstructor:process.env.REGAL_DRIVING_SCHOOL_NPC_ENABLED==='1',registerDirectory:!jobsView});
       } catch(_) { console.warn('[Regal] Автошкола выключена: нужен отдельный закрытый профиль и маршруты A/B.'); }
     }
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
