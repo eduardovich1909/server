@@ -1,5 +1,10 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: клиентский материал
+
+Внутренний construction-material-client.js реализует data/stream events, model validation, локальный невидимый noncolliding prop, attach через ≥150 мс к кости 57005 по индексу, проверку attachment, heartbeat/expiry и bounded cleanup. Тестируется на native doubles, не включён в bundle/boot; реальная модель и внешний вид в GTA не проверены. Следом единый закрытый boot/profile и координатор, затем F3/CEF/E/GPS.
+
+
 ## REGAL CONSTRUCTION: переносимый материал
 
 Серверный внутренний construction-material.js: явный per-route каталог модели/offset/rotation, публикация только подтверждённого DB task, отзыв при оплате, expiry, смерти, выходе или смене контекста; скрытие на время строительства/транспорта/другого измерения, восстановление из DB. Короткий heartbeat 5 с, визуальный lease до 10 с с неизменным revision при renewal; новый флаг REGAL_CONSTRUCTION_MATERIAL_ENABLED=false. Следом локальное нативное создание/attachTo руки по stream/data, delayed 100–200 мс, readback и cleanup; затем F3/CEF/E/GPS, единый профиль. Пока не зарегистрировано в boot и не проверено в GTA.

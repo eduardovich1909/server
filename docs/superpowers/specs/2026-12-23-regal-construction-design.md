@@ -52,3 +52,26 @@ $150/10 XP в образце предварительные, не итоговы
 Node14.10.1/pg8.16.3, owner/lock/proof, конфликты с курьером, повтор входа,
 отчёт и точная квитанция. Затем нативное E, проп, анимация, смерть/quit,
 фокус и внешний вид в GTA. Не считать браузер или native double игрой.
+
+### Internal client material renderer
+
+`client_packages/regal/construction-material-client.js` installs passive
+synced data/stream handlers. The current entity variable, not a delayed callback
+value, is read. Model and transform are validated, the local object starts
+hidden and noncolliding, and the hand index is resolved from 57005. Attachment
+is attempted after at least 150 ms, while entity/pool/handle/dimension and
+lease are still valid; reveal only after attachment readback. The 100 ms pulse
+checks existing records and the selected local player. At most 64 objects
+including unresolved destruction; exact object identity is checked before
+cleanup to avoid deleting a new entity with a recycled ID. Same heartbeat
+does not extend TTL; stream-out preserves lease history, clear retires the
+revision, auth reset prevents stale local display, failure waits for a new
+heartbeat. No remote calls or proof for the economy. Real model/offset,
+streaming, native collision, visibility and attachment timing must be checked
+with two actual GTA clients. Module is not packaged or installed in boot yet.
+
+Native API references: [attachTo](https://wiki.rage.mp/wiki/Entity%3A%3AattachTo),
+[isAttachedTo](https://wiki.rage.mp/wiki/Entity%3A%3AisAttachedTo),
+[getBoneIndex](https://wiki.rage.mp/wiki/Player%3A%3AgetBoneIndex),
+[setAlpha](https://wiki.rage.mp/wiki/Entity%3A%3AsetAlpha),
+[addDataHandler](https://wiki.rage.mp/wiki/Events%3A%3AaddDataHandler).

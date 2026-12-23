@@ -30,10 +30,26 @@
 - [x] Серверное состояние визуального prop материала: строгий каталог без
   дефолтов, подтверждённое задание, 10-секундный visual lease, отзыв при
   оплате/смерти/expiry, recovery/vehicle/dimension, флаг false.
-- [ ] Клиентский native prop при стриминге: локальная модель, delayed attach
-  к кисти 57005, проверка attachment, без коллизий, cleanup/heartbeat,
-  реальная GTA-приёмка. Только визуал, не proof для экономики.
+- [x] Внутренний клиентский native prop при стриминге: локальная модель, delayed attach
+  к кисти 57005, проверка attachment, без коллизий, cleanup/heartbeat.
+  Только визуал, не proof для экономики.
+- [ ] Подключение renderer в bundle и реальные GTA-пробы модели/offset/streaming.
 - F3 shared directory, CEF 8 состояний, компактный игровой HUD,
   совместное управление фокусом; визуальная матрица Figma.
 - Прогрессия и тарификация на подтверждённых данных; нативная проверка
   и баланс в отдельной копии. Ни один непроверенный режим не активировать.
+
+### Срез renderer (внутренний, до boot)
+- Тест `test/construction-material-client.test.cjs` через реальную
+  регистрацию событий модуля; native doubles только для API RAGE.
+- `client_packages/regal/construction-material-client.js` экспортирует
+  install(mp, now, schedule). Exact synced JSON и только текущая entity;
+  ограниченный список 64 players, WeakMap последних lease, 100 ms pulse,
+  attach не раньше 150 ms, проверка pool, handle, bone index, collision,
+  readback attachment и только затем reveal. При смене контекста/expiry/
+  stream-out скрыть и уничтожить собственный объект, повторить неясный
+  destroy, не создавать второй. Не продлевать одинаковый heartbeat.
+- Проверить неверные payload/model, stale heartbeat, stream-out/in,
+  смену handle, смерть/vehicle/dimension, auth reset, отказы native API.
+- Пока не добавлять в boot/bundle; в следующем срезе подключить общий
+  profile. Никаких RPC, выдачи или оплаты, только native visual.
