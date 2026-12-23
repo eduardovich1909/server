@@ -3,6 +3,7 @@
 const {randomBytes}=require('crypto');
 const {options:officeOptions}=require('./directory');
 const {validRoute}=require('./courier');
+const {normalizeRates,quoteSingle,quoteBatch}=require('./pricing');
 const {activeShift}=require('./shifts');
 const {routeScope,cityDenial,readProgression}=require('./progression');
 const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel}=require('./parcels');
@@ -17,14 +18,18 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const routeId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
 const validAddress=v=>typeof v==='string'&&v===v.trim()&&v.length>=1&&v.length<=64&&!/[\u0000-\u001f\u007f]/.test(v);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
-function normalizeBatches(groups,pickup,normalIds){
+function normalizeBatches(groups,pickup,normalIds,rates){
   if(!Array.isArray(groups)||groups.length<1||groups.length>2)return null;
   const ids=new Set(normalIds),groupIds=new Set(),result=[];
   for(const g of groups){
     if(!g||!routeId(g.id)||groupIds.has(g.id)||!Array.isArray(g.routes)||g.routes.length<3||g.routes.length>5)return null;
     groupIds.add(g.id);const routes=[];
+    const quote=rates?quoteBatch(g.routes,rates):null;
+    if(rates&&!quote)return null;
+    const prices=new Map((quote?.lines||[]).map(line=>[line.id,line.reward]));
     let reward=0n,xp=0;
-    for(const r of g.routes){
+    for(const raw of g.routes){
+      const r=rates?{...raw,reward:prices.get(raw.id)}:raw;
       if(!validRoute(r)||r.type!=='parcel'||ids.has(r.id)||!validAddress(r.address)||!same(r.pickup,pickup)||
         !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||!routeScope(r,true)||routes.some(x=>distance(x.dropoff,r.dropoff)<=6))return null;
       ids.add(r.id);reward+=BigInt(r.reward);xp+=r.xp;
@@ -35,11 +40,14 @@ function normalizeBatches(groups,pickup,normalIds){
   }
   return Object.freeze(result);
 }
-function normalize(routes,office,cityEnabled=false,fragileEnabled=false,batchEnabled=false,groups=[]){
+function normalize(routes,office,cityEnabled=false,fragileEnabled=false,batchEnabled=false,groups=[],pricingEnabled=false,rawRates=null){
+  const rates=pricingEnabled?normalizeRates(rawRates):null;if(pricingEnabled&&!rates)return null;
   if(!Array.isArray(routes)||routes.length<1||routes.length>(fragileEnabled?4:3))return null;
   const ids=new Set(),types=new Set(),result=[];
   let pickup;
-  for(const r of routes){
+  for(const raw of routes){
+    const quote=rates?quoteSingle(raw,rates):null;if(rates&&!quote)return null;
+    const r=rates?{...raw,reward:quote.reward}:raw;
     if(!validRoute(r)||(!TYPES.has(r.type)&&!(fragileEnabled&&r.type==='fragile'))||types.has(r.type)||ids.has(r.id)||
       !validAddress(r.address)||
       !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||!routeScope(r,cityEnabled))return null;
@@ -49,8 +57,8 @@ function normalize(routes,office,cityEnabled=false,fragileEnabled=false,batchEna
     result.push(Object.freeze({id:r.id,type:r.type,address:r.address,scope:routeScope(r,cityEnabled),pickup,dropoff:point(r.dropoff),reward:r.reward,xp:r.xp,minSeconds:r.minSeconds,maxSeconds:r.maxSeconds}));
   }
   if(!result.some(r=>r.scope==='local'&&r.type!=='fragile'))return null;
-  const batches=batchEnabled?normalizeBatches(groups,pickup,ids):Object.freeze([]);
-  return batches?Object.freeze({pickup,cityEnabled,fragileEnabled,batchEnabled,batches,routes:Object.freeze(result)}):null;
+  const batches=batchEnabled?normalizeBatches(groups,pickup,ids,rates):Object.freeze([]);
+  return batches?Object.freeze({pickup,cityEnabled,fragileEnabled,batchEnabled,batches,pricingEnabled,rates,routes:Object.freeze(result)}):null;
 }
 function options(env,config,office){
   if(env?.REGAL_DELIVERY_ORDERS_ENABLED!=='1'||env.REGAL_INVENTORY_ENABLED!=='1'||env.REGAL_COURIER_ENABLED==='1'||!office)return null;
@@ -58,14 +66,16 @@ function options(env,config,office){
   if(!configured||!same(configured,office))return null;
   const raw=env.REGAL_DELIVERY_WAREHOUSE_ROUTES;
   if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
-  const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1',fragileEnabled=env.REGAL_DELIVERY_FRAGILE_ENABLED==='1',batchEnabled=env.REGAL_DELIVERY_BATCH_ENABLED==='1';
+  const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1',fragileEnabled=env.REGAL_DELIVERY_FRAGILE_ENABLED==='1',batchEnabled=env.REGAL_DELIVERY_BATCH_ENABLED==='1',pricingEnabled=env.REGAL_DELIVERY_PRICING_ENABLED==='1';
   if((cityEnabled||fragileEnabled||batchEnabled)&&env.REGAL_DELIVERY_TRANSPORT_ENABLED!=='1')return null;
   const groups=env.REGAL_DELIVERY_BATCH_ROUTES;
   if(batchEnabled&&(typeof groups!=='string'||groups.length===0||groups.length>16384))return null;
-  try{return normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled,batchEnabled,batchEnabled?JSON.parse(groups):[]);}catch(_){return null;}
+  const rateConfig=env.REGAL_DELIVERY_RATES;
+  if(pricingEnabled&&(typeof rateConfig!=='string'||rateConfig.length===0||rateConfig.length>2048))return null;
+  try{return normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled,batchEnabled,batchEnabled?JSON.parse(groups):[],pricingEnabled,pricingEnabled?JSON.parse(rateConfig):null);}catch(_){return null;}
 }
 function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
-  const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true,configured?.batchEnabled===true,configured?.batches);
+  const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true,configured?.batchEnabled===true,configured?.batches,configured?.pricingEnabled===true,configured?.rates);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const requests=new WeakMap();let initialization;
   const offer=r=>({routeId:r.id,type:r.type,address:r.address,reward:r.reward,xp:r.xp,...(r.scope==='city'?{scope:'city'}:{})});

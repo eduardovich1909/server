@@ -17,19 +17,20 @@ test('warehouse profile requires validated private office and inventory plus exp
  for(const [e,c,officePoint] of [[{...env,REGAL_DELIVERY_ORDERS_ENABLED:'0'},config,office],[{...env,REGAL_INVENTORY_ENABLED:'0'},config,office],[{...env,REGAL_COURIER_ENABLED:'1'},config,office],[{...env,REGAL_DELIVERY_OFFICE_ENABLED:'0'},config,office],[env,{...config,announce:true},office],[env,config,null],[{...env,REGAL_QA_DATABASE_URL:'bad'},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:'[]'},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,type:'batch'}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,dropoff:{...dropoff,x:1500}}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([route,{...route,id:'copy'}])},config,office],[{...env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,pickup:office}])},config,office]])assert.equal(options(e,c,officePoint),null);
  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_ORDERS_ENABLED,false);
 });
-async function fixture(t){
+async function fixture(t,settings=options(env,config,office),getService=()=>null){
  const db=new PGlite();t.after(()=>db.close());
  const connection={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
  await prepareCourier(connection);await prepareShifts(connection);const store=new Store(connection);
  const id=(await store.create('alice','create-a','Анна','Север')).id;
  const events=new Map(),out=[],animations=[];let now=0,ctx=null,stores=0,step=null;
  const p={health:100,dimension:0,position:pickup,playAnimation:(...a)=>animations.push(['start',...a]),stopAnimation:()=>animations.push(['stop']),call:(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null})};
- const api=install({events:{add:(n,f)=>events.set(n,f)}},{warehouse:options(env,config,office),getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>now,pause:async ms=>{now+=ms;if(step)await step(ms);}});
+ const activate=warehouse=>install({events:{add:(n,f)=>events.set(n,f)}},{warehouse,getService,getStore:async()=>{stores++;return {connection};},getContext:a=>a===p?ctx:null,now:()=>now,pause:async ms=>{now+=ms;if(step)await step(ms);}});
+ const api=activate(settings);
  const invoke=async(action,...args)=>{now+=1100;await events.get('regal:delivery:'+action)(p,...args);};
  const setContext=value=>{ctx=value;};
  const logIn=()=>setContext({owner:'alice',characterId:id});
  const begin=()=>startShift(connection,{owner:'alice',characterId:id,shiftId:'a'.repeat(32),transport:'walk'});
- return {id,p,out,api,invoke,logIn,setContext,begin,connection,animations,events,onStep:fn=>{step=fn;},stores:()=>stores};
+ return {id,p,out,api,activate,invoke,logIn,setContext,begin,connection,animations,events,onStep:fn=>{step=fn;},stores:()=>stores};
 }
 test('real warehouse flow: no shift no order, server offer, protected parcel, reconnect, single paid receipt',async t=>{
  const f=await fixture(t);assert.equal(f.events.has('regal:delivery:batchStart'),false);assert.equal(f.events.has('regal:delivery:batchFinish'),false);f.api.announce(f.p);await f.invoke('sync','anon');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
@@ -123,4 +124,31 @@ test('batch groups require explicit closed transport, distinct actual parcel rou
  assert.equal(opts([{...group,routes:[group.routes[0],{...group.routes[1],type:'fragile'},group.routes[2]]}]),null);
  assert.equal(opts([{...group,routes:[group.routes[0],{...group.routes[1],id:route.id},group.routes[2]]}]),null);
  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_BATCH_ENABLED,false);
+});
+
+
+const rates={documents:{base:90,per100m:5,complexity:10},food:{base:100,per100m:5,complexity:10},parcel:{base:170,per100m:8,complexity:30},fragile:{base:170,per100m:8,complexity:100},batch:{base:200,per100m:8,complexity:80}};
+const priced=(rateConfig=rates,extra={})=>options({...env,REGAL_DELIVERY_PRICING_ENABLED:'1',REGAL_DELIVERY_RATES:JSON.stringify(rateConfig),...extra},config,office);
+test('warehouse chooses explicit calculated price, old fixed profile preserved, malformed opt-in fails closed',()=>{
+ const terms=priced();assert.equal(terms.routes[0].reward,'110');assert.equal(terms.pricingEnabled,true);
+ assert.equal(priced(rates,{REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([{...route,reward:undefined}])}).routes[0].reward,'110');
+ assert.equal(priced(rates,{REGAL_DELIVERY_PRICING_ENABLED:'0'}).routes[0].reward,'150');
+ assert.equal(priced({...rates,food:undefined}),null);
+ assert.equal(priced(rates,{REGAL_DELIVERY_RATES:''}),null);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_PRICING_ENABLED,false);
+ const group={id:'senior_batch',routes:[1,2,3].map(n=>({...route,id:'batch_'+n,type:'parcel',address:'Адрес '+n,dropoff:{...pickup,x:pickup.x+n*100},reward:undefined}))};
+ const batchTerms=priced(rates,{REGAL_DELIVERY_BATCH_ENABLED:'1',REGAL_DELIVERY_TRANSPORT_ENABLED:'1',REGAL_DELIVERY_BATCH_ROUTES:JSON.stringify([group])});
+ assert.equal(batchTerms.batches[0].reward,'488');assert.deepEqual(batchTerms.batches[0].routes.map(r=>r.reward),['163','163','162']);
+});
+test('calculated quote matches actual one-time cash/XP after rates change and new orders use new rates',async t=>{
+ const f=await fixture(t,priced());f.logIn();await f.begin();
+ await f.invoke('open','priced-open');assert.equal(f.out.at(-1).value.offers[0].reward,'110');
+ await f.invoke('start','priced-start',route.id);const job=f.out.at(-1).value.job;assert.equal(job.reward,'110');assert.equal(job.xp,5);
+ const newRates={...rates,documents:{...rates.documents,base:190}};
+ f.activate(priced(newRates));await f.invoke('sync','after-reload');assert.equal(f.out.at(-1).value.job.reward,'110');
+ await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ f.p.position=dropoff;await f.invoke('finish','price-paid',job.jobId);const receipt=f.out.at(-1).value.receipt;assert.equal(receipt.reward,'110');
+ await f.invoke('finish','price-replay',job.jobId);assert.deepEqual(f.out.at(-1).value.receipt,receipt);
+ assert.equal(await readCash(f.connection,'alice',f.id),'110');assert.equal(await professionXp(f.connection,'alice',f.id),'5');
+ f.p.position=pickup;await f.invoke('open','new-price');assert.equal(f.out.at(-1).value.offers[0].reward,'210');
 });
