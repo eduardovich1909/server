@@ -158,3 +158,14 @@ test('unavailable physical recipient keeps the selected order and route without 
  assert.equal(f.sample().kind,'recipientUnavailable');assert.equal(f.sample().jobId,job.jobId);assert.equal(f.sample().route,true);
  f.advance(2300);assert.equal(f.sample().kind,'delivery');
 });
+test('batch map supplies exactly active verified destinations and current player only on opt-in',()=>{
+ const f=fixture();f.fire(NS+'available',true);f.fire('regal:characters:state','{"status":"selected"}');f.sample();f.reply({code:'batch',batch});f.sample.interact();f.fire(BUI+'ready');
+ const d=JSON.parse(f.views.at(-1).calls.at(-1)[1]);assert.deepEqual(d.jobs.map(j=>j.destination),batchJobs.map(j=>j.destination));assert.deepEqual(d.mapPlayer,pickup);assert.equal(d.embeddedMap,true);
+ f.fire(BUI+'select',batchId,batchJobs[1].jobId,'forged');assert.equal(f.views.at(-1).destroyed,false);
+ f.fire(BUI+'select',batchId,batchJobs[1].jobId);assert.equal(f.sample().jobId,batchJobs[1].jobId);
+});
+test('warehouse with no ordinary recipients still displays valid batch-only offers and an explicit empty list',()=>{
+ const f=fixture();f.ready();f.reply({code:'ready',pickup});f.sample.interact();f.reply({code:'offers',pickup,offers:[],batches,rank:'senior'});f.fire(UI+'ready');
+ assert.deepEqual(JSON.parse(f.views.at(-1).calls.at(-1)[1]).offers,[]);assert.deepEqual(JSON.parse(f.views.at(-1).calls.at(-1)[1]).batches,batches);
+ f.fire(UI+'batchStart',batches[0].groupId);assert.equal(f.requests.at(-1)[0],NS+'batchStart');
+});

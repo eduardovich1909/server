@@ -1,0 +1,16 @@
+/* A coordinate-true schematic, not a fictional road network. Same map controls in both delivery views. */
+.regal-map-viewport{position:relative;width:100%;height:100%;overflow:hidden;background:#1a1d21;isolation:isolate;touch-action:none;cursor:grab;color:#f7f8fa;font-family:var(--regal-font)}
+.regal-map-viewport.dragging{cursor:grabbing}
+.regal-map-grid,.regal-map-markers{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.regal-map-grid path{stroke:#3b4248;stroke-width:1;fill:none;stroke-opacity:.75}
+.regal-map-marker,.regal-map-player{position:absolute;transform:translate(-50%,-50%);border-radius:50%;display:grid;place-items:center;z-index:2}
+.regal-map-marker{min-width:30px;height:30px;padding:0 6px;background:#f7f8fa;color:#101116;font-size:13px;font-weight:800;pointer-events:auto;border:2px solid #22262a;box-shadow:0 1px 3px #0006;white-space:nowrap}
+.regal-map-marker.is-selected{background:#e7ff39;z-index:3}
+.regal-map-player{width:12px;height:12px;background:#71b6ff;border:2px solid #fff;z-index:1}
+.regal-map-controls{position:absolute;top:10px;right:10px;z-index:4;display:grid;gap:4px}
+.regal-map-control{width:34px;height:34px;border-radius:6px;color:#f7f8fa;background:#30343a;border:1px solid #656971;font-size:19px;font-weight:700;line-height:1}
+.regal-map-control:disabled{opacity:.5}
+.regal-map-scale{position:absolute;bottom:10px;left:10px;z-index:4;border-bottom:2px solid #c0c4ca;font-size:11px;color:#c0c4ca;text-align:center;pointer-events:none;white-space:nowrap}
+.regal-map-viewport [hidden]{display:none!important}
+.regal-map-marker.is-label{height:30px;border-radius:8px;transform:translate(-50%,calc(-100% - 8px));padding:0 10px}
+.regal-map-marker.is-label::after{content:"";position:absolute;left:50%;bottom:-14px;transform:translateX(-50%);width:10px;height:10px;border-radius:50%;background:#e7ff39;border:2px solid #22262a;box-sizing:border-box}

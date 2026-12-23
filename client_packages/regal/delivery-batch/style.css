@@ -27,3 +27,11 @@ h1{margin:0;font-size:38px;line-height:46px;font-weight:800;letter-spacing:-.03e
 .map-note{position:absolute;bottom:24px;left:24px;right:24px;margin:0;font-size:13px;line-height:20px;color:var(--muted)}
 
 .rows[data-count="5"] .row{height:60px}
+
+[hidden]{display:none!important}
+#batch-interactive-map{position:absolute;inset:0;border-radius:12px;overflow:hidden;}
+.map.embedded{display:block;padding:0;overflow:hidden;}
+.map.embedded .map-header{left:10px;top:10px;padding:7px;background:#1a1d21dd;border-radius:6px;z-index:4;}
+.map.embedded .route-icon,.map.embedded h2,.map.embedded #detail{display:none;}
+.map.embedded .secondary{position:absolute;left:10px;top:44px;z-index:4;padding:8px 10px;font-size:13px;}
+.map.embedded .map-note{left:auto;right:10px;bottom:10px;max-width:265px;padding:5px 8px;background:#1a1d21dd;font-size:11px;line-height:15px;z-index:4;}

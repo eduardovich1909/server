@@ -76,7 +76,7 @@ function options(env,config,office){
   try{
     const settings=normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled,batchEnabled,batchEnabled?JSON.parse(groups):[],pricingEnabled,pricingEnabled?JSON.parse(rateConfig):null);
     const recipientEnabled=env.REGAL_DELIVERY_RECIPIENT_NPC_ENABLED==='1';
-    return settings&&(!recipientEnabled||recipientPoints(settings,configured))?Object.freeze({...settings,recipientEnabled}):null;
+    return settings&&(!recipientEnabled||recipientPoints(settings,configured))?Object.freeze({...settings,recipientEnabled,embeddedMap:env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'}):null;
   }catch(_){return null;}
 }
 function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
@@ -240,7 +240,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
       }else if(requests.get(p)===session)requests.delete(p);
     }
   }
-  function announce(p){if(context(p))try{p.call(NS+'available',[]);}catch(_){};}
+  function announce(p){if(context(p))try{p.call(NS+'available',configured.embeddedMap===true?[true]:[]);}catch(_){};}
   for(const action of ['sync','open','start','finish',...(warehouse.batchEnabled?['batchStart','batchFinish']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',p=>requests.delete(p));
   return {announce};
