@@ -1,5 +1,10 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: общий закрытый серверный профиль
+
+construction-profile.js проверяет standalone или полный shared delivery/school, обычный dimension 0, разнесение прораба/склада/площадок от спавнов, гаража, курьерских точек, учебных киосков/маршрутов и слотов. Boot регистрирует профиль только после успешной проверки; в mixed один coordinator с доставкой/экзаменом. Смена/форма/каска/material publisher подключены к post-select/appearance. Все флаги остаются false; renderer ещё не в bundle, F3/CEF/E/GPS отсутствуют. Следующий срез: F3 directory, пассивный renderer в bundle и клиентский контекст E/GPS; затем 8 экранов Figma и нативная приёмка.
+
+
 ## REGAL CONSTRUCTION: клиентский материал
 
 Внутренний construction-material-client.js реализует data/stream events, model validation, локальный невидимый noncolliding prop, attach через ≥150 мс к кости 57005 по индексу, проверку attachment, heartbeat/expiry и bounded cleanup. Тестируется на native doubles, не включён в bundle/boot; реальная модель и внешний вид в GTA не проверены. Следом единый закрытый boot/profile и координатор, затем F3/CEF/E/GPS.

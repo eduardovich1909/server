@@ -22,8 +22,9 @@
   события start/end/pickup/build/sync, обязательный общий lease, таймер
   hammering и повторная проверка перед оплатой. Только отдельный профиль;
   не регистрируется в boot до prop/формы/CEF.
-- [ ] Интегрировать адаптер с единым boot/directory и одним координатором,
-  проверить совмещённую конфигурацию профессий, нативный E и GPS.
+- [x] Интегрировать серверный адаптер с закрытым boot и одним координатором;
+  проверить совмещённую конфигурацию и отсутствие конфликтов.
+- [ ] Единый F3 directory, нативный E и GPS; клиентский bridge и CEF.
 - [x] Служебная одежда и каска в общем uniform layer: только явный комплект,
   из сохранённой смены, восстановление одежды/головного убора и native readback;
   false-флаг, реальный набор и пустой prop ещё проверить в GTA.
@@ -53,3 +54,23 @@
   смену handle, смерть/vehicle/dimension, auth reset, отказы native API.
 - Пока не добавлять в boot/bundle; в следующем срезе подключить общий
   profile. Никаких RPC, выдачи или оплаты, только native visual.
+
+### Срез закрытого серверного профиля
+- `construction-profile.js` validates the standalone or already validated
+  shared delivery/school profile; rejects partial mixed flags, QA/trial,
+  overlap of foreman, pickup, sites with spawn, garage, delivery destinations,
+  school kiosks/checkpoints and all fleet bays. Exact same-dimension 3D
+  clearance >6m for interactions, >10m for vehicle areas/checkpoints.
+- `construction-session.options(env,config,shared=false)` permits the mixed
+  mode only through explicit shared marker, still needs closed DB profile.
+- `packages/rp/index.js` registers construction only if valid; mixed setup
+  requires actual shared coordinator, active office/warehouse/transport/school.
+  Standalone uses same coordinator implementation, no second fleet. Spawn
+  announcement after selected context, uniform reapply after appearance,
+  material restore. Existing delivery/school behavior unchanged when builder
+  disabled/invalid. No UI, no automatic activation, no player DB.
+- Extend real boot fixture in delivery-profile.test.cjs; prove shared exam
+  and delivery block builder and active construction blocks both, valid
+  shift/task/build/payout. Test coordinate rejection and standalone validity.
+- Next bounded slice: F3 directory, passive client renderer bundle and
+  context E/GPS, then CEF. No claims of native GTA acceptance.
