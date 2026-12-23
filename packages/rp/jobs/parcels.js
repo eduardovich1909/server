@@ -3,6 +3,7 @@
 const fs=require('fs');const path=require('path');
 const {prepareShifts}=require('./shifts');
 const {validRoute}=require('./courier');
+const {routeScope,cityDenial,readProgression}=require('./progression');
 const {lockInventory}=require('../inventory/move');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const {applyInTransaction}=require('../economy/cash');
@@ -42,15 +43,20 @@ async function expireAttachedLocked(t,id){
   await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE character_id=$1 AND delivery_shift_id IS NOT NULL AND state='active' AND clock_timestamp()>=started_at+max_seconds*interval '1 second'",[id]);
   await t.query("DELETE FROM regal_inventory_slots s WHERE s.character_id=$1 AND s.parcel_job_id IN (SELECT job_id FROM regal_courier_jobs WHERE character_id=$1 AND delivery_shift_id IS NOT NULL AND state='expired')",[id]);
 }
-async function startParcel(c,input,route,current,serviceAvailable){
+async function startParcel(c,input,route,current,serviceAvailable,cityEnabled=false){
   if(!valid(input)||!validTerms(route)||typeof current!=='function')return {code:'invalid'};
   const r={...route,pickup:point(route.pickup),dropoff:point(route.dropoff)};
+  const scope=routeScope(r,cityEnabled);if(!scope)return {code:'invalid'};
   return guardedTransaction(c,async t=>{
     const id=input.characterId;
     if(await lockInventory(t,input.owner,id)===null)return {code:'denied'};
     const shift=await activeShift(t,input);if(!shift)return {code:'denied'};
     const assigned=()=>shift.transport==='walk'||typeof serviceAvailable==='function'&&serviceAvailable(input.shiftId,shift.transport)===true;
     if(!assigned())return {code:'transportRequired'};
+    if(scope==='city'){
+      const denied=cityDenial(await readProgression(t,input.owner,id),shift.transport);
+      if(denied)return {code:denied};
+    }
     if(!at(current,r.pickup))return {code:'position'};
     const prior=await byId(t,input.jobId);
     if(prior&&(prior.characterId!==id||prior.shiftId!==input.shiftId))return {code:'conflict'};

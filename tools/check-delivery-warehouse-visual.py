@@ -18,9 +18,11 @@ with sync_playwright() as p:
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.add_init_script(mock);page.goto((ROOT/'client_packages/regal/delivery-warehouse/index.html').as_uri());background(page)
         assert page.locator('#start').is_disabled()
-        page.evaluate("window.events['regal:deliveryWarehouseUI:state'](JSON.stringify({offers:[{routeId:'docs',type:'documents',reward:'120',xp:5,address:'Адрес стенда'},{routeId:'food',type:'food',reward:'150',xp:5,address:'Адрес стенда'},{routeId:'parcel',type:'parcel',reward:'320',xp:8,address:'Адрес стенда'}],error:''}))")
+        page.evaluate("window.events['regal:deliveryWarehouseUI:state'](JSON.stringify({rank:'courier',offers:[{routeId:'docs',type:'documents',reward:'120',xp:5,address:'Адрес стенда'},{routeId:'food',type:'food',reward:'150',xp:5,address:'Адрес стенда'},{routeId:'parcel',type:'parcel',scope:'city',reward:'320',xp:8,address:'Адрес стенда'}],error:''}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#start').is_enabled()
+        assert page.locator('#rank').inner_text()=='КУРЬЕР'
+        assert page.locator('.offer[data-kind=parcel] small').inner_text()=='По городу • 1 адрес'
         assert page.locator('.offer[data-kind=documents]').get_attribute('aria-pressed')=='true'
         assert page.locator('.offer[data-kind=batch]').is_disabled()
         assert page.locator('.offer[data-kind=batch] span').inner_text()=='Недоступно'

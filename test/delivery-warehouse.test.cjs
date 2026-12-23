@@ -87,3 +87,14 @@ test('handoff interrupts on movement, never pays before animation and rejects un
  f.onStep(async()=>{f.setContext(null);});
  await f.invoke('finish','disconnect',job.jobId);assert.equal(await readCash(f.connection,'alice',f.id),'0');assert.equal((await snapshot(f.connection,'alice',f.id)).items.length,1);
 });
+test('city route configuration requires explicit closed transport opt-in, a local route and bounded non-food distances',()=>{
+ const city={...route,id:'parcel_city',type:'parcel',dropoff:{...dropoff,x:1500},reward:'350'};
+ const cfg={...env,REGAL_DELIVERY_CITY_ENABLED:'1',REGAL_DELIVERY_TRANSPORT_ENABLED:'1'};
+ const settings=routes=>options({...cfg,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify(routes)},config,office);
+ const valid=settings([route,city]);assert.equal(valid.cityEnabled,true);assert.equal(valid.routes[1].scope,'city');assert.equal(valid.routes[0].scope,'local');
+ assert.equal(settings([city]),null);
+ assert.equal(settings([route,{...city,type:'food'}]),null);
+ assert.equal(settings([route,{...city,dropoff:{...city.dropoff,x:9000}}]),null);
+ assert.equal(options({...cfg,REGAL_DELIVERY_TRANSPORT_ENABLED:'0',REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([route,city])},config,office),null);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_CITY_ENABLED,false);
+});

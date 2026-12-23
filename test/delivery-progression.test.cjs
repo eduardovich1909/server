@@ -178,7 +178,8 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   const {install:installOffice}=require('../packages/rp/jobs/directory');
   const {install:installWarehouse}=require('../packages/rp/jobs/warehouse');
   const transport=require('../packages/rp/jobs/transport-session');
-  const office={...point(0),heading:90},pickup=point(20),destination=point(120),r={...route,pickup,dropoff:destination,type:'documents',address:'Тестовый адрес'};
+  const office={...point(0),heading:90},pickup=point(20),destination=point(120),r={...route,pickup,dropoff:destination,type:'documents',address:'Тестовый адрес',xp:100};
+  const city={...r,id:'city_parcel',type:'parcel',dropoff:point(1600),reward:'350'};
   const configs=[{id:'delivery-scooter',model:'faggio',bay:{dimension:0,kiosk:point(0),slot:point(8),heading:90},maxSeconds:120},{id:'delivery-van',model:'speedo',bay:{dimension:0,kiosk:point(0),slot:point(-8),heading:90},maxSeconds:120}];
   const events=new Map(),out=[];let service,clock=1000,sweep;
   w.mp.events={add:(name,fn)=>{const prev=events.get(name)||[];events.set(name,[...prev,fn]);}};
@@ -186,7 +187,7 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   p.call=(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null});p.playAnimation=()=>{};p.stopAnimation=()=>{};
   const getStore=async()=>({connection:c}),getService=()=>service;
   const view=installOffice(w.mp,{office,getStore,getContext:w.getContext,ordersAvailable:()=>true,getService,now:()=>clock});
-  installWarehouse(w.mp,{warehouse:{pickup,routes:[r]},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{}});
+  installWarehouse(w.mp,{warehouse:{pickup,routes:[r,city],cityEnabled:true},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{}});
   service=transport.install(w.mp,{settings:configs,office,getStore,getContext:w.getContext,atOffice:view.isNear,now:()=>clock,schedule:fn=>{sweep=fn;}});
   const invoke=async(ns,action,...args)=>{clock+=1100;for(const fn of events.get(ns+action)||[])await fn(p,...args);return out.at(-1)?.value;};
   const officeCall=(...args)=>invoke('regal:jobs:',...args),warehouseCall=(...args)=>invoke('regal:delivery:',...args);
@@ -199,7 +200,8 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   for(const fn of events.get('playerEnterVehicle'))fn(foreign,vehicle,0);assert.equal(ejected,1);w.people.delete(foreign);w.contexts.delete(foreign);
   vehicle.position=point(100);assert.equal((await officeCall('officeEnd','not-returned',s)).code,'returnRequired');vehicle.position=point(8);
   assert.equal((await officeCall('officeEnd','fake',token('f'))).code,'denied');assert.equal((await activeShift(c,'alice',a)).shiftId,s);
-  p.position=pickup;assert.equal((await warehouseCall('open','offers')).code,'offers');
+  p.position=pickup;response=await warehouseCall('open','offers');assert.equal(response.code,'offers');assert.equal(response.rank,'trainee');assert.deepEqual(response.offers.map(o=>o.routeId),[r.id]);
+  assert.equal((await warehouseCall('start','forged-city',city.id)).code,'rankRequired');
   response=await warehouseCall('start','issue',r.id);assert.equal(response.code,'started');const job=response.job.jobId;
   [...w.pool.values()][0].destroy();sweep();
   assert.equal((await warehouseCall('sync','resumed')).job.jobId,job);
@@ -209,7 +211,11 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   p.position=pickup;assert.equal((await warehouseCall('start','not-assigned',r.id)).code,'transportRequired');
   p.position=office;assert.equal((await officeCall('officeRestore','stale',token('f'))).code,'denied');
   assert.equal((await officeCall('officeRestore','restore',s)).code,'restored');assert.equal(w.pool.size,1);
-  assert.equal((await officeCall('officeEnd','end',s)).code,'ended');assert.equal(w.pool.size,0);
+  p.position=pickup;response=await warehouseCall('open','city-offers');assert.equal(response.rank,'courier');assert.equal(response.offers.find(o=>o.routeId===city.id).scope,'city');
+  response=await warehouseCall('start','city-issue',city.id);assert.equal(response.code,'started');assert.equal(response.job.reward,'350');const cityJob=response.job.jobId;
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[cityJob]);
+  p.position=city.dropoff;assert.equal((await warehouseCall('finish','city-paid',cityJob)).code,'paid');
+  p.position=office;assert.equal((await officeCall('officeEnd','end',s)).code,'ended');assert.equal(w.pool.size,0);
 });
 
 test('closed transport profile requires real configured office bays, short warehouse routes and exclusive school/trial settings',()=>{
@@ -346,4 +352,28 @@ test('school instructor native failure retracts partial NPC creation and never a
  const events=new Map(),created=new Set();let calls=0;
  const mp={events:{add:(n,f)=>events.set(n,f)},joaat:()=>1,Vector3:class{},peds:{new:()=>{if(++calls===2)throw Error('native');const npc={destroy(){created.delete(this);}};created.add(npc);return npc;},exists:n=>created.has(n)}};
  assert.throws(()=>require('../packages/rp/driving-school/instructors').install(mp,{settings,getStore:async()=>{},getContext:()=>null,startExam:()=>{}}));assert.equal(created.size,0);assert.equal(events.size,0);
+});
+
+test('city order issue is locked to real paid rank, category and assigned transport; loss after issue preserves parcel',async t=>{
+  const {c,a,input}=await fixture(t);const walk=input('a');
+  const city={...route,type:'parcel',dropoff:point(1500),reward:'350',xp:10};
+  const o={...walk,jobId:token('b')};
+  assert.equal((await startShift(c,walk)).code,'started');
+  assert.equal((await startParcel(c,o,city,at(0),()=>true,true)).code,'transportRequired');
+  await earnLicense(c,a,'A');
+  assert.equal((await endShift(c,walk)).code,'ended');
+  const s=input('c','scooter'),d={...s,jobId:token('d')};
+  assert.equal((await startVehicleShift(c,s,{authorize:()=>true,assigned:()=>true})).code,'started');
+  assert.equal((await startParcel(c,d,city,at(0),()=>true,true)).code,'rankRequired');
+  const local={...s,jobId:token('e')};
+  assert.equal((await startParcel(c,local,{...route,xp:100},at(0),()=>true)).code,'started');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[local.jobId]);
+  assert.equal((await finishParcel(c,local,at(100))).code,'paid');
+  assert.equal((await startParcel(c,d,city,at(0),()=>true)).code,'invalid');
+  assert.equal((await startParcel(c,d,{...city,type:'food'},at(0),()=>true,true)).code,'invalid');
+  assert.equal((await startParcel(c,d,city,at(0),()=>false,true)).code,'transportRequired');
+  assert.equal((await startParcel(c,d,city,at(0),()=>true,true)).code,'started');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[d.jobId]);
+  assert.equal((await finishParcel(c,d,at(1500))).code,'paid');
+  assert.equal((await readProgression(c,'alice',a)).xp,'110');
 });
