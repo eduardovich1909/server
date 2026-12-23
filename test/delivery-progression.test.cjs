@@ -110,7 +110,7 @@ function world(a){
   const mp={Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},joaat:k=>({faggio:456,speedo:789})[k],
     players:{forEachInRange:query(people)},vehicles:{at:i=>pool.get(i),exists:v=>pool.get(v.id)===v,
       forEachInRange:(...args)=>query(pool.values())(...args),new:(model,position,{dimension,heading})=>{
-        const v={id:++id,model,position,dimension,heading,occupants:[],getOccupants(){return this.occupants;},destroy(){pool.delete(this.id);}};
+        const v={id:++id,model,position,dimension,heading,bodyHealth:1000,engineHealth:1000,occupants:[],getOccupant(n){return this.occupants[n]||null;},getOccupants(){return this.occupants;},destroy(){pool.delete(this.id);}};
         pool.set(v.id,v);return v;
       }}};
   const getContext=p=>contexts.get(p);
@@ -180,14 +180,15 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   const transport=require('../packages/rp/jobs/transport-session');
   const office={...point(0),heading:90},pickup=point(20),destination=point(120),r={...route,pickup,dropoff:destination,type:'documents',address:'Тестовый адрес',xp:100};
   const city={...r,id:'city_parcel',type:'parcel',dropoff:point(1600),reward:'350'};
+  const fragile={...r,id:'fragile_local',type:'fragile',reward:'390'};
   const configs=[{id:'delivery-scooter',model:'faggio',bay:{dimension:0,kiosk:point(0),slot:point(8),heading:90},maxSeconds:120},{id:'delivery-van',model:'speedo',bay:{dimension:0,kiosk:point(0),slot:point(-8),heading:90},maxSeconds:120}];
-  const events=new Map(),out=[];let service,clock=1000,sweep;
+  const events=new Map(),out=[];let service,clock=1000,sweep,observe;
   w.mp.events={add:(name,fn)=>{const prev=events.get(name)||[];events.set(name,[...prev,fn]);}};
   const npc={};w.mp.peds={new:()=>npc,exists:n=>n===npc};
   p.call=(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null});p.playAnimation=()=>{};p.stopAnimation=()=>{};
   const getStore=async()=>({connection:c}),getService=()=>service;
   const view=installOffice(w.mp,{office,getStore,getContext:w.getContext,ordersAvailable:()=>true,getService,now:()=>clock});
-  installWarehouse(w.mp,{warehouse:{pickup,routes:[r,city],cityEnabled:true},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{}});
+  installWarehouse(w.mp,{warehouse:{pickup,routes:[r,city,fragile],cityEnabled:true,fragileEnabled:true},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{},schedule:fn=>{observe=fn;}});
   service=transport.install(w.mp,{settings:configs,office,getStore,getContext:w.getContext,atOffice:view.isNear,now:()=>clock,schedule:fn=>{sweep=fn;}});
   const invoke=async(ns,action,...args)=>{clock+=1100;for(const fn of events.get(ns+action)||[])await fn(p,...args);return out.at(-1)?.value;};
   const officeCall=(...args)=>invoke('regal:jobs:',...args),warehouseCall=(...args)=>invoke('regal:delivery:',...args);
@@ -215,7 +216,24 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   response=await warehouseCall('start','city-issue',city.id);assert.equal(response.code,'started');assert.equal(response.job.reward,'350');const cityJob=response.job.jobId;
   await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[cityJob]);
   p.position=city.dropoff;assert.equal((await warehouseCall('finish','city-paid',cityJob)).code,'paid');
-  p.position=office;assert.equal((await officeCall('officeEnd','end',s)).code,'ended');assert.equal(w.pool.size,0);
+  p.position=pickup;response=await warehouseCall('open','fragile-offers');assert.ok(response.offers.some(o=>o.type==='fragile'));
+  response=await warehouseCall('start','fragile-issue',fragile.id);assert.equal(response.code,'started');const fragileId=response.job.jobId;
+  const assigned=[...w.pool.values()][0];p.vehicle=assigned;p.seat=0;assigned.occupants=[p];clock+=500;await observe();
+  assigned.bodyHealth=890;clock+=500;await observe();
+  assert.equal(out.at(-1).name,'regal:delivery:damaged');assert.equal(out.at(-1).key,fragileId);
+  p.vehicle=null;assigned.occupants=[];p.position=pickup;
+  response=await warehouseCall('sync','after-damage');assert.equal(response.code,'ready');
+  assert.equal((await require('../packages/rp/economy/cash').readCash(c,'alice',a)),'475');
+  response=await warehouseCall('start','fragile-intact',fragile.id);assert.equal(response.code,'started');const intactId=response.job.jobId;
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[intactId]);
+  p.position=destination;assert.equal((await warehouseCall('finish','fragile-no-car',intactId)).code,'monitorRequired');
+  assigned.destroy();sweep();assert.equal((await warehouseCall('sync','fragile-lost')).job.jobId,intactId);
+  assert.equal((await warehouseCall('finish','fragile-lost-finish',intactId)).code,'monitorRequired');
+  p.position=office;assert.equal((await officeCall('officeRestore','fragile-restore',s)).code,'restored');
+  const recovered=[...w.pool.values()][0];p.position=pickup;assert.equal((await warehouseCall('sync','fragile-resume')).job.jobId,intactId);
+  p.vehicle=recovered;recovered.occupants=[p];recovered.position=destination;p.position=destination;clock+=500;await observe();
+  p.vehicle=null;recovered.occupants=[];response=await warehouseCall('finish','fragile-paid',intactId);assert.equal(response.code,'paid');
+  p.position=office;recovered.position=point(8);assert.equal((await officeCall('officeEnd','end',s)).code,'ended');assert.equal(w.pool.size,0);
 });
 
 test('closed transport profile requires real configured office bays, short warehouse routes and exclusive school/trial settings',()=>{

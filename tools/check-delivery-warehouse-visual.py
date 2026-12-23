@@ -18,7 +18,7 @@ with sync_playwright() as p:
         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.add_init_script(mock);page.goto((ROOT/'client_packages/regal/delivery-warehouse/index.html').as_uri());background(page)
         assert page.locator('#start').is_disabled()
-        page.evaluate("window.events['regal:deliveryWarehouseUI:state'](JSON.stringify({rank:'courier',offers:[{routeId:'docs',type:'documents',reward:'120',xp:5,address:'Адрес стенда'},{routeId:'food',type:'food',reward:'150',xp:5,address:'Адрес стенда'},{routeId:'parcel',type:'parcel',scope:'city',reward:'320',xp:8,address:'Адрес стенда'}],error:''}))")
+        page.evaluate("window.events['regal:deliveryWarehouseUI:state'](JSON.stringify({rank:'courier',offers:[{routeId:'docs',type:'documents',reward:'120',xp:5,address:'Адрес стенда'},{routeId:'food',type:'food',reward:'150',xp:5,address:'Адрес стенда'},{routeId:'parcel',type:'parcel',scope:'city',reward:'320',xp:8,address:'Адрес стенда'},{routeId:'fragile',type:'fragile',reward:'390',xp:10,address:'Адрес стенда'}],error:''}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#start').is_enabled()
         assert page.locator('#rank').inner_text()=='КУРЬЕР'
@@ -26,6 +26,10 @@ with sync_playwright() as p:
         assert page.locator('.offer[data-kind=documents]').get_attribute('aria-pressed')=='true'
         assert page.locator('.offer[data-kind=batch]').is_disabled()
         assert page.locator('.offer[data-kind=batch] span').inner_text()=='Недоступно'
+        assert page.locator('.offer[data-kind=fragile]').is_enabled()
+        page.locator('.offer[data-kind=fragile]').click()
+        assert 'без оплаты и XP' in page.locator('#status').inner_text()
+        page.screenshot(path=str(OUT/f'fragile-warehouse-{w}x{h}.png'))
         page.locator('.offer[data-kind=parcel]').click();assert page.locator('.offer[data-kind=parcel]').get_attribute('aria-pressed')=='true'
         scale=min(w/1440,h/810);box=page.locator('.panel').bounding_box()
         assert abs(box['width']-930*scale)<2 and abs(box['height']-640*scale)<2,box
@@ -56,6 +60,10 @@ with sync_playwright() as p:
         page.evaluate("window.events['regal:hud:context'](JSON.stringify({delivery:{kind:'interrupted',jobId:'a'.repeat(32),address:'Хавик-авеню, 42',type:'parcel',reward:'180',xp:5,distance:0,near:false,route:true}}))")
         assert page.locator('#delivery-detail').inner_text()=='Передача прервана'
         assert not page.locator('#delivery-action').is_visible() and not page.locator('#delivery-paid').is_visible()
+        page.evaluate("window.events['regal:hud:context'](JSON.stringify({delivery:{kind:'damaged',jobId:'a'.repeat(32),near:false}}))")
+        assert page.locator('#delivery-address').inner_text()=='Посылка повреждена'
+        assert page.locator('#delivery-price').inner_text()=='' and not page.locator('#delivery-paid').is_visible() and not page.locator('#delivery-action').is_visible()
+        page.screenshot(path=str(OUT/f'fragile-damaged-{w}x{h}.png'))
         assert not errors,errors;page.close()
         print(f'{w}x{h}: warehouse geometry, choices, pending/error, valid professional HUD and E')
     browser.close()

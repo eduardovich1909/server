@@ -98,3 +98,14 @@ test('city route configuration requires explicit closed transport opt-in, a loca
  assert.equal(options({...cfg,REGAL_DELIVERY_TRANSPORT_ENABLED:'0',REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([route,city])},config,office),null);
  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_CITY_ENABLED,false);
 });
+
+test('fragile route config is explicitly closed, short, transport-dependent and preserves a normal local route',()=>{
+ const fragile={...route,id:'fragile',type:'fragile',reward:'390'};
+ const opts=(routes,flags={})=>options({...env,REGAL_DELIVERY_FRAGILE_ENABLED:'1',REGAL_DELIVERY_TRANSPORT_ENABLED:'1',REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify(routes),...flags},config,office);
+ assert.equal(opts([route,fragile]).fragileEnabled,true);
+ assert.equal(opts([fragile]),null);
+ assert.equal(opts([route,fragile],{REGAL_DELIVERY_TRANSPORT_ENABLED:'0'}),null);
+ assert.equal(opts([route,fragile],{REGAL_DELIVERY_FRAGILE_ENABLED:'0'}),null);
+ assert.equal(opts([route,{...fragile,dropoff:{...dropoff,x:1500}}]),null);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_FRAGILE_ENABLED,false);
+});

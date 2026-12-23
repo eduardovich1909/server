@@ -69,6 +69,6 @@ function install(mp,{settings,office,getStore,getContext,atOffice,now=Date.now,s
   mp.events.add('playerDeath',cancel);mp.events.add('playerQuit',cancel);
   schedule(()=>{try{if(controller)controller.sweep();else fleet.sweep();}catch(_){}},500);
   return {describe,start:(p,mode,lease)=>run(p,s=>s.start(p,mode),lease,true),restore:(p,id,lease)=>run(p,s=>s.restore(p,id),lease,true),end:(p,id,lease)=>run(p,s=>s.end(p,id),lease,true),
-    hasAssignment:(p,id,mode)=>controller?.hasAssignment(p,id,mode)===true};
+    hasAssignment:(p,id,mode)=>controller?.hasAssignment(p,id,mode)===true,assignedVehicle:(p,id,mode)=>controller?.assignedVehicle(p,id,mode)||null};
 }
 module.exports={options,install};

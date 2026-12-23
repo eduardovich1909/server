@@ -557,14 +557,14 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
 // Separate closed profession; no offer, money or route is synthesized on the client.
 module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now){
   const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:';
-  const types=new Set(['documents','food','parcel']),hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
+  const types=new Set(['documents','food','parcel','fragile']),hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
   const routeId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v),dollars=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&Number(v)<=Number.MAX_SAFE_INTEGER;
   const xp=v=>Number.isInteger(v)&&v>=1&&v<=100000,address=v=>typeof v==='string'&&v.length>=1&&v.length<=64;
   const point=v=>v&&[v.x,v.y,v.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(v.dimension)&&v.dimension>=0?{x:v.x,y:v.y,z:v.z,dimension:v.dimension}:null;
   const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
   const ranks=new Set(['trainee','courier','senior','forwarder']);
-  const validOffer=o=>o&&(o.scope===undefined||o.scope==='city'&&o.type!=='food')&&routeId(o.routeId)&&types.has(o.type)&&address(o.address)&&dollars(o.reward)&&xp(o.xp);
-  const offerList=v=>Array.isArray(v)&&v.length>=1&&v.length<=3&&v.every(validOffer)&&new Set(v.map(o=>o.routeId)).size===v.length&&new Set(v.map(o=>o.type)).size===v.length;
+  const validOffer=o=>o&&(o.scope===undefined||o.scope==='city'&&['documents','parcel'].includes(o.type))&&routeId(o.routeId)&&types.has(o.type)&&address(o.address)&&dollars(o.reward)&&xp(o.xp);
+  const offerList=v=>Array.isArray(v)&&v.length>=1&&v.length<=4&&v.every(validOffer)&&new Set(v.map(o=>o.routeId)).size===v.length&&new Set(v.map(o=>o.type)).size===v.length;
   const remaining=v=>Number.isInteger(v)&&v>=0&&v<=86400;
   const validJob=j=>j&&hex(j.jobId)&&hex(j.shiftId)&&routeId(j.routeId)&&point(j.destination)&&types.has(j.type)&&address(j.address)&&dollars(j.reward)&&xp(j.xp)&&remaining(j.remainingSeconds);
   const unpack=j=>({jobId:j.jobId,shiftId:j.shiftId,routeId:j.routeId,destination:point(j.destination),address:j.address,type:j.type,reward:j.reward,xp:j.xp,remainingSeconds:j.remainingSeconds,confirmedAt:now()});
@@ -594,7 +594,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   function reset(){close();clearBlip();enabled=false;selected=false;initialSync=false;state=null;cancelLookup();notice=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(){close();change(null);notice=null;cancelLookup();nextSync=now()+2000;}
   function updateBlip(){
-    const p=state?.point;if(!p||notice?.kind==='paid'||mp.players?.local?.dimension!==p.dimension){clearBlip();return;}
+    const p=state?.point;if(!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension){clearBlip();return;}
     if(blip&&!same(p,blipPoint))clearBlip();
     if(!blip){
       if(now()-blipRetry<3000)return;blipRetry=now();
@@ -629,6 +629,11 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(d?.jobId!==pending.arg||d.jobId!==state.job.jobId||d.durationMs!==1400)return;
     pending.handoff=true;
   });
+  function showDamage(id){
+    if(!enabled||!selected||state?.kind!=='delivery'||state.job.type!=='fragile'||state.job.jobId!==id)return false;
+    cancelLookup();close();change(null);notice={kind:'damaged',jobId:id,until:now()+3500};nextSync=now()+3500;return true;
+  }
+  mp.events.add(NS+'damaged',id=>{if(hex(id))showDamage(id);});
   mp.events.add(NS+'result',(key,raw)=>{
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
@@ -661,10 +666,11 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(req.action==='start'){
       if(['started','active'].includes(d.code)&&validJob(d.job)){change(jobState(d.job));close();return;}
       if(['rankRequired','licenseRequired'].includes(d.code)){displayOffers=displayOffers.filter(o=>o.routeId!==req.arg);displayRank=null;if(browser)draw(d.code);else nextSync=now();return;}
-      if(['full','busy','invalid','position','missing','conflict','unavailable','denied'].includes(d.code)){if(browser)draw(d.code);else nextSync=now();return;}
+      if(['full','busy','invalid','position','missing','conflict','unavailable','denied','monitorRequired'].includes(d.code)){if(browser)draw(d.code);else nextSync=now();return;}
       recover();return;
     }
     if(req.action==='finish'){
+      if(d.code==='damaged'){showDamage(req.arg);return;}
       if(['paid','replayed','expired'].includes(d.code)){
         if(d.code!=='expired'&&(!d.receipt||d.receipt.jobId!==req.arg||!dollars(d.receipt.reward)||!xp(d.receipt.xp)||d.receipt.reward!==state?.job?.reward||d.receipt.xp!==state?.job?.xp)){recover();return;}
         const n=validJob(d.job)?jobState(d.job):point(d.pickup)?readyState(d.pickup):null;
@@ -673,7 +679,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
         return;
       }
       if(d.code==='tooSoon'&&state?.kind==='delivery'){notice={kind:'early',until:now()+2200};return;}
-      if(['interrupted','animationUnavailable'].includes(d.code)&&state?.kind==='delivery'){notice={kind:d.code,until:now()+2200};return;}
+      if(['interrupted','animationUnavailable','monitorRequired'].includes(d.code)&&state?.kind==='delivery'){notice={kind:d.code,until:now()+2200};return;}
       if(d.code==='position')return;recover();
     }
   });
@@ -700,13 +706,14 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     }
     if(!pending&&!browser&&!isMenuOpen()&&now()>=nextSync)request('sync');
     updateBlip();
+    if(notice?.kind==='damaged')return {kind:'damaged',jobId:notice.jobId,near:false};
     if(notice?.kind==='paid')return {kind:'paid',jobId:notice.jobId,reward:notice.reward,xp:notice.xp,nextWarehouse:notice.nextWarehouse,near:false};
     if(!state)return undefined;
     if(state.kind==='warehouse')return {kind:'warehouse',near:near(),route:routeSet};
     const j=state.job;
     if(notice?.kind==='restored'&&notice.jobId===j.jobId&&seconds(j)>0)return {kind:'restored',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),near:resumeAvailable(),route:routeSet};
     const meters=distance(state.point);
-    return {kind:pending?.handoff?'handoff':['early','interrupted','animationUnavailable'].includes(notice?.kind)?notice.kind:'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet};
+    return {kind:pending?.handoff?'handoff':['early','interrupted','animationUnavailable','monitorRequired'].includes(notice?.kind)?notice.kind:'delivery',jobId:j.jobId,address:j.address,type:j.type,reward:j.reward,xp:j.xp,distance:meters===null?null:Math.round(meters),near:near(),route:routeSet};
   }
   sample.lookupParcel=(id,callback)=>{
     if(!hex(id)||typeof callback!=='function'||!request('sync'))return false;

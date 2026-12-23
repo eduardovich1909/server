@@ -90,3 +90,16 @@ test('warehouse forwards confirmed rank and city scope, only server-offered IDs 
  f.fire(UI+'start','city');assert.equal(f.requests.at(-1)[2],'city');
  f.reply({code:'rankRequired'});assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).error,'rankRequired');
 });
+test('fragile route uses real offer, rejects unrelated damage and displays confirmed terminal loss without payout',()=>{
+ const f=fixture();f.ready();f.reply({code:'ready',pickup});f.sample.interact();
+ const fragile={...offers[0],routeId:'fragile',type:'fragile',reward:'390'};
+ f.reply({code:'offers',pickup,offers:[...offers,fragile],rank:'courier'});f.fire(UI+'ready');f.fire(UI+'start','fragile');
+ assert.equal(f.requests.at(-1)[2],'fragile');
+ const cargo={...job,routeId:'fragile',type:'fragile',reward:'390'};
+ f.reply({code:'started',job:cargo});assert.equal(f.sample().type,'fragile');
+ f.fire(NS+'damaged','c'.repeat(32));assert.equal(f.sample().kind,'delivery');
+ f.fire(NS+'damaged',cargo.jobId);assert.equal(f.sample().kind,'damaged');assert.equal(f.sample().near,false);
+ assert.equal(f.blips.at(-1).destroyed,true);
+ f.advance(4000);f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');
+ f.reply({code:'ready',pickup});assert.equal(f.sample().kind,'warehouse');
+});

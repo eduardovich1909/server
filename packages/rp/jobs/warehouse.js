@@ -5,7 +5,8 @@ const {options:officeOptions}=require('./directory');
 const {validRoute}=require('./courier');
 const {activeShift}=require('./shifts');
 const {routeScope,cityDenial,readProgression}=require('./progression');
-const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel}=require('./parcels');
+const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged}=require('./parcels');
+const {createFragileMonitor}=require('./fragile-monitor');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const HANDOFF_MS=1400,HANDOFF_TICK=100;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -14,12 +15,12 @@ const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
 const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
-function normalize(routes,office,cityEnabled=false){
-  if(!Array.isArray(routes)||routes.length<1||routes.length>3)return null;
+function normalize(routes,office,cityEnabled=false,fragileEnabled=false){
+  if(!Array.isArray(routes)||routes.length<1||routes.length>(fragileEnabled?4:3))return null;
   const ids=new Set(),types=new Set(),result=[];
   let pickup;
   for(const r of routes){
-    if(!validRoute(r)||!TYPES.has(r.type)||types.has(r.type)||ids.has(r.id)||
+    if(!validRoute(r)||(!TYPES.has(r.type)&&!(fragileEnabled&&r.type==='fragile'))||types.has(r.type)||ids.has(r.id)||
       typeof r.address!=='string'||r.address!==r.address.trim()||r.address.length<1||r.address.length>64||/[\u0000-\u001f\u007f]/.test(r.address)||
       !Number.isInteger(r.xp)||r.xp<1||r.xp>100000||!routeScope(r,cityEnabled))return null;
     if(!pickup)pickup=point(r.pickup);
@@ -27,8 +28,8 @@ function normalize(routes,office,cityEnabled=false){
     ids.add(r.id);types.add(r.type);
     result.push(Object.freeze({id:r.id,type:r.type,address:r.address,scope:routeScope(r,cityEnabled),pickup,dropoff:point(r.dropoff),reward:r.reward,xp:r.xp,minSeconds:r.minSeconds,maxSeconds:r.maxSeconds}));
   }
-  if(!result.some(r=>r.scope==='local'))return null;
-  return Object.freeze({pickup,cityEnabled,routes:Object.freeze(result)});
+  if(!result.some(r=>r.scope==='local'&&r.type!=='fragile'))return null;
+  return Object.freeze({pickup,cityEnabled,fragileEnabled,routes:Object.freeze(result)});
 }
 function options(env,config,office){
   if(env?.REGAL_DELIVERY_ORDERS_ENABLED!=='1'||env.REGAL_INVENTORY_ENABLED!=='1'||env.REGAL_COURIER_ENABLED==='1'||!office)return null;
@@ -36,12 +37,12 @@ function options(env,config,office){
   if(!configured||!same(configured,office))return null;
   const raw=env.REGAL_DELIVERY_WAREHOUSE_ROUTES;
   if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
-  const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1';
-  if(cityEnabled&&env.REGAL_DELIVERY_TRANSPORT_ENABLED!=='1')return null;
-  try{return normalize(JSON.parse(raw),configured,cityEnabled);}catch(_){return null;}
+  const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1',fragileEnabled=env.REGAL_DELIVERY_FRAGILE_ENABLED==='1';
+  if((cityEnabled||fragileEnabled)&&env.REGAL_DELIVERY_TRANSPORT_ENABLED!=='1')return null;
+  try{return normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled);}catch(_){return null;}
 }
-function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null}){
-  const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true);
+function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
+  const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true);
   if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const requests=new WeakMap();let initialization;
   const offer=r=>({routeId:r.id,type:r.type,address:r.address,reward:r.reward,xp:r.xp,...(r.scope==='city'?{scope:'city'}:{})});
@@ -49,7 +50,7 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
   function decorate(job){
     const r=routeById.get(job.routeId);
     // Stored coordinates and receipt are authoritative after configuration changes.
-    return {...job,address:r&&same(r.dropoff,job.destination)?r.address:'Адрес по GPS',type:job.type||(r&&same(r.dropoff,job.destination)?r.type:'parcel')};
+    return {...job,address:r&&same(r.dropoff,job.destination)?r.address:'Адрес по GPS',type:job.type||(r&&r.type!=='fragile'&&same(r.dropoff,job.destination)?r.type:'parcel')};
   }
   function connection(){
     if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{await prepareParcels(s.connection);return s.connection;}).catch(e=>{initialization=null;throw e;});
@@ -57,9 +58,21 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
   }
   function context(p){try{const c=getContext(p);return c&&p.dimension===warehouse.pickup.dimension&&Number.isFinite(p.health)&&p.health>0?c:null;}catch(_){return null;}}
   const near=p=>isWithin(interactionOrigin(p),warehouse.pickup,3);
-  const state=async(db,identity,shift,assigned)=>{
+  const monitor=createFragileMonitor({getContext:context,getVehicle:(p,id,mode)=>getService()?.assignedVehicle?.(p,id,mode),now,
+    onDamage:async(input,proof,p)=>{
+      const result=await markFragileDamaged(await connection(),input,proof);
+      const c=context(p);
+      if(result.code==='damaged'&&c?.owner===input.owner&&c.characterId===input.characterId)try{p.call(NS+'damaged',[input.jobId]);}catch(_){}
+      return result;
+    }});
+  schedule(()=>monitor.pulse(),500);
+  const state=async(db,identity,shift,assigned,p,current)=>{
+
     const job=await activeParcel(db,identity.owner,identity.characterId,shift.shiftId);
-    if(job)return {code:'active',job:decorate(job)};
+    if(job){
+      if(job.type==='fragile'&&current())monitor.track(p,{...identity,shiftId:shift.shiftId,jobId:job.jobId},shift.transport,job.remainingSeconds*1000);
+      return {code:'active',job:decorate(job)};
+    }
     const again=await activeShift(db,identity.owner,identity.characterId);
     return again?.shiftId===shift.shiftId?(assigned()?{code:'ready',pickup:warehouse.pickup}:{code:'transportRequired'}):{code:'offShift'};
   };
@@ -105,27 +118,39 @@ function install(mp,{warehouse:configured,getStore,getContext,now=Date.now,pause
       const assigned=()=>shift.transport==='walk'||service?.hasAssignment(p,shift.shiftId,shift.transport)===true;
       if(action==='sync'||action==='open'){
         if(action==='open'&&!near(current())){result={code:'position'};return;}
-        result=await state(db,identity,shift,assigned);
+        result=await state(db,identity,shift,assigned,p,current);
         if(action==='open'&&result.code==='ready'){
           const profile=await readProgression(db,identity.owner,identity.characterId);
           if(!profile||!near(current())||!assigned()){result={code:'unavailable'};return;}
-          result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer)};
+          result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>r.type==='fragile'?!cityDenial(profile,shift.transport)&&monitor.available(p,{...identity,shiftId:shift.shiftId},shift.transport):r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer)};
         }
       }else if(action==='start'){
         const r=routeById.get(arg);
         if(!r){result={code:'invalid'};return;}
-        result=await startParcel(db,{...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')},r,current,assigned,warehouse.cityEnabled);
+        const input={...identity,shiftId:shift.shiftId,jobId:randomBytes(16).toString('hex')};
+        if(r.type==='fragile'){
+          monitor.track(p,input,shift.transport,r.maxSeconds*1000,false);
+          try{
+            result=await startParcel(db,input,r,current,assigned,warehouse.cityEnabled,(id,s,mode)=>monitor.ready(p,id,s,mode));
+            if(result.code==='started')monitor.commit(input.jobId,input.shiftId);
+          }finally{if(result.code!=='started')monitor.drop(input.jobId,input.shiftId);}
+        }else result=await startParcel(db,input,r,current,assigned,warehouse.cityEnabled);
+
         if(result.job)result={...result,job:decorate(result.job)};
       }else{
         const input={...identity,shiftId:shift.shiftId,jobId:arg};
-        result=await prepareHandoff(db,input,current);
+        const before=await activeParcel(db,identity.owner,identity.characterId,shift.shiftId);
+        if(before?.jobId===arg&&before.type==='fragile'&&current())monitor.track(p,input,shift.transport,before.remainingSeconds*1000);
+        const intact=(id,s)=>monitor.intact(p,id,s);
+        result=await prepareHandoff(db,input,current,intact);
         if(result.code==='ready'){
           const destination=result.destination;
           result=await handoff(p,key,arg,destination,current);
-          if(result.code==='ready')result=await finishParcel(db,input,current);
+          if(result.code==='ready')result=await finishParcel(db,input,current,intact);
         }
-        if(['paid','replayed','expired'].includes(result.code))try{
-          const next=await state(db,identity,shift,assigned);
+        if(['paid','replayed','expired','damaged'].includes(result.code))try{
+          monitor.drop(arg,shift.shiftId);
+          const next=await state(db,identity,shift,assigned,p,current);
           result={...result,...(next.job?{job:next.job}:next.code==='ready'?{pickup:warehouse.pickup}:{})};
         }catch(_){/* Keep confirmed cash receipt even if resync failed. */}
       }

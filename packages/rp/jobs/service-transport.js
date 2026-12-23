@@ -41,6 +41,7 @@ function createServiceTransport(c,{fleet,getContext,atOffice,thresholds=DEFAULT_
     const a=assignments.get(p);
     return !!a&&a.shiftId===shiftId&&a.mode===mode&&owns(a);
   }
+  function assignedVehicle(p,shiftId,mode){const a=assignments.get(p);return hasAssignment(p,shiftId,mode)?a.vehicle:null;}
   async function run(p,fn){
     const v=context(p);
     if(!v||!near(p))return result('denied');
@@ -141,6 +142,6 @@ function createServiceTransport(c,{fleet,getContext,atOffice,thresholds=DEFAULT_
       else if(!a.returned&&!owns(a)&&fleet.clearFor(a.player))forget(a);
     }
   }
-  return {start,restore,end,hasAssignment,cancel,sweep};
+  return {start,restore,end,hasAssignment,assignedVehicle,cancel,sweep};
 }
 module.exports={createServiceTransport};
