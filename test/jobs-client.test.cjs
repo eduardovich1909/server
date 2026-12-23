@@ -65,3 +65,23 @@ test('road metadata is carried only in the correlated opt-in map snapshot',()=>{
  available(f);f.key();f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',embeddedMap:true,roadLayer:layer,jobs:[{id:'courier',office:{x:1,y:2,z:3,dimension:0}}]}));f.fire(UI+'ready');
  assert.deepEqual(JSON.parse(f.views[0].calls[0][1]).roadLayer,layer);
 });
+
+test('construction directory routes only exact authorized ID, supports native map, retains courier route',()=>{
+ const f=fixture(),builder={id:'construction',office:{x:21,y:22,z:23,dimension:0},uniform:true};
+ const both=JSON.stringify({status:'ready',jobs:[JSON.parse(result).jobs[0],builder],embeddedMap:true});
+ available(f);f.key();f.fire(NS+'result',f.requests[0][1],both);f.fire(UI+'ready');
+ const snap=JSON.parse(f.views[0].calls[0][1]);assert.equal(snap.job,'courier');assert.equal(snap.construction.uniform,true);
+ assert.ok(snap.mapPoints.some(p=>p.id==='construction'&&p.x===21));
+ f.fire(UI+'mark','construction',99);assert.equal(f.waypoints.length,0);
+ f.fire(UI+'mark','unknown');assert.equal(f.waypoints.length,0);
+ f.fire(UI+'mark','construction');assert.deepEqual(f.waypoints,[[21,22]]);
+ f.advance(1200);f.key();f.fire(NS+'result',f.requests.at(-1)[1],JSON.stringify({status:'ready',jobs:[builder]}));f.fire(UI+'ready');
+ assert.equal(JSON.parse(f.views.at(-1).calls[0][1]).job,null);f.fire(UI+'mark');assert.equal(f.waypoints.length,1);
+ f.fire(UI+'map','construction');f.fire('render');assert.equal(f.blips.at(-1).point.x,21);assert.deepEqual(f.pauses,[true]);
+});
+test('construction directory rejects duplicates, invalid uniform/dimension and unknown types',()=>{
+ const builder={id:'construction',office:{x:21,y:22,z:23,dimension:0},uniform:false};
+ for(const jobs of [[builder,builder],[{...builder,id:'unknown'}],[{...builder,uniform:'true'}],[{...builder,office:{...builder.office,dimension:1}}]]){
+  const f=fixture();available(f);f.key();f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',jobs}));assert.equal(f.views.length,0);
+ }
+});

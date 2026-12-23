@@ -21,7 +21,7 @@ with sync_playwright() as p:
         page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:'courier',nativeMap:true}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#mark').is_visible() and page.locator('#mark').is_enabled()
-        assert page.locator('.office img').evaluate('e=>e.complete&&e.naturalWidth===1024&&e.naturalHeight===1024')
+        assert page.locator('#decorative-map').evaluate('e=>e.complete&&e.naturalWidth===1024&&e.naturalHeight===1024')
         assert page.locator('#native-map').inner_text()=='Открыть карту GTA'
         assert page.locator('#native-map').is_enabled() and page.locator('.dot').count()==0
         box=page.locator('.panel').bounding_box();scale=min(w/1440,h/810)

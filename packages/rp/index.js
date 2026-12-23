@@ -193,7 +193,7 @@ if(testUrl) {
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
         const roadLayer=process.env.REGAL_DELIVERY_ROAD_LAYER_ENABLED==='1'&&process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'?require('./jobs/road-layer').options(process.env):null;
-        jobsView=directory.install(mp,{office,roadLayer,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],
+        jobsView=directory.install(mp,{office,roadLayer,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],getConstruction:p=>constructionView?.directory(p)||null,
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{
@@ -228,6 +228,7 @@ if(testUrl) {
       if(!settings||sharedActivities&&(!jobsView||!warehouseView||!serviceView||!schoolView))throw new Error('Construction profile not ready');
       const coordinator=sharedActivities?.coordinator||require('./vehicles/shared-activities').createCoordinator({getStore,getContext:selectedContext});
       constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,coordinator});
+      if(!jobsView)require('./jobs/directory').installListing(mp,{getContext:selectedContext,getJobs:p=>{const job=constructionView.directory(p);return job?[job]:[];}});
     }catch(_){console.warn('[Regal] Строитель выключен: нужен закрытый профиль и раздельные рабочие точки.');}
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
       const qa=require('./qa/diagnostics');

@@ -2,7 +2,7 @@
 module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,timing={set:(...a)=>setTimeout(...a),clear:id=>clearTimeout(id)}){
   const ns='regal:jobs:',ui='regal:jobsUI:',school='regal:school:';
   let enabled=false,selected=false,pending=null,requestType=null,requestTimer=null,loadTimer=null,browser=null,ready=false,ownsCursor=false,office=null,receivedAt=0,seq=0,last=-Infinity,lastSchool=-Infinity;
-  let native=null,locations=[],schools=[],mode='directory',offerKey=null,embeddedMap=false,roadLayer=null;
+  let construction=null,native=null,locations=[],schools=[],mode='directory',offerKey=null,embeddedMap=false,roadLayer=null;
   const validPoint=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(p.dimension)&&p.dimension>=0;
   const point=p=>({x:p.x,y:p.y,z:p.z,dimension:p.dimension});
   function alive(){try{const p=mp.players.local;return p&&Number.isFinite(p.health)&&p.health>0;}catch(_){return false;}}
@@ -17,7 +17,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   function clearRequest(){if(requestTimer!==null)timing.clear(requestTimer);requestTimer=null;pending=null;requestType=null;}
   function close(){
     clearRequest();if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
-    const old=browser;browser=null;ready=false;office=null;schools=[];mode='directory';offerKey=null;receivedAt=0;embeddedMap=false;roadLayer=null;
+    const old=browser;browser=null;ready=false;office=null;construction=null;schools=[];mode='directory';offerKey=null;receivedAt=0;embeddedMap=false;roadLayer=null;
     if(!old&&!ownsCursor)return;
     try{old?.destroy();}catch(_){}finally{focusMenu('jobs',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
@@ -45,9 +45,11 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     if(!pending||pending!==key||requestType!=='directory')return;clearRequest();
     if(!enabled||!selected||!controlsFree()||typeof raw!=='string'||raw.length>2048)return;
     let d;try{d=JSON.parse(raw);}catch(_){return;}
-    if(d?.status!=='ready'||!Array.isArray(d.jobs)||d.jobs.length>1||d.jobs.length===1&&(d.jobs[0]?.id!=='courier'||!validPoint(d.jobs[0].office)))return;
+    if(d?.status!=='ready'||!Array.isArray(d.jobs)||d.jobs.length>2)return;
+    const known=new Set();
+    for(const entry of d.jobs){if(!entry||!['courier','construction'].includes(entry.id)||known.has(entry.id)||!validPoint(entry.office)||entry.id==='construction'&&typeof entry.uniform!=='boolean')return;known.add(entry.id);}
     const entries=parseSchools(d.schools??[]);if(!entries)return;
-    const p=d.jobs[0]?.office;office=p&&p.dimension===mp.players.local.dimension?point(p):null;schools=entries;locations=entries;if(!office&&!schools.length)return;
+    const p=d.jobs.find(e=>e.id==='courier')?.office,b=d.jobs.find(e=>e.id==='construction');office=p&&p.dimension===mp.players.local.dimension?point(p):null;construction=b&&b.office.dimension===mp.players.local.dimension?{office:point(b.office),uniform:b.uniform}:null;schools=entries;locations=entries;if(!office&&!construction&&!schools.length)return;
     embeddedMap=d.embeddedMap===true;roadLayer=embeddedMap&&d.roadLayer&&typeof d.roadLayer==='object'?d.roadLayer:null;mode='directory';openBrowser();
   });
   mp.events.add(school+'officeResult',(key,raw)=>{
@@ -55,19 +57,19 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     if(!enabled||!selected||!controlsFree()||typeof raw!=='string'||raw.length>2048)return;
     let d;try{d=JSON.parse(raw);}catch(_){return;}
     if(d?.status!=='ready')return;const entries=parseSchools(d.schools,true);if(!entries?.length||entries.some(e=>!at(e.office)))return;
-    schools=entries;office=null;mode='exam';offerKey=key;openBrowser();
+    schools=entries;office=null;construction=null;mode='exam';offerKey=key;openBrowser();
   });
   mp.events.add(ui+'ready',()=>{
-    if(!browser||ready||!office&&!schools.length)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
-    const snapshot={status:'ready',job:office?'courier':null,nativeMap:mode==='directory'&&nativeAvailable(),...(schools.length?{schools:schools.map(e=>({category:e.category,...(mode==='exam'?{licensed:e.licensed}:{})}))}:{}),...(mode==='exam'?{mode:'exam'}:{})};
+    if(!browser||ready||!office&&!construction&&!schools.length)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
+    const snapshot={status:'ready',job:office?'courier':null,...(construction?{construction:{uniform:construction.uniform}}:{}),nativeMap:mode==='directory'&&nativeAvailable(),...(schools.length?{schools:schools.map(e=>({category:e.category,...(mode==='exam'?{licensed:e.licensed}:{})}))}:{}),...(mode==='exam'?{mode:'exam'}:{})};
     if(mode==='directory'&&embeddedMap){
       if(roadLayer)snapshot.roadLayer=roadLayer;
-      snapshot.mapPoints=[...(office?[{id:'courier',label:'Курьер',...office}]:[]),...schools.map(e=>({id:'school:'+e.category,label:'Автошкола '+e.category,...e.office}))];
+      snapshot.mapPoints=[...(office?[{id:'courier',label:'Курьер',...office}]:[]),...(construction?[{id:'construction',label:'Стройплощадка',...construction.office}]:[]),...schools.map(e=>({id:'school:'+e.category,label:'Автошкола '+e.category,...e.office}))];
       try{const p=mp.players.local,v=p.position,local={x:v.x,y:v.y,z:v.z,dimension:p.dimension};if(validPoint(local))snapshot.mapPlayer=local;}catch(_){}
     }
     try{browser.call(ui+'state',JSON.stringify(snapshot));}catch(_){close();}
   });
-  function target(args){if(args.length===0&&office)return {point:office,name:'Курьер • Офис REGAL DELIVERY',color:5};if(args.length!==1)return null;const e=schools.find(e=>e.category===args[0]);return e?{point:e.office,name:'Автошкола • Категория '+e.category,color:1}:null;}
+  function target(args){if(args.length===0&&office)return {point:office,name:'Курьер • Офис REGAL DELIVERY',color:5};if(args.length!==1)return null;if(args[0]==='construction'&&construction)return {point:construction.office,name:'Строитель • Стройплощадка',color:1};const e=schools.find(e=>e.category===args[0]);return e?{point:e.office,name:'Автошкола • Категория '+e.category,color:1}:null;}
   mp.events.add(ui+'mark',(...args)=>{
     if(!browser||!ready||mode!=='directory')return;const t=target(args);if(!t)return;if(!validSession(t.point,receivedAt)){close();return;}
     try{mp.game.ui.setNewWaypoint(t.point.x,t.point.y);close();}catch(_){try{browser.call(ui+'state',JSON.stringify({status:'unavailable'}));}catch(_){close();}}
@@ -83,7 +85,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     const key=offerKey;close();try{mp.events.callRemote(school+'officeStart',key,entry.category);}catch(_){}
   });
   mp.events.add('render',()=>{
-    if(browser&&((mode==='exam'&&!schools.some(e=>at(e.office)))||mode==='directory'&&![(office||null),...schools.map(e=>e.office)].some(p=>p&&validSession(p,receivedAt))||now()-receivedAt>30000))close();
+    if(browser&&((mode==='exam'&&!schools.some(e=>at(e.office)))||mode==='directory'&&![(office||null),construction?.office,...schools.map(e=>e.office)].some(p=>p&&validSession(p,receivedAt))||now()-receivedAt>30000))close();
     if(!native)return;const n=native;
     try{if(!validSession(n.point,n.at)||isMenuOpen()&&n.opening){clearNative();return;}
       if(n.opening){if(mp.game.ui.isPauseMenuActive())n.seen=true;else if(n.seen||now()>n.deadline)clearNative();return;}

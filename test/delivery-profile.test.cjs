@@ -111,7 +111,7 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
    const res=out.findLast(o=>o.args[0]===key&&o.name===ns+(ns==='regal:jobs:'&&action!=='request'?'officeResult':ns==='regal:school:'?'officeResult':'result'));return res&&JSON.parse(res.args[1]);};
  const office=(action,...args)=>invoke('regal:jobs:',action,...args),delivery=(action,...args)=>invoke('regal:delivery:',action,...args),build=(action,...args)=>invoke('regal:construction:',action,...args);
  assert.equal(await office('request'),undefined);selected=true;
- const listing=await office('request');assert.equal(listing.jobs[0].id,'courier');assert.equal(listing.schools.length,2);assert.equal(listing.embeddedMap,true);
+ const listing=await office('request');assert.equal(listing.jobs[0].id,'courier');assert.deepEqual(listing.jobs[1],{id:'construction',office:building.office&&{x:building.office.x,y:building.office.y,z:building.office.z,dimension:0},uniform:true});assert.equal(events.get('regal:jobs:request').length,1);assert.equal(listing.schools.length,2);assert.equal(listing.embeddedMap,true);
  assert.equal((await office('officeStart','scooter')).code,'licenseRequired');
  p.position=building.office;const work=await build('start');assert.equal(work.code,'started');assert.equal(work.uniformStatus,'worn');assert.equal(props.get(0).drawable,12);
  p.position=f.office;assert.notEqual((await office('officeStart','walk')).code,'started');
@@ -207,7 +207,7 @@ test('standalone boot registers builder only for an explicitly valid profile; di
   }});
   return {events,peds,warnings};
  }
- const valid=boot(standalone);assert.equal(valid.events.has('regal:construction:start'),true);assert.equal(valid.peds.size,1);assert.deepEqual(valid.warnings,[]);
+ const valid=boot(standalone);assert.equal(valid.events.has('regal:construction:start'),true);assert.equal(valid.events.has('regal:jobs:request'),true);assert.equal(valid.peds.size,1);assert.deepEqual(valid.warnings,[]);
  for(const env of [{...standalone,REGAL_CONSTRUCTION_ENABLED:'0'},{...standalone,REGAL_CONSTRUCTION_FOREMAN:'{}'},{...standalone,REGAL_SHARED_ACTIVITIES_ENABLED:'1'},{...standalone,REGAL_DELIVERY_ORDERS_ENABLED:'1'}]){
   const failed=boot(env);assert.equal(failed.events.has('regal:construction:start'),false);assert.equal(failed.peds.size,0);
  }

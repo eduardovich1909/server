@@ -36,7 +36,7 @@ test('construction closed standalone profile excludes concurrent unintegrated pr
 });
 test('native foreman shift, material, reconnect, construction and exact payment/report',async t=>{
  const f=await fixture(t),{c,id,p,act}=f;
- assert.equal(f.session.isNear(p),true);assert.equal((await act(p,'officeOpen')).code,'ready');
+ assert.equal(f.session.isNear(p),true);assert.deepEqual(f.session.directory(p),{id:'construction',office:point(0),uniform:false});p.dimension=1;assert.equal(f.session.directory(p),null);p.dimension=0;p.health=0;assert.equal(f.session.directory(p),null);p.health=100;assert.equal((await act(p,'officeOpen')).code,'ready');
  let start=await act(p,'start');assert.equal(start.code,'started');const shift=start.shift.shiftId;
  p.position=point(20);assert.equal(await act(p,'end',shift),null);
  const pickup=await act(p,'pickup',shift);assert.equal(pickup.code,'started');assert.equal(pickup.task.reward,'150');const task=pickup.task.taskId;
@@ -57,7 +57,7 @@ test('forged remote arguments, foreign identity, lease conflicts and replaced fo
  const l=f.coordinator.acquire(p,'exam');assert.equal((await act(p,'start')).code,'activityBusy');f.coordinator.release(l);
  const {shift}=await act(p,'start');const other=f.player('bob',f.other);other.position=point(20);
  assert.equal((await act(other,'pickup',shift.shiftId)).code,'denied');
- p.position=point(0);f.peds.set(1,{...f.peds.get(1)});assert.equal(f.session.isNear(p),false);assert.equal(await act(p,'end',shift.shiftId),null);
+ p.position=point(0);f.peds.set(1,{...f.peds.get(1)});assert.equal(f.session.directory(p),null);assert.equal(f.session.isNear(p),false);assert.equal(await act(p,'end',shift.shiftId),null);
 });
 test('native movement, death, disconnect or failure to stop scenario never pays and permits recovery',async t=>{
  const f=await fixture(t),{p,act,c,id}=f;

@@ -11,13 +11,28 @@ function options(env,config){
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],embeddedMap=false,roadLayer=null}){
+// One listing handler can serve courier + construction + school, or standalone
+// construction. Providers expose confirmed public points, never mutation rights.
+function installListing(mp,{getContext,getJobs,getSchools=()=>[],embeddedMap=false,roadLayer=null,now=Date.now}){
+  const requests=new WeakMap();
+  mp.events.add(ns+'request',(p,...args)=>{
+    const [key]=args;if(args.length!==1||typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||!Number.isFinite(p.health)||p.health<=0)return;
+    try{if(!getContext(p))return;}catch(_){return;}
+    const t=now();if(t-(requests.get(p)??-Infinity)<1000)return;requests.set(p,t);
+    try{
+      const jobs=getJobs(p),schools=getSchools(p);
+      if(Array.isArray(jobs)&&jobs.length||Array.isArray(schools)&&schools.length)
+        p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs,...(embeddedMap===true?{embeddedMap:true,...(roadLayer?{roadLayer}:{})}:{}),...(Array.isArray(schools)&&schools.length?{schools}: {})})]);
+    }catch(_){}
+  });
+  mp.events.add('playerQuit',p=>requests.delete(p));
+}
+function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],getConstruction=()=>null,embeddedMap=false,roadLayer=null}){
   const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
   const npc=mp.peds.new(mp.joaat('s_m_m_postal_01'),new mp.Vector3(office.x,office.y,office.z),{dynamic:false,frozen:true,invincible:true,heading:office.heading,dimension:office.dimension});
   if(!npc||typeof mp.peds.exists!=='function'||!mp.peds.exists(npc)){try{npc?.destroy?.();}catch(_){}throw new Error('Dispatcher unavailable');}
-  const requests=new WeakMap();
   const allowed=p=>{try{return !!getContext(p)&&p.dimension===office.dimension&&mp.peds.exists(npc);}catch(_){return false;}};
   const officeRequests=new WeakMap();let initialization;
   const near=p=>allowed(p)&&isWithin(interactionOrigin(p),office,3);
@@ -88,16 +103,13 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     p.call(ns+'available',[]);
     if(typeof getStore==='function')p.call(ns+'officeLocation',[JSON.stringify(position(office))]);
   }catch(_){};}
-  mp.events.add(ns+'request',(p,...args)=>{
-    const [key]=args;if(args.length!==1||typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||!Number.isFinite(p.health)||p.health<=0)return;
-    try{if(!getContext(p))return;}catch(_){return;}
-    const t=now();if(t-(requests.get(p)??-Infinity)<1000)return;requests.set(p,t);
-    // Only public job identity plus server-confirmed office; no price, XP or permission claims.
-    try{const schools=getSchools(p),jobs=allowed(p)?[{id:'courier',office:position(office)}]:[];if(jobs.length||Array.isArray(schools)&&schools.length)p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs,...(embeddedMap===true?{embeddedMap:true,...(roadLayer?{roadLayer}:{})}:{}),...(Array.isArray(schools)&&schools.length?{schools}: {})})]);}catch(_){}
-  });
+  installListing(mp,{getContext,getSchools,embeddedMap,roadLayer,now,getJobs:p=>{
+    const jobs=allowed(p)?[{id:'courier',office:position(office)}]:[],builder=getConstruction(p);
+    if(builder)jobs.push(builder);return jobs;
+  }});
   if(typeof getStore==='function')for(const action of ['officeOpen','officeStart','officeEnd','officeRestore'])mp.events.add(ns+action,(p,...args)=>handle(action,p,args));
   if(uniform)mp.events.add('playerSpawn',p=>{if(getContext(p))void uniform.refresh(p);});
-  mp.events.add('playerQuit',p=>{requests.delete(p);officeRequests.delete(p);uniform?.drop(p);});
+  mp.events.add('playerQuit',p=>{officeRequests.delete(p);uniform?.drop(p);});
   return {announce,isNear:near,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)};
 }
-module.exports={options,install};
+module.exports={options,install,installListing};

@@ -67,7 +67,8 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
   const sameIdentity=(a,b)=>a&&b&&a.owner===b.owner&&a.characterId===b.characterId;
   const near=p=>!!context(p)&&foreman()&&isWithin(interactionOrigin(p),office,3);
   function call(p,event,args){try{p.call(NS+event,args);}catch(_){}}
-  function announce(p){if(context(p)&&foreman()&&p.dimension===office.dimension)call(p,'available',[JSON.stringify({office:point(office)})]);}
+  function directory(p){return context(p)&&foreman()&&p.dimension===office.dimension?{id:'construction',office:point(office),uniform:!!uniform}:null;}
+  function announce(p){if(directory(p)){call(p,'available',[JSON.stringify({office:point(office)})]);try{p.call('regal:jobs:available',[]);}catch(_){}}}
   async function snapshot(db,i){
     const shift=await D.activeShift(db,i.owner,i.characterId);
     if(!shift)return {code:'offShift'};
@@ -190,6 +191,6 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
   mp.events.add('playerDeath',p=>{cancel(p);materialReads.delete(p);material?.revoke(p);uniform?.invalidate(p);});
   mp.events.add('playerQuit',p=>{cancel(p);materialReads.delete(p);material?.quit(p);uniform?.drop(p);});
   mp.events.add('playerSpawn',p=>{cancel(p);materialReads.delete(p);material?.revoke(p);uniform?.invalidate(p);if(context(p)){void refreshMaterial(p);return uniform?.refresh(p);}});
-  return Object.freeze({announce,isNear:near,refreshMaterial,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)});
+  return Object.freeze({announce,directory,isNear:near,refreshMaterial,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)});
 }
 module.exports={options,install};

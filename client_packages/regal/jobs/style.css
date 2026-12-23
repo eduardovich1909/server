@@ -37,3 +37,36 @@ h1{position:absolute;margin:0;left:32px;top:249px;width:336px;text-align:center;
 #interactive-map{position:absolute;inset:0;}
 .office.embedded .office-label{left:10px;top:10px;width:auto;height:32px;padding:0 12px;font-size:13px;background:#30343a;color:#fff;border:1px solid #656971;}
 .office.embedded .map-note{bottom:8px;right:8px;max-width:225px;text-align:right;font-size:11px;}
+
+/* Approved REGAL CONSTRUCTION Figma dgq3YFXNjpXlJ1aFEIwKdW / 2:9.
+   The gray design scene is NOT runtime UI; GTA remains visible. */
+.profession-switch{position:absolute;left:32px;top:82px;display:flex;gap:8px;z-index:2;}
+.profession-switch button{height:30px;padding:0 12px;border-radius:5px;border:1px solid #ffffff2e;background:#ffffff0f;color:#b8bdc5;font-size:13px;font-weight:600;}
+.profession-switch button[aria-pressed=true]{color:white;border-color:#d6293e;}
+body.construction-mode{background:transparent;}
+.construction-mode .panel{width:1032px;height:578px;background:#0a0c0f6b;border:1px solid #ffffff2e;border-radius:8px;}
+.construction-mode .brand{left:23px;top:26px;font-size:18px;font-weight:800;font-style:normal;line-height:24px;}
+.construction-mode .brand span{color:#d6293e;width:auto;margin-right:7px;}
+.construction-mode .brand strong{font-size:15px;font-weight:700;color:white;}
+.construction-mode .escape{right:23px;top:23px;width:48px;height:28px;border:1px solid #ffffff2e;border-radius:5px;background:#ffffff1a;color:white;font-size:11px;}
+.construction-mode .section-tabs{left:23px;top:73px;gap:10px;}
+.construction-mode .section-tabs button{width:118px;height:34px;border-radius:5px;background:#ffffff0f;border:1px solid #ffffff2e;color:#b8bdc5;font-size:14px;}
+.construction-mode .section-tabs button[aria-pressed=true]{background:#d6293e;border-color:#d6293e;color:white;}
+.construction-mode .profession-switch{left:auto;right:88px;top:23px;}
+.construction-mode #title,.construction-mode #description{display:none;}
+.construction-panel{position:absolute;left:23px;top:127px;width:984px;height:424px;display:flex;gap:16px;color:#fff;}
+.construction-details,.construction-map{border:1px solid #ffffff2e;border-radius:6px;height:424px;box-sizing:border-box;}
+.construction-details{width:440px;background:#0a0c0f4d;padding:21px;display:flex;flex-direction:column;gap:18px;align-items:flex-start;}
+.construction-details p,.construction-details h2,.construction-map p,.construction-map h3{margin:0;line-height:1.25;}
+.construction-kicker{color:#d6293e;font-weight:600;font-size:13px;}
+.construction-details h2{color:white;font-size:40px;font-weight:700;}
+.construction-description{color:#b8bdc5;font-size:17px;font-weight:400;}
+.construction-requirements{width:396px;height:108px;padding:12px;border-radius:6px;background:#ffffff0d;display:flex;flex-direction:column;gap:8px;flex-shrink:0;}
+.construction-requirements p{color:#b8bdc5;font-weight:600;font-size:12px;}
+.construction-requirements span{color:white;font-size:14px;line-height:1.25;}
+#construction-mark{width:396px;height:44px;background:#d6293e;color:white;border-radius:6px;font-size:15px;font-weight:600;flex-shrink:0;}
+.construction-map{width:528px;background:#0a0c0f42;position:relative;}
+.construction-map-content{position:absolute;left:83px;top:136px;width:358px;padding:12px;display:flex;flex-direction:column;gap:14px;align-items:center;}
+.construction-map h3{font-size:21px;font-weight:600;}
+.construction-map p{font-size:14px;font-weight:400;color:#b8bdc5;text-align:center;}
+#construction-map{height:44px;width:334px;color:white;background:#0a0c0f59;border:1px solid #ffffff2e;border-radius:6px;font-size:15px;font-weight:600;}

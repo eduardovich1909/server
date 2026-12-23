@@ -1,5 +1,10 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: F3 каталог
+
+Одна серверная выдача подтверждённых профессий и школы, standalone builder через тот же listing; клиент валидирует уникальные ID, точку и dimension. CEF 2:9 реализован, native GPS/карта из подтверждённой точки, выбор courier/construction, видимые controls зависят от состояния. Браузер 4 разрешения. Следом отдельный construction-client.js: контекст E у прораба, текущего материала и площадки, коррелированная сессия, GPS и recovery, bundle renderer, затем оставшиеся 7 экранов Figma. Флаги false, native GTA ожидается.
+
+
 ## REGAL CONSTRUCTION: общий закрытый серверный профиль
 
 construction-profile.js проверяет standalone или полный shared delivery/school, обычный dimension 0, разнесение прораба/склада/площадок от спавнов, гаража, курьерских точек, учебных киосков/маршрутов и слотов. Boot регистрирует профиль только после успешной проверки; в mixed один coordinator с доставкой/экзаменом. Смена/форма/каска/material publisher подключены к post-select/appearance. Все флаги остаются false; renderer ещё не в bundle, F3/CEF/E/GPS отсутствуют. Следующий срез: F3 directory, пассивный renderer в bundle и клиентский контекст E/GPS; затем 8 экранов Figma и нативная приёмка.
