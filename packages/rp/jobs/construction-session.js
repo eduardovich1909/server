@@ -2,6 +2,7 @@
 // Internal native adapter. Not registered at boot until props, uniform and CEF are integrated.
 const {randomBytes}=require('crypto');
 const D=require('./construction');
+const M=require('./construction-material');
 const {normalize,normalizeHelmet,createUniform}=require('./uniform');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const NS='regal:construction:',tick=100;
@@ -25,7 +26,15 @@ function options(env,config){
       uniform=Object.freeze({kit,helmet});
     }catch(_){return null;}
   }
-  return Object.freeze({...settings,uniform});
+  let material=null;
+  if(env.REGAL_CONSTRUCTION_MATERIAL_ENABLED==='1'){
+    try{
+      const data=env.REGAL_CONSTRUCTION_MATERIAL_MODELS;
+      if(typeof data!=='string'||data.length>2048)return null;
+      material=M.normalize(settings.routes,JSON.parse(data));if(!material)return null;
+    }catch(_){return null;}
+  }
+  return Object.freeze({...settings,uniform,material});
 }
 function createForeman(mp,office){
   if(typeof mp?.peds?.new!=='function'||typeof mp.peds.exists!=='function'||typeof mp.peds.at!=='function'||typeof mp.joaat!=='function'||typeof mp.Vector3!=='function')throw new Error('Invalid foreman setup');
@@ -42,17 +51,19 @@ function createForeman(mp,office){
   }
   return available;
 }
-function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause=sleep}){
+function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause=sleep,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
   if(typeof mp?.events?.add!=='function'||typeof getStore!=='function'||typeof getContext!=='function'||!['acquire','current','release'].every(k=>typeof coordinator?.[k]==='function')||
     !Number.isFinite(settings?.office?.heading)||!Array.isArray(settings.routes)||settings.routes.length<1||settings.routes.length>3||!settings.routes.every(r=>D.validRoute(r,settings.office)))throw new Error('Invalid construction session');
   const office=Object.freeze({...point(settings.office),heading:settings.office.heading}),routes=settings.routes.map(r=>Object.freeze({...r,pickup:point(r.pickup),site:point(r.site)})),pickup=routes[0].pickup;
-  const foreman=createForeman(mp,office),requests=new WeakMap();let initialization;
+  const foreman=createForeman(mp,office),requests=new WeakMap(),materialReads=new WeakMap();let initialization;
   function connection(){
     if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{await D.prepare(s.connection);return s.connection;}).catch(e=>{initialization=null;throw e;});
     return initialization;
   }
   function context(p){try{const c=getContext(p);return c&&typeof c.owner==='string'&&typeof c.characterId==='string'&&Number.isFinite(p.health)&&p.health>0?c:null;}catch(_){return null;}}
   const uniform=settings.uniform?createUniform({...settings.uniform,modelHash:mp.joaat('mp_m_freemode_01'),getContext,read:async(owner,characterId)=>D.activeShift(await connection(),owner,characterId)}):null;
+  const material=settings.material?M.createMaterial({catalog:settings.material,getContext,now}):null;
+  if(material)schedule(()=>material.pulse(),500);
   const sameIdentity=(a,b)=>a&&b&&a.owner===b.owner&&a.characterId===b.characterId;
   const near=p=>!!context(p)&&foreman()&&isWithin(interactionOrigin(p),office,3);
   function call(p,event,args){try{p.call(NS+event,args);}catch(_){}}
@@ -62,6 +73,19 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     if(!shift)return {code:'offShift'};
     const task=await D.activeTask(db,i.owner,i.characterId,shift.shiftId),xp=await D.experience(db,i.owner,i.characterId);
     return {code:task?'carrying':'ready',shift,task,pickup:!task?pickup:null,xp};
+  }
+  async function refreshMaterial(p){
+    if(!material||requests.get(p)?.busy)return 'unavailable';
+    const ctx=context(p);if(!ctx){material.revoke(p);return 'unavailable';}
+    const i={owner:ctx.owner,characterId:ctx.characterId},token={},lease=coordinator.acquire(p,'work');
+    if(!lease)return 'unavailable';
+    materialReads.set(p,token);
+    try{
+      const state=await snapshot(await connection(),i);
+      if(materialReads.get(p)!==token||!sameIdentity(context(p),i)||!coordinator.current(lease))return 'unavailable';
+      return material.observe(p,i,state.task);
+    }catch(_){if(materialReads.get(p)===token)material.revoke(p);return 'unavailable';}
+    finally{coordinator.release(lease);}
   }
   async function build(db,p,i,key,current,request,identity){
     const ready=await D.prepareBuild(db,i,current);
@@ -82,6 +106,7 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     try{
       if(p.playScenario('WORLD_HUMAN_HAMMERING')===false)return {code:'animationUnavailable'};
       started=true;begin=now();
+      material?.revokeIdentity(p,identity);
       call(p,'building',[key,JSON.stringify({taskId:i.taskId,durationMs:duration})]);
       for(let elapsed=0;elapsed<duration;elapsed+=tick){
         await pause(tick);
@@ -95,7 +120,7 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     return D.finish(db,i,current,proof);
   }
   async function handle(action,p,args){
-    const officeAction=['officeOpen','start','end'].includes(action),mutation=!['sync','officeOpen'].includes(action);
+    const officeAction=['officeOpen','start','end'].includes(action),mutation=!['sync','officeOpen'].includes(action),needsLease=mutation||!!material;
     const count=['sync','officeOpen','start'].includes(action)?1:action==='build'?3:2;
     if(args.length!==count||!validKey(args[0])||args.slice(1).some(a=>!hex(a)))return;
     if(officeAction&&!near(p)||action==='pickup'&&!isWithin(interactionOrigin(p),pickup,3))return;
@@ -103,12 +128,12 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     const identity={owner:ctx.owner,characterId:ctx.characterId},previous=requests.get(p),time=now(),field=mutation?'mutationAt':action==='sync'?'syncAt':'officeAt';
     if(previous&&(previous.busy||time-(previous[field]??-Infinity)<1000))return;
     const request={...previous,busy:true,cancelled:false,[field]:time,stop:null};
-    requests.set(p,request);let lease,result={code:'unavailable'};
+    requests.set(p,request);materialReads.delete(p);let lease,result={code:'unavailable'};
     const alive=()=>requests.get(p)===request&&!request.cancelled&&sameIdentity(context(p),identity);
-    const current=()=>alive()&&(!mutation||coordinator.current(lease))&&(!officeAction||near(p))?p:null;
+    const current=()=>alive()&&(!needsLease||coordinator.current(lease))&&(!officeAction||near(p))?p:null;
     const [key,shiftId,taskId]=args;
     try{
-      if(mutation){lease=coordinator.acquire(p,'work');if(!lease){result={code:'activityBusy'};return;}}
+      if(needsLease){lease=coordinator.acquire(p,'work');if(!lease){result={code:'activityBusy'};return;}}
       const db=await connection();if(!current())return;
       if(action==='sync'||action==='officeOpen'){
         result=await snapshot(db,identity);
@@ -129,6 +154,14 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
         result=await build(db,p,{...identity,shiftId,taskId},key,current,request,identity);
         if(['paid','replayed','expired'].includes(result.code))try{const next=await snapshot(db,identity);result={...result,next};}catch(_){}
       }
+      if(material&&current()){
+        // Read durable material after any accepted action, including an
+        // interrupted build. Never revive a confirmed paid/expired task.
+        try{
+          const state=action==='sync'||action==='officeOpen'?result:await snapshot(db,identity);
+          if(current())result={...result,materialStatus:material.observe(p,identity,state.task)};
+        }catch(_){material.revoke(p);result={...result,materialStatus:'unavailable'};}
+      }
       if(uniform&&current()&&['sync','officeOpen','start','end'].includes(action)){
         // Always read current durable state; an old ended-shift replay must not
         // remove an outfit for a later active shift. Native failure is visual,
@@ -138,7 +171,7 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
           if(current())result={...result,uniformStatus:uniform.observe(p,identity,active)};
         }catch(_){result={...result,uniformStatus:'unavailable'};}
       }
-    }catch(_){/* Do not leak database or native error details. */}
+    }catch(_){if(alive())material?.revoke(p);/* Do not leak database or native error details. */}
     finally{
       coordinator.release(lease);
       if(alive()){
@@ -154,9 +187,9 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     r.stop?.();
     if(!r.busy)requests.delete(p);
   }
-  mp.events.add('playerDeath',p=>{cancel(p);uniform?.invalidate(p);});
-  mp.events.add('playerQuit',p=>{cancel(p);uniform?.drop(p);});
-  mp.events.add('playerSpawn',p=>{cancel(p);uniform?.invalidate(p);if(context(p))return uniform?.refresh(p);});
-  return Object.freeze({announce,isNear:near,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)});
+  mp.events.add('playerDeath',p=>{cancel(p);materialReads.delete(p);material?.revoke(p);uniform?.invalidate(p);});
+  mp.events.add('playerQuit',p=>{cancel(p);materialReads.delete(p);material?.quit(p);uniform?.drop(p);});
+  mp.events.add('playerSpawn',p=>{cancel(p);materialReads.delete(p);material?.revoke(p);uniform?.invalidate(p);if(context(p)){void refreshMaterial(p);return uniform?.refresh(p);}});
+  return Object.freeze({announce,isNear:near,refreshMaterial,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)});
 }
 module.exports={options,install};

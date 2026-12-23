@@ -12,21 +12,23 @@ const env={REGAL_CONSTRUCTION_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATA
 const cfg={bind:'127.0.0.1',announce:false};
 const NS='regal:construction:';
 const kit=[[3,1,1,0],[4,2,2,0],[6,3,3,0],[8,15,0,0],[11,4,4,0]],uniformEnv={REGAL_CONSTRUCTION_UNIFORM_ENABLED:'1',REGAL_CONSTRUCTION_UNIFORM_COMPONENTS:JSON.stringify(kit),REGAL_CONSTRUCTION_HELMET:'[12,1]'};
-async function fixture(t,uniform=false){
+const materialEnv={REGAL_CONSTRUCTION_MATERIAL_ENABLED:'1',REGAL_CONSTRUCTION_MATERIAL_MODELS:JSON.stringify([{routeId:'bricks',model:123456,offset:[0.2,0,-0.1],rotation:[0,80,0]}])};
+const materialKey='regal:construction:material';
+async function fixture(t,uniform=false,material=false){
  const db=new PGlite();t.after(()=>db.close());
  const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
  await D.prepare(c);const store=new Store(c),id=(await store.create('alice','build-a','Анна','Север')).id,other=(await store.create('bob','build-b','Игорь','Савинов')).id;
- const events=new Map(),peds=new Map(),sent=[],scenario=[];let time=1000,pauseHook=()=>{};
+ const events=new Map(),peds=new Map(),sent=[],scenario=[];let time=1000,pauseHook=()=>{},pulse=()=>{};
  const mp={events:{add:(name,fn)=>events.set(name,fn)},joaat:()=>0xD7DA9E99,Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},peds:{new:(model,position,o)=>{const ped={id:1,model,position,dimension:o.dimension,destroy(){peds.delete(1);}};peds.set(1,ped);return ped;},exists:p=>peds.get(p.id)===p,at:id=>peds.get(id)}};
  const getContext=p=>p.ctx,getStore=async()=>store,coordinator=createCoordinator({getContext,getStore});
  function player(owner='alice',characterId=id){
-  const clothes=new Map(kit.map(([s])=>[s,{drawable:s+20,texture:1,palette:0}])),props=new Map([[0,{drawable:30,texture:1}]]);
-  return {position:point(0),dimension:0,health:100,model:0xD7DA9E99,ctx:{owner,characterId},clothes,props,getClothes:s=>({...clothes.get(s)}),setClothes:(s,drawable,texture,palette)=>clothes.set(s,{drawable,texture,palette}),getProp:s=>({...props.get(s)}),setProp:(s,drawable,texture)=>props.set(s,{drawable,texture}),call:(name,args)=>sent.push({name,args}),playScenario:name=>scenario.push(name),stopAnimation:()=>scenario.push('stop')};
+  const data=new Map(),clothes=new Map(kit.map(([s])=>[s,{drawable:s+20,texture:1,palette:0}])),props=new Map([[0,{drawable:30,texture:1}]]);
+  return {position:point(0),dimension:0,health:100,model:0xD7DA9E99,ctx:{owner,characterId},clothes,props,data,getVariable:k=>data.get(k),setVariable:(k,v)=>data.set(k,v),getClothes:s=>({...clothes.get(s)}),setClothes:(s,drawable,texture,palette)=>clothes.set(s,{drawable,texture,palette}),getProp:s=>({...props.get(s)}),setProp:(s,drawable,texture)=>props.set(s,{drawable,texture}),call:(name,args)=>sent.push({name,args}),playScenario:name=>scenario.push(name),stopAnimation:()=>scenario.push('stop')};
  }
- const p=player(),session=S.install(mp,{settings:S.options(uniform?{...env,...uniformEnv}:env,cfg),getStore,getContext,coordinator,now:()=>time,pause:async ms=>{time+=ms;await pauseHook();}});
+ const p=player(),session=S.install(mp,{settings:S.options({...env,...(uniform?uniformEnv:{}),...(material?materialEnv:{})},cfg),schedule:fn=>{pulse=fn;},getStore,getContext,coordinator,now:()=>time,pause:async ms=>{time+=ms;await pauseHook();}});
  const act=async(p,a,...args)=>{time+=1100;sent.length=0;await events.get(NS+a)(p,'key',...args);const msg=sent.find(s=>s.name===NS+'result');return msg?JSON.parse(msg.args[1]):null;};
  const age=taskId=>c.query("UPDATE regal_construction_tasks SET started_at=clock_timestamp()-interval '10 seconds' WHERE task_id=$1",[taskId]);
- return {c,id,other,p,player,session,act,age,events,peds,sent,scenario,coordinator,setPause:fn=>{pauseHook=fn;}};
+ return {c,id,other,p,player,session,act,age,events,peds,sent,scenario,coordinator,setPause:fn=>{pauseHook=fn;},advance:n=>{time+=n;pulse();}};
 }
 test('construction closed standalone profile excludes concurrent unintegrated profiles',()=>{
  assert.ok(S.options(env,cfg));
@@ -88,4 +90,31 @@ test('construction session applies free uniform only on durable active shift and
  const end=await act(q,'end',started.shift.shiftId);assert.equal(end.code,'ended');assert.equal(end.uniformStatus,'available');assert.deepEqual(q.props.get(0),hat);assert.deepEqual(q.clothes,original);
  const other=f.player('bob',f.other);other.setProp=()=>false;
  const failed=await act(other,'start');assert.equal(failed.code,'started');assert.equal(failed.uniformStatus,'unavailable');assert.deepEqual(other.clothes,before);assert.deepEqual(other.props.get(0),hat);
+});
+
+test('construction material profile requires explicit models for all routes; release disabled',()=>{
+ assert.equal(S.options(env,cfg).material,null);assert.ok(S.options({...env,...materialEnv},cfg).material);
+ assert.equal(S.options({...env,...materialEnv,REGAL_CONSTRUCTION_MATERIAL_MODELS:'[]'},cfg),null);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_CONSTRUCTION_MATERIAL_ENABLED,false);
+});
+test('active material publication survives reconnect, hides during build, clears after paid or dead without granting inventory',async t=>{
+ const f=await fixture(t,false,true),{p,act,c,id}=f;
+ const {shift}=await act(p,'start');assert.equal(p.data.get(materialKey)??'','');
+ p.position=point(20);const {task,materialStatus}=await act(p,'pickup',shift.shiftId);assert.equal(materialStatus,'published');assert.equal(JSON.parse(p.data.get(materialKey)).model,123456);
+ f.events.get('playerQuit')(p);assert.equal(p.data.get(materialKey),'');
+ const q=f.player();q.position=point(80);assert.equal((await act(q,'sync')).materialStatus,'published');
+ await f.age(task.taskId);f.setPause(()=>{assert.equal(q.data.get(materialKey),'');q.position=point(82);});
+ assert.equal((await act(q,'build',shift.shiftId,task.taskId)).code,'interrupted');assert.equal(JSON.parse(q.data.get(materialKey)).model,123456);assert.equal(await readCash(c,'alice',id),'0');
+ q.position=point(80);f.setPause(()=>{assert.equal(q.data.get(materialKey),'');});
+ assert.equal((await act(q,'build',shift.shiftId,task.taskId)).code,'paid');assert.equal(q.data.get(materialKey),'');assert.equal(await readCash(c,'alice',id),'150');
+ q.position=point(20);await act(q,'pickup',shift.shiftId);assert.ok(q.data.get(materialKey));q.health=0;f.events.get('playerDeath')(q);assert.equal(q.data.get(materialKey),'');f.advance(500);assert.equal(q.data.get(materialKey),'');
+});
+test('another selected entity cannot republish material while the shared build lease holds',async t=>{
+ const f=await fixture(t,false,true),{p,act}=f;
+ const {shift}=await act(p,'start');p.position=point(20);const {task}=await act(p,'pickup',shift.shiftId);
+ await f.age(task.taskId);p.position=point(80);const other=f.player();other.position=point(80);
+ let checked=false,observed;
+ f.setPause(async()=>{if(!checked){checked=true;observed=await f.session.refreshMaterial(other);}});
+ const paid=await act(p,'build',shift.shiftId,task.taskId);
+ assert.equal(paid.code,'paid');assert.equal(observed,'unavailable');assert.equal(other.data.get(materialKey)??'','');
 });
