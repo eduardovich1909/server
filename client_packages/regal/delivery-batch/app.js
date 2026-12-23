@@ -3,6 +3,7 @@
  const NS='regal:deliveryBatchUI:',$=id=>document.getElementById(id);
  let state=null,selected=null,closed=false;
  const emit=(name,...args)=>{if(window.mp&&typeof mp.trigger==='function')mp.trigger(NS+name,...args);};
+ const mapView=window.RegalMapView?.create($('batch-interactive-map'),id=>{if(!closed&&state?.jobs.some(j=>j.jobId===id)){selected=id;draw();}});
  const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
  const money=s=>'$'+String(s).replace(/\B(?=(\d{3})+(?!\d))/g,' ');
  const distance=x=>Number.isFinite(x)&&x>=0?(x/1000).toFixed(1).replace('.',',')+' км':'—';
@@ -24,6 +25,12 @@
   $('destination').textContent=j?.address||'Выберите адрес';
   $('detail').textContent=j?distance(j.distance)+' по прямой  •  '+money(j.reward)+'  •  '+j.xp+' XP':'Маршрут будет построен на нативной карте игры.';
   $('start').disabled=!j;$('map').hidden=!state.nativeMap;$('map').disabled=!j;
+  const points=state.embeddedMap===true?state.jobs.map(j=>({id:j.jobId,label:j.address,...j.destination})):null;
+  const mapped=!!points&&!!mapView?.set(points,selected,state.mapPlayer,Object.fromEntries(state.jobs.map((line,i)=>[line.jobId,String(i+1)])));
+  if(!mapped)mapView?.clear();
+  $('map-panel').classList.toggle('embedded',mapped);$('map-header').textContent=mapped?'СХЕМА АДРЕСОВ':'КАРТА GTA';
+  $('map-note').textContent=mapped?'Точки по координатам • дороги и GPS в GTA':'Координаты маршрута подтверждены сервером. Расстояние указано по прямой.';
+
  }
  function receive(raw){
   if(closed)return;let d;try{d=JSON.parse(raw);}catch(_){return;}

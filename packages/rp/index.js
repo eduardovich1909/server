@@ -185,7 +185,7 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
-        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],
+        jobsView=directory.install(mp,{office,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{

@@ -33,3 +33,7 @@ h1{position:absolute;margin:0;left:32px;top:249px;width:336px;text-align:center;
 .category span{position:absolute;right:20px;bottom:7px;font-size:12px;color:var(--delivery-muted);font-weight:600;}.category[aria-pressed=true] span{color:#e15b6b;}
 .school-map{position:absolute;left:0;bottom:0;width:490px;height:52px;border-radius:9px;background:#202127;color:var(--delivery-white);font-weight:700;font-size:17px;}
 #school-help{position:absolute;top:318px;left:0;width:490px;line-height:22px;color:var(--delivery-muted);font-size:15px;margin:0;}
+
+#interactive-map{position:absolute;inset:0;}
+.office.embedded .office-label{left:10px;top:10px;width:auto;height:32px;padding:0 12px;font-size:13px;background:#30343a;color:#fff;border:1px solid #656971;}
+.office.embedded .map-note{bottom:8px;right:8px;max-width:225px;text-align:right;font-size:11px;}

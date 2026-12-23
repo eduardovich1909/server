@@ -11,7 +11,7 @@ function options(env,config){
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }
-function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[]}){
+function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],embeddedMap=false}){
   const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
@@ -93,7 +93,7 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     try{if(!getContext(p))return;}catch(_){return;}
     const t=now();if(t-(requests.get(p)??-Infinity)<1000)return;requests.set(p,t);
     // Only public job identity plus server-confirmed office; no price, XP or permission claims.
-    try{const schools=getSchools(p),jobs=allowed(p)?[{id:'courier',office:position(office)}]:[];if(jobs.length||Array.isArray(schools)&&schools.length)p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs,...(Array.isArray(schools)&&schools.length?{schools}: {})})]);}catch(_){}
+    try{const schools=getSchools(p),jobs=allowed(p)?[{id:'courier',office:position(office)}]:[];if(jobs.length||Array.isArray(schools)&&schools.length)p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs,...(embeddedMap===true?{embeddedMap:true}:{}),...(Array.isArray(schools)&&schools.length?{schools}: {})})]);}catch(_){}
   });
   if(typeof getStore==='function')for(const action of ['officeOpen','officeStart','officeEnd','officeRestore'])mp.events.add(ns+action,(p,...args)=>handle(action,p,args));
   if(uniform)mp.events.add('playerSpawn',p=>{if(getContext(p))void uniform.refresh(p);});

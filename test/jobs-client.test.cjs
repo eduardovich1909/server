@@ -53,3 +53,10 @@ test('F3 school category routes only to confirmed instructor point and E sends o
  f.fire('regal:school:officeResult',req[1],JSON.stringify({status:'ready',schools:[{...schools[1],licensed:false}]}));f.fire(UI+'ready');assert.equal(JSON.parse(f.views.at(-1).calls[0][1]).mode,'exam');
  const n=f.requests.length;f.fire(UI+'startExam','A');assert.equal(f.requests.length,n);f.fire(UI+'startExam','B');assert.deepEqual(f.requests.at(-1),['regal:school:officeStart',req[1],'B']);f.fire(UI+'startExam','B');assert.equal(f.requests.length,n+1);
 });
+test('opt-in embedded map carries only correlated current-dimension server points, not CEF coordinates',()=>{
+ const f=fixture();f.player.position={x:4,y:5,z:6};
+ available(f);f.key();f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',embeddedMap:true,jobs:[{id:'courier',office:{x:1,y:2,z:3,dimension:0}}],schools:[{category:'A',office:{x:11,y:12,z:13,dimension:0}},{category:'B',office:{x:21,y:22,z:23,dimension:1}}]}));f.fire(UI+'ready');
+ const d=JSON.parse(f.views[0].calls[0][1]);assert.deepEqual(d.mapPoints,[{id:'courier',label:'Курьер',x:1,y:2,z:3,dimension:0},{id:'school:A',label:'Автошкола A',x:11,y:12,z:13,dimension:0}]);
+ assert.deepEqual(d.mapPlayer,{x:4,y:5,z:6,dimension:0});
+ f.fire(UI+'mark','B');assert.equal(f.waypoints.length,0);f.fire(UI+'mark','A');assert.deepEqual(f.waypoints,[[11,12]]);
+});

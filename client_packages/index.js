@@ -370,7 +370,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
 module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,timing={set:(...a)=>setTimeout(...a),clear:id=>clearTimeout(id)}){
   const ns='regal:jobs:',ui='regal:jobsUI:',school='regal:school:';
   let enabled=false,selected=false,pending=null,requestType=null,requestTimer=null,loadTimer=null,browser=null,ready=false,ownsCursor=false,office=null,receivedAt=0,seq=0,last=-Infinity,lastSchool=-Infinity;
-  let native=null,locations=[],schools=[],mode='directory',offerKey=null;
+  let native=null,locations=[],schools=[],mode='directory',offerKey=null,embeddedMap=false;
   const validPoint=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(p.dimension)&&p.dimension>=0;
   const point=p=>({x:p.x,y:p.y,z:p.z,dimension:p.dimension});
   function alive(){try{const p=mp.players.local;return p&&Number.isFinite(p.health)&&p.health>0;}catch(_){return false;}}
@@ -385,7 +385,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   function clearRequest(){if(requestTimer!==null)timing.clear(requestTimer);requestTimer=null;pending=null;requestType=null;}
   function close(){
     clearRequest();if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
-    const old=browser;browser=null;ready=false;office=null;schools=[];mode='directory';offerKey=null;receivedAt=0;
+    const old=browser;browser=null;ready=false;office=null;schools=[];mode='directory';offerKey=null;receivedAt=0;embeddedMap=false;
     if(!old&&!ownsCursor)return;
     try{old?.destroy();}catch(_){}finally{focusMenu('jobs',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
@@ -416,7 +416,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     if(d?.status!=='ready'||!Array.isArray(d.jobs)||d.jobs.length>1||d.jobs.length===1&&(d.jobs[0]?.id!=='courier'||!validPoint(d.jobs[0].office)))return;
     const entries=parseSchools(d.schools??[]);if(!entries)return;
     const p=d.jobs[0]?.office;office=p&&p.dimension===mp.players.local.dimension?point(p):null;schools=entries;locations=entries;if(!office&&!schools.length)return;
-    mode='directory';openBrowser();
+    embeddedMap=d.embeddedMap===true;mode='directory';openBrowser();
   });
   mp.events.add(school+'officeResult',(key,raw)=>{
     if(!pending||pending!==key||requestType!=='exam')return;clearRequest();
@@ -428,6 +428,10 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   mp.events.add(ui+'ready',()=>{
     if(!browser||ready||!office&&!schools.length)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
     const snapshot={status:'ready',job:office?'courier':null,nativeMap:mode==='directory'&&nativeAvailable(),...(schools.length?{schools:schools.map(e=>({category:e.category,...(mode==='exam'?{licensed:e.licensed}:{})}))}:{}),...(mode==='exam'?{mode:'exam'}:{})};
+    if(mode==='directory'&&embeddedMap){
+      snapshot.mapPoints=[...(office?[{id:'courier',label:'Курьер',...office}]:[]),...schools.map(e=>({id:'school:'+e.category,label:'Автошкола '+e.category,...e.office}))];
+      try{const p=mp.players.local,v=p.position,local={x:v.x,y:v.y,z:v.z,dimension:p.dimension};if(validPoint(local))snapshot.mapPlayer=local;}catch(_){}
+    }
     try{browser.call(ui+'state',JSON.stringify(snapshot));}catch(_){close();}
   });
   function target(args){if(args.length===0&&office)return {point:office,name:'Курьер • Офис REGAL DELIVERY',color:5};if(args.length!==1)return null;const e=schools.find(e=>e.category===args[0]);return e?{point:e.office,name:'Автошкола • Категория '+e.category,color:1}:null;}
@@ -446,7 +450,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     const key=offerKey;close();try{mp.events.callRemote(school+'officeStart',key,entry.category);}catch(_){}
   });
   mp.events.add('render',()=>{
-    if(browser&&mode==='exam'&&(!schools.some(e=>at(e.office))||now()-receivedAt>30000))close();
+    if(browser&&((mode==='exam'&&!schools.some(e=>at(e.office)))||mode==='directory'&&![(office||null),...schools.map(e=>e.office)].some(p=>p&&validSession(p,receivedAt))||now()-receivedAt>30000))close();
     if(!native)return;const n=native;
     try{if(!validSession(n.point,n.at)||isMenuOpen()&&n.opening){clearNative();return;}
       if(n.opening){if(mp.game.ui.isPauseMenuActive())n.seen=true;else if(n.seen||now()>n.deadline)clearNative();return;}
@@ -564,7 +568,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const same=(a,b)=>a&&b&&a.x===b.x&&a.y===b.y&&a.z===b.z&&a.dimension===b.dimension;
   const ranks=new Set(['trainee','courier','senior','forwarder']);
   const validOffer=o=>o&&(o.scope===undefined||o.scope==='city'&&['documents','parcel'].includes(o.type))&&routeId(o.routeId)&&types.has(o.type)&&address(o.address)&&dollars(o.reward)&&xp(o.xp);
-  const offerList=v=>Array.isArray(v)&&v.length>=1&&v.length<=4&&v.every(validOffer)&&new Set(v.map(o=>o.routeId)).size===v.length&&new Set(v.map(o=>o.type)).size===v.length;
+  const offerList=v=>Array.isArray(v)&&v.length<=4&&v.every(validOffer)&&new Set(v.map(o=>o.routeId)).size===v.length&&new Set(v.map(o=>o.type)).size===v.length;
   const remaining=v=>Number.isInteger(v)&&v>=0&&v<=86400;
   const validJob=j=>j&&hex(j.jobId)&&hex(j.shiftId)&&routeId(j.routeId)&&point(j.destination)&&types.has(j.type)&&address(j.address)&&dollars(j.reward)&&xp(j.xp)&&remaining(j.remainingSeconds);
   const unpack=j=>({jobId:j.jobId,shiftId:j.shiftId,routeId:j.routeId,destination:point(j.destination),address:j.address,type:j.type,reward:j.reward,xp:j.xp,remainingSeconds:j.remainingSeconds,confirmedAt:now()});
@@ -572,7 +576,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const validBatch=b=>b&&hex(b.batchId)&&Number.isInteger(b.total)&&b.total>=3&&b.total<=5&&Number.isInteger(b.paid)&&b.paid>=0&&Number.isInteger(b.expired)&&b.expired>=0&&Array.isArray(b.jobs)&&b.jobs.length>=1&&b.jobs.length===b.total-b.paid-b.expired&&b.jobs.every(j=>validJob(j)&&j.type==='parcel'&&j.shiftId===b.jobs[0].shiftId)&&new Set(b.jobs.map(j=>j.jobId)).size===b.jobs.length;
   const unpackBatch=b=>({batchId:b.batchId,total:b.total,paid:b.paid,expired:b.expired,jobs:b.jobs.map(unpack)});
   const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
-  let initialSync=false,enabled=false,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
+  let initialSync=false,enabled=false,embeddedMap=false,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
   let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
   let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],displayBatches=[],displayRank=null,uiError='',browserMode=null;
   function clearBlip(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute?.(false);}catch(_){}try{old?.destroy();}catch(_){}}
@@ -607,7 +611,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){close();clearBlip();enabled=false;selected=false;initialSync=false;state=null;cancelLookup();notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function reset(){close();clearBlip();enabled=false;embeddedMap=false;selected=false;initialSync=false;state=null;cancelLookup();notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(){close();change(null);notice=null;cancelLookup();nextSync=now()+2000;}
   function updateBlip(){
     const p=state?.point;if(!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
@@ -638,15 +642,17 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const onFoot=()=>{try{const p=mp.players.local;return p&&p.health>0&&!p.vehicle&&state?.batch?.jobs.every(j=>seconds(j)>0&&distance(j.destination)!==null);}catch(_){return false;}};
   function drawBatch(){
     if(!browser||!browserReady||browserMode!=='batch'||!state?.batch)return;
-    const b=state.batch,jobs=b.jobs.filter(j=>seconds(j)>0).map(j=>({jobId:j.jobId,address:j.address,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),distance:distance(j.destination)}));
-    try{browser.call(BUI+'state',JSON.stringify({batchId:b.batchId,...counts(b),jobs,selected:state.job?.jobId??null,nativeMap:typeof mp.game.ui.setPauseMenuActive==='function'}));}catch(_){close();}
+    const b=state.batch,jobs=b.jobs.filter(j=>seconds(j)>0).map(j=>({jobId:j.jobId,address:j.address,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),distance:distance(j.destination),...(embeddedMap?{destination:j.destination}:{})}));
+    const snapshot={batchId:b.batchId,...counts(b),jobs,selected:state.job?.jobId??null,nativeMap:typeof mp.game.ui.setPauseMenuActive==='function'};
+    if(embeddedMap){snapshot.embeddedMap=true;try{const p=mp.players.local,v=p.position,local=point({x:v.x,y:v.y,z:v.z,dimension:p.dimension});if(local)snapshot.mapPlayer=local;}catch(_){}}
+    try{browser.call(BUI+'state',JSON.stringify(snapshot));}catch(_){close();}
   }
   function openBatch(){
     if(browser||pending||notice||!free()||!onFoot())return false;
     try{focusMenu('delivery-warehouse',true);browserMode='batch';browser=mp.browsers.new('http://package/regal/delivery-batch/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;return true;}
     catch(_){focusMenu('delivery-warehouse',false);close();return false;}
   }
-  mp.events.add(NS+'available',()=>{enabled=true;nextSync=now();});
+  mp.events.add(NS+'available',flag=>{enabled=true;embeddedMap=flag===true;nextSync=now();});
   mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){if(!selected)initialSync=true;selected=true;if(enabled)nextSync=now();}}catch(_){}});
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add('regal:appearance:open',close);

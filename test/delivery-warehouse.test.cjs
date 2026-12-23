@@ -186,3 +186,9 @@ test('recipient loss hides offers, blocks stale issuance and interrupts physical
  f.connection.tx=tx;n.entities.set(npc.id,npc);await f.invoke('finish','paid',job.jobId);assert.equal(f.out.at(-1).value.code,'paid');
  n.entities.delete(npc.id);await f.invoke('finish','replay',job.jobId);assert.equal(f.out.at(-1).value.code,'replayed');assert.equal(await readCash(f.connection,'alice',f.id),'150');
 });
+test('closed warehouse announces embedded map only from explicit server opt-in',()=>{
+ const settings=options({...env,REGAL_DELIVERY_EMBEDDED_MAP_ENABLED:'1'},config,office);assert.equal(settings.embeddedMap,true);assert.equal(options(env,config,office).embeddedMap,false);
+ const events=new Map(),output=[],p={health:100,dimension:0,call:(...a)=>output.push(a)};
+ install({events:{add:(n,f)=>events.set(n,f)}},{warehouse:settings,getStore:()=>null,getContext:()=>({owner:'fixture',characterId:'1'}),schedule:()=>{}}).announce(p);
+ assert.deepEqual(output,[['regal:delivery:available',[true]]]);
+});
