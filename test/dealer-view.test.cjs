@@ -27,3 +27,13 @@ test('malformed receipt or offer fail closed, do not release pending on malforme
  f.draw({...offer,offers:offer.offers.map(o=>({...o,quoteId:'hidden'}))});assert.equal(JSON.stringify(f.v.sample()).includes('hidden'),false);f.v.begin();f.v.confirm();f.draw({kind:'purchased',receipt:{...receipt,price:'0'}});assert.equal(f.v.sample().kind,'error');f.draw(offer);assert.equal(f.v.sample().kind,'buying');assert.equal(f.v.confirm(),false);
  f.draw({kind:'purchased',receipt:{...receipt,quoteId:'secret'}});assert.equal(f.v.sample().kind,'purchased');assert.equal(JSON.stringify(f.v.sample()).includes('secret'),false);
 });
+test('presentation emits only displayed row changes, independently from mutation sequence',()=>{
+ const f=setup();assert.equal(f.v.present(),false);f.draw(offer);assert.equal(f.commands.length,0);
+ assert.equal(f.v.present(),true);assert.deepEqual(f.commands,[['preview','1','blista']]);
+ f.advance(1000);f.draw({...offer,remainingMs:25000});assert.equal(f.v.present(),false);
+ f.v.move(1);assert.equal(f.v.present(),true);assert.deepEqual(f.commands.at(-1),['preview','2','futo']);
+ f.v.begin();assert.equal(f.v.present(),false);f.v.confirm();assert.deepEqual(f.commands.at(-1),['command','1','choose','futo']);
+ assert.equal(f.v.present(),false);f.v.rejected('1');f.v.cancel();assert.equal(f.v.present(),false);
+ f.v.move(-1);assert.equal(f.v.present(),true);assert.deepEqual(f.commands.at(-1),['preview','3','blista']);
+ f.v.close();assert.equal(f.v.present(),false);
+});

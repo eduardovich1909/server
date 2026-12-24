@@ -53,11 +53,16 @@ with sync_playwright() as pw:
         }""",w==1280)
         draw(OFFER);p.evaluate("document.fonts.ready");fit();assert p.locator("#vehicle").inner_text()=="Blista"
         assert p.locator("#price").inner_text()=="$100";assert "RegalInter" in p.locator("#vehicle").evaluate("n=>getComputedStyle(n).fontFamily");assert p.evaluate("document.fonts.check('700 30px RegalInter')")
+        assert p.evaluate("sent")==[[NS+"ready",GEN],[NS+"preview",GEN,"1","blista"]]
+        draw({**OFFER,"remainingMs":26000});p.wait_for_timeout(250)
+        assert p.evaluate("sent")==[[NS+"ready",GEN],[NS+"preview",GEN,"1","blista"]]
         shot("offer")
         p.locator("#next").click();assert p.locator("#vehicle").inner_text()=="Futo"
         p.keyboard.press("ArrowLeft");assert p.locator("#vehicle").inner_text()=="Blista"
+        presentation=[[NS+"ready",GEN],[NS+"preview",GEN,"1","blista"],[NS+"preview",GEN,"2","futo"],[NS+"preview",GEN,"3","blista"]]
+        assert p.evaluate("sent")==presentation
         p.locator("#primary").click();fit();assert p.locator("#selection").is_hidden();assert p.locator("#primary").inner_text()=="Купить за наличные"
-        assert p.evaluate("sent")==[[NS+"ready",GEN]];p.locator("#primary").focus();assert p.evaluate("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true}))");assert p.evaluate("sent")==[[NS+"ready",GEN]];shot("confirm")
+        assert p.evaluate("sent")==presentation;p.locator("#primary").focus();assert p.evaluate("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true}))");assert p.evaluate("sent")==presentation;shot("confirm")
         p.locator("#secondary").click();assert p.locator("#selection").is_visible()
         p.locator("#primary").click();p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"1","choose","blista"]
         draw({**OFFER,"remainingMs":26000});p.evaluate("handlers['regal:dealerUI:rejected']('b'.repeat(32),'1')");assert p.locator("#primary").is_hidden();assert p.locator("#state-title").inner_text()=="Проверяем покупку"
@@ -80,6 +85,6 @@ with sync_playwright() as pw:
         p.keyboard.press("Escape");p.keyboard.press("Escape");assert p.evaluate("sent.filter(a=>a[0]==='regal:dealerUI:close')")==[[NS+"close",GEN]]
         p.evaluate("handlers['regal:dealerUI:bind']('a'.repeat(32))");assert p.evaluate("sent.filter(a=>a[0]==='regal:dealerUI:ready')")==[[NS+"ready",GEN]]
         assert p.locator("#shop").is_hidden();assert not errors,errors
-        print(f"{w}x{h}: layout, offer, confirmation, settlement, receipt, ACK/recovery, empty and errors passed")
+        print(f"{w}x{h}: layout, selection, offer, confirmation, settlement, receipt, ACK/recovery, empty and errors passed")
         p.close()
     br.close()

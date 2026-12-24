@@ -6,7 +6,7 @@ const NS='regal:dealer:',UI='regal:dealerUI:',point={x:0,y:0,z:30,dimension:0};
 const quoteId='b'.repeat(32),sessionId='a'.repeat(32);
 const offers={code:'offers',dealerId:'premium',sessionId,expiresAt:1700000000000,balance:'1000',offers:[{model:'blista',label:'Blista',price:'100',quoteId}]};
 const receipt={vehicle:{id:'3',model:'blista',label:'Blista'},price:'100',balanceAfter:'900'};
-function setup(){
+function setup(createPreview){
  let time=100000,fail=null,gen=0;const handlers=new Map(),requests=[],browsers=[],menus=new Set();
  const p={health:100,position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
  const fire=(n,...args)=>{for(const f of handlers.get(n)||[])f(...args);};
@@ -15,7 +15,7 @@ function setup(){
   gui:{cursor,chat:{active:false}},game:{ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false}},
   browsers:{new(url){if(fail==='create')throw Error('create');const calls=[],b={url,calls,destroyed:false,destroy(){this.destroyed=true;},call(name,...args){calls.push([name,...args]);if(fail==='call')throw Error('call');if(name===UI+'bind')fire(UI+'ready',args[0]);if(name===UI+'state')view.update(args[1]);if(name===UI+'rejected')view.rejected(args[1]);}};
    let generation;const view=createDealerView({now:()=>time,emit:(name,...args)=>fire(UI+name,generation,...args)});b.view=view;b.bind=()=>{fire('browserDomReady',b);generation=calls.find(x=>x[0]===UI+'bind')?.[1];return generation;};browsers.push(b);return b;}}};
- const s=install(mp,{focusMenu:(n,o)=>o?menus.add(n):menus.delete(n),isMenuOpen:()=>menus.size>0,ownsFocus:()=>menus.size===1&&menus.has('dealer'),now:()=>time,nextGeneration:()=>String(++gen).padStart(32,'0')});
+ const s=install(mp,{focusMenu:(n,o)=>o?menus.add(n):menus.delete(n),isMenuOpen:()=>menus.size>0,ownsFocus:()=>menus.size===1&&menus.has('dealer'),...(createPreview?{createPreview}:{}),now:()=>time,nextGeneration:()=>String(++gen).padStart(32,'0')});
  const select=(id='1')=>fire('regal:characters:state',JSON.stringify({status:'selected',characterId:id}));
  const announce=()=>fire(NS+'points',JSON.stringify([{id:'premium',point}]));
  select();announce();
@@ -57,4 +57,19 @@ test('a command between native result and next displayed frame cannot act on uns
 test('a foreign DOM-ready/loading failure and duplicate bind do not release current window',()=>{
  const f=setup(),{b,g}=open(f);f.fire('browserDomReady',b);f.fire('browserLoadingFailed',{});f.fire(UI+'ready',g);assert.equal(b.calls.filter(c=>c[0]===UI+'bind').length,1);assert.equal(b.destroyed,false);
  f.fire('browserLoadingFailed',b);assert.equal(b.destroyed,true);assert.equal(count(f,'buy'),0);
+});
+
+test('presentation is scoped to visible offers, separate from purchase, and cleanup keeps ticking after close',()=>{
+ const seen=[];let context,instances=0;
+ const f=setup((_mp,o)=>{instances++;context=o.getContext;return {select(m){seen.push(['select',m,context()]);},stop(){seen.push(['stop']);},tick(){seen.push(['tick']);}};});
+ assert.ok(f.s.interact('premium'));const b=f.browsers[0];const g=b.bind();
+ f.fire(UI+'preview',g,'1','blista');assert.equal(seen.filter(x=>x[0]==='select').length,0);
+ f.reply({...offers,offers:[...offers.offers,{...offers.offers[0],model:'futo',label:'Futo',quoteId:'c'.repeat(32)}]});f.advance(1150);
+ f.fire(UI+'preview',g,'2','futo');f.fire(UI+'preview',g,'1','bad');f.fire(UI+'preview',g,'1','blista','extra');
+ assert.ok(b.view.present());assert.deepEqual(seen.filter(x=>x[0]==='select'),[['select','blista',null]]);
+ f.fire(UI+'preview',g,'1','futo');assert.ok(b.view.move(1));assert.ok(b.view.present());
+ assert.deepEqual(seen.filter(x=>x[0]==='select'),[['select','blista',null],['select','futo',null]]);
+ assert.equal(count(f,'buy'),0);assert.equal(context(),null);assert.equal(instances,1);
+ b.view.close();assert.ok(b.destroyed);assert.equal(seen.at(-1)[0],'stop');f.advance(200);assert.equal(seen.at(-1)[0],'tick');
+ f.fire(UI+'preview',g,'3','blista');assert.equal(seen.filter(x=>x[0]==='select').length,2);
 });

@@ -30,7 +30,7 @@
   return null;
  }
  function createDealerView({now=Date.now,emit=()=>{}}={}){
-  let state={kind:'idle'},deadline=null,selected=null,confirmation=null,pending=null,closed=false,seq=0;
+  let state={kind:'idle'},deadline=null,selected=null,confirmation=null,pending=null,closed=false,seq=0,previewSeq=0,presented=null;
   const row=()=>state.kind==='offers'?state.offers.find(o=>o.model===selected):undefined;
   const key=()=>{const r=row();return r?JSON.stringify([state.dealerId,state.balance,r.model,r.label,r.price]):null;};
   const validOffer=()=>state.kind==='offers'&&deadline!==null&&now()<deadline;
@@ -62,7 +62,16 @@
    }
    return {kind:state.kind,...(state.receipt?{receipt:receiptOf(state.receipt)}:{})};
   }
-  function move(delta){
+  // Called only after painting the current row. A timer or confirmation
+ // repaint cannot restart an attempted preview; presentation has its own IDs.
+ function present(){
+  const s=sample();
+  if(!['offer','insufficient'].includes(s.kind)||s.model.model===presented)return false;
+  presented=s.model.model;
+  try{emit('preview',String(++previewSeq),presented);}catch(_){/* No automatic retry. */}
+  return true;
+ }
+ function move(delta){
    if(closed||pending||confirmation||!validOffer()||![-1,1].includes(delta)||state.offers.length<2)return false;
    const i=state.offers.findIndex(o=>o.model===selected);selected=state.offers[(i+delta+state.offers.length)%state.offers.length].model;return true;
   }
@@ -85,7 +94,7 @@
   // lost remote response is handled by the dealer-client recovery state.
   function rejected(id){if(closed||!pending||pending.id!==id)return false;pending=null;return true;}
   function close(){if(closed)return false;closed=true;state={kind:'idle'};pending=null;confirmation=null;try{emit('close');}catch(_){}return true;}
-  return Object.freeze({update,sample,move,begin,cancel,confirm,acknowledge,retry,rejected,close});
+  return Object.freeze({update,sample,present,move,begin,cancel,confirm,acknowledge,retry,rejected,close});
  }
  return {createDealerView};
 });

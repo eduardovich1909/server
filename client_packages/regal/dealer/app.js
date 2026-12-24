@@ -56,6 +56,7 @@
    const active=document.activeElement;
    if(active===document.body||active?.hidden||active?.disabled||active?.closest('[hidden]'))(action?p:$('close')).focus({preventScroll:true});
   }
+  view.present();
  }
  function call(method,...args){if(disposed)return;if(typeof view[method]==='function')view[method](...args);render();if(method==='close'){disposed=true;window.clearInterval(timer);}}
  $('prev').addEventListener('click',()=>call('move',-1));$('next').addEventListener('click',()=>call('move',1));
