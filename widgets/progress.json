@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "REGAL CONSTRUCTION: сквозной тест",
-  "detail": "PR №85 в main: 403 теста, CI PostgreSQL/Node 14. F3/E/смена/перенос/reconnect/оплата/отчёт проверены через client/server doubles; исправлен GPS. Далее проверка профиля и GTA-приёмка; флаги закрыты.",
-  "updatedAt": "2026-12-24T01:08:50.973Z"
+  "phase": "testing",
+  "task": "REGAL CONSTRUCTION: подготовка приёмки",
+  "detail": "Read-only проверка закрытой конфигурации и матрица игровых сценариев; профильные тесты проходят, полный CI впереди.",
+  "updatedAt": "2026-12-24T02:03:20.322Z"
 }
