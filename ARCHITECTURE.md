@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: закрытый адаптер
+
+`dealer-adapter.js` устанавливается только явным вызовом `install` с проверенным env/config, не из текущего boot. `REGAL_DEALER_ENABLED=false`, отдельная regal_test, без QA. Проверка пересечений native point со spawn/trial/garage; mixed full work/school fail-closed до отдельной интеграции. События принимают только корреляцию, dealer ID и серверные токены; одна pending на выбранного персонажа и 1 с между запросами. Generation = open requestId: точное close инвалидирует snapshot/guard, stale close не закрывает новое окно, новый open требует явного close, quit отзывает context и поздний ответ. Settlement вне точки остаётся read-only. Никаких default offer, UI или реальных координат.
+
 ## Автосалон: внутреннее предложение и квитанция
 
 dealer-session.js — внутренний объект без remote events/boot. Явный frozen каталог точек/моделей, SQL listOffers с whitelist, отдельный 30-секундный sessionId и случайные quoteId. Одна мутация под process-local lease выбранного character; purchaseAt защищает все контрольные точки SQL, orderKey purchase:dealer:quoteId. Повтор exact token использует только readDealerReceipt (owner/character join, historical receipt), отсутствие доказательства = unknown. Close или смена контекста лишает авторизации; после commit разрешено только подтверждённое чтение. Никаких миграций, флагов, дефолтных предложений, CEF или выдачи нативного транспорта в этом срезе.

@@ -1,0 +1,74 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store');
+const {preparePurchase}=require('../packages/rp/vehicles/purchase');
+const {readCash,applyCash}=require('../packages/rp/economy/cash');
+const point=(x=0)=>({x,y:2,z:3,dimension:0});
+const locations=[{id:'premium',point:point(),models:['blista']}];
+const config={bind:'127.0.0.1',announce:false,port:22005};
+const env={REGAL_DEALER_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://test@127.0.0.1/regal_test',REGAL_DEALER_LOCATIONS:JSON.stringify(locations)};
+const load=()=>require('../packages/rp/vehicles/dealer-adapter');
+const ns='regal:dealer:';
+test('closed dealer adapter requires separate DB, auth and explicit separated points; no mixed profile yet',()=>{
+ const {options,install}=load();assert.deepEqual(options(env,config),locations);
+ assert.equal(options({...env,REGAL_COURIER_ENABLED:'1'},config).length,1);
+ const garage={kiosk:point(40),slot:point(60),dimension:0,heading:90};
+ assert.ok(options({...env,REGAL_GARAGE_ENABLED:'1',REGAL_GARAGE_BAY:JSON.stringify(garage)},config));
+ assert.equal(options({...env,REGAL_GARAGE_ENABLED:'1',REGAL_GARAGE_BAY:JSON.stringify({...garage,slot:point(9)})},config),null);
+ const route={id:'trial',pickup:point(7),dropoff:point(50),reward:'50',minSeconds:10,maxSeconds:100};
+ assert.equal(options({...env,REGAL_COURIER_ENABLED:'1',REGAL_COURIER_ROUTE:JSON.stringify(route)},config),null);
+ for(const e of [{REGAL_DEALER_ENABLED:'0'},{REGAL_AUTH_ENABLED:'0'},{REGAL_TEST_DATABASE_URL:'postgres://test@127.0.0.1/regal'},{REGAL_QA_DATABASE_URL:'anything'},{REGAL_QA_DIAGNOSTICS_ENABLED:'1'},{REGAL_DEALER_LOCATIONS:undefined},{REGAL_DEALER_LOCATIONS:'[]'},{REGAL_DEALER_LOCATIONS:JSON.stringify([{...locations[0],point:{...require('../packages/rp/characters/spawns').position('airport'),dimension:0}}])},{REGAL_GARAGE_ENABLED:'1'},{REGAL_DELIVERY_OFFICE_ENABLED:'1'},{REGAL_CONSTRUCTION_ENABLED:'1'},{REGAL_DRIVING_SCHOOL_ENABLED:'1'}])assert.equal(options({...env,...e},config),null,JSON.stringify(e));
+ assert.equal(options(env,{...config,announce:true}),null);
+ assert.equal(options(env,{...config,bind:'0.0.0.0'}),null);
+ assert.equal(install({events:{add(){throw Error('disabled must not register');}}},{env:{...env,REGAL_DEALER_ENABLED:'0'},config}),null);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DEALER_ENABLED,false);
+});
+async function fixture(t){
+ const db=new PGlite();t.after(()=>db.close());const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};await preparePurchase(c);const store=new Store(c);
+ const a=(await store.create('alice','a','Анна','Север')).id,b=(await store.create('bob','b','Игорь','Савинов')).id;
+ await applyCash(c,{owner:'alice',characterId:a,operationKey:'credit:alice',source:'fixture:credit',delta:'1000'});
+ await c.query("INSERT INTO regal_vehicle_offers VALUES('blista',100)");
+ const handlers=new Map(),mp={events:{add:(name,fn)=>{assert.ok(!handlers.has(name));handlers.set(name,fn);}}};let now=1000,ctx={owner:'alice',characterId:a},conn=c,access=0;
+ function player(){return {health:100,dimension:0,position:point(),calls:[],call(name,args){this.calls.push([name,...args]);}};}
+ const p=player(),q=player(),duplicate=player();const getContext=k=>k===p?ctx:k===q?{owner:'bob',characterId:b}:k===duplicate?{owner:'alice',characterId:a}:null;
+ const adapter=load().install(mp,{env,config,getStore:async()=>{access++;return {connection:conn};},getContext,now:()=>now});
+ const emit=(action,p,...args)=>handlers.get(action==='playerQuit'?action:ns+action)(p,...args);
+ const last=p=>{const [event,key,body]=p.calls.at(-1);assert.equal(event,ns+'result');return {key,...JSON.parse(body)};};
+ return {c,a,b,p,q,duplicate,emit,last,adapter,advance:ms=>{now+=ms;},setContext:v=>{ctx=v;},setConnection:v=>{conn=v;},access:()=>access};
+}
+test('events validate request shape, selected character, one bounded operation and exact receipt',async t=>{
+ const f=await fixture(t);await f.emit('open',{},'r1','premium');await f.emit('open',f.p,'r1','premium',1);await f.emit('open',f.p,'bad key','premium');assert.equal(f.access(),0);
+ await f.emit('open',f.p,'r1','premium');const v=f.last(f.p);assert.equal(v.key,'r1');assert.equal(v.code,'offers');
+ await f.emit('buy',f.p,'b1',v.sessionId,v.offers[0].quoteId);assert.equal(f.p.calls.length,1); // shared cooldown
+ f.advance(1000);await f.emit('buy',f.p,'b1',v.sessionId,v.offers[0].quoteId);assert.equal(f.last(f.p).code,'purchased');assert.equal(await readCash(f.c,'alice',f.a),'900');
+ f.advance(1000);await f.emit('settle',f.q,'s1',v.offers[0].quoteId);assert.equal(f.last(f.q).code,'unknown');
+ f.emit('close',f.p,'r1');f.p.position=point(500);await f.emit('settle',f.p,'s2',v.offers[0].quoteId);assert.equal(f.last(f.p).code,'settled');
+ assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
+});
+test('close invalidates a paused open; stale close cannot invalidate a newer session',async t=>{
+ const f=await fixture(t);let release,entered;const gate=new Promise(r=>{release=r;}),began=new Promise(r=>{entered=r;});let pause=true;
+ f.setConnection({query:async(sql,...args)=>{if(pause&&sql.startsWith('SELECT')){pause=false;entered();await gate;}return f.c.query(sql,...args);},tx:f.c.tx});
+ const pending=f.emit('open',f.p,'r1','premium');await began;
+ f.emit('close',f.p,'r1');f.advance(1000);await f.emit('open',f.duplicate,'r2','premium');assert.equal(f.duplicate.calls.length,0);release();await pending;assert.equal(f.p.calls.length,0);
+ await f.emit('open',f.p,'r2','premium');const v=f.last(f.p);f.emit('close',f.p,'r1');f.advance(1000);await f.emit('buy',f.p,'b2',v.sessionId,v.offers[0].quoteId);assert.equal(f.last(f.p).code,'purchased');
+});
+test('quit or changed selected identity suppresses late response and cancels guarded write',async t=>{
+ const f=await fixture(t);let stop=false;
+ f.setConnection({query:f.c.query,tx:fn=>f.c.tx(transaction=>fn({query:async(sql,args)=>{const r=await transaction.query(sql,args);if(stop&&sql.startsWith('INSERT INTO regal_vehicle_purchases'))f.emit('playerQuit',f.p);return r;}}))});
+ await f.emit('open',f.p,'r1','premium');const v=f.last(f.p);f.advance(1000);stop=true;await f.emit('buy',f.p,'b1',v.sessionId,v.offers[0].quoteId);
+ assert.equal(f.p.calls.length,1);assert.equal(await readCash(f.c,'alice',f.a),'1000');f.advance(1000);await f.emit('open',f.p,'r2','premium');assert.equal(f.p.calls.length,1);
+});
+
+test('lost purchase response cannot create another offer before explicit close; exact settlement read survives reconnect',async t=>{
+ const f=await fixture(t);await f.emit('open',f.p,'r1','premium');const v=f.last(f.p),quote=v.offers[0].quoteId;f.advance(1000);
+ const call=f.p.call;f.p.call=()=>{throw Error('response lost');};await f.emit('buy',f.p,'b1',v.sessionId,quote);f.p.call=call;
+ assert.equal(await readCash(f.c,'alice',f.a),'900');f.advance(1000);await f.emit('open',f.p,'r2','premium');assert.equal(f.p.calls.length,1);
+ f.emit('playerQuit',f.p);f.duplicate.position=point(500);await f.emit('settle',f.duplicate,'s1',quote);assert.equal(f.last(f.duplicate).code,'settled');
+ assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
+});
+test('selected identity changes mid-read; no old snapshot or old quote becomes available',async t=>{
+ const f=await fixture(t);let release,entered;const gate=new Promise(r=>{release=r;}),began=new Promise(r=>{entered=r;});let pause=true;
+ f.setConnection({query:async(sql,...args)=>{if(pause&&sql.startsWith('SELECT')){pause=false;entered();await gate;}return f.c.query(sql,...args);},tx:f.c.tx});
+ const pending=f.emit('open',f.p,'r1','premium');await began;f.setContext({owner:'bob',characterId:f.b});release();await pending;assert.equal(f.p.calls.length,0);
+ await f.emit('open',f.p,'r2','premium');assert.equal(f.last(f.p).code,'offers');assert.equal(f.last(f.p).balance,'0');
+});
