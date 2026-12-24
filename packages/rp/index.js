@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -81,6 +81,7 @@ function spawn(player, character, context) {
     if(warehouseView)warehouseView.announce(player);
     if(schoolView)schoolView.announce(player);
     if(constructionView)constructionView.announce(player);
+    if(dealerView)dealerView.announce(player);
     if(appearance)await appearance.selected(player,character,context.owner);
     await jobsView?.refreshUniform?.(player);
     const fresh=selectedContext(player);
@@ -230,6 +231,17 @@ if(testUrl) {
       constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,coordinator});
       if(!jobsView)require('./jobs/directory').installListing(mp,{getContext:selectedContext,getJobs:p=>{const job=constructionView.directory(p);return job?[job]:[];}});
     }catch(_){console.warn('[Regal] Строитель выключен: нужен закрытый профиль и раздельные рабочие точки.');}
+    // Closed explicit test profile only. Configuration reservation is not
+    // sufficient when an enabled neighbouring adapter failed during boot.
+    if(process.env.REGAL_DEALER_ENABLED==='1')try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      const requested=[[garageRequested,garageView],[courierRequested,courierView],[jobsRequested,jobsView],
+        [process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1',warehouseView],[process.env.REGAL_DELIVERY_TRANSPORT_ENABLED==='1',serviceView],
+        [schoolRequested,schoolView],[constructionRequested,constructionView],[process.env.REGAL_SHARED_ACTIVITIES_ENABLED==='1',sharedActivities]];
+      if(requested.some(([on,adapter])=>on&&!adapter))throw new Error('Neighbour profile not installed');
+      dealerView=require('./vehicles/dealer-adapter').install(mp,{env:process.env,config,getStore,getContext:selectedContext});
+      if(!dealerView)throw new Error('Dealer profile not ready');
+    }catch(_){console.warn('[Regal] Автосалон выключен: нужен закрытый профиль и совместимые проверенные точки.');}
     if(qaUrl && process.env.REGAL_QA_DIAGNOSTICS_ENABLED==='1') {
       const qa=require('./qa/diagnostics');
       let config;

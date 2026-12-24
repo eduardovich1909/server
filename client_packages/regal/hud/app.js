@@ -238,13 +238,13 @@
     try { value=decode(raw)||{}; } catch (_) { value={}; }
     paused=value.paused===true;
     radarHidden=value.radarHidden===true;
-    const arrival=value.welcome===true,garage=value.garage===true,office=value.deliveryOffice===true,school=value.schoolOffice===true;
-    welcome.hidden=!arrival&&!garage&&!office&&!school;
+    const arrival=value.welcome===true,garage=value.garage===true,office=value.deliveryOffice===true,school=value.schoolOffice===true,dealer=value.dealer===true;
+    welcome.hidden=!arrival&&!garage&&!office&&!school&&!dealer;
     if(!welcome.hidden){
       const k=node('near-key'),title=node('near-title'),action=node('near-action');
-      if(k&&title&&action){k.textContent=arrival||!garage?'E':'G';title.textContent=arrival?'Пункт прибытия':garage?'Гараж':office?'REGAL DELIVERY':'Автошкола';action.textContent=arrival?'Получить воду':garage?'Открыть гараж':office?'Поговорить с диспетчером':'Выбрать категорию';}
+      if(k&&title&&action){k.textContent=arrival||!garage?'E':'G';title.textContent=arrival?'Пункт прибытия':garage?'Гараж':office?'REGAL DELIVERY':school?'Автошкола':'Автосалон';action.textContent=arrival?'Получить воду':garage?'Открыть гараж':office?'Поговорить с диспетчером':school?'Выбрать категорию':'Открыть автосалон';}
     }
-    const common=arrival||garage||office||school;
+    const common=arrival||garage||office||school||dealer;
     const professional=renderProfession(value.delivery,common);
     const builder=renderConstruction(value.construction,common||value.delivery?.near===true,professional);
     renderCourier(professional||builder.task?null:value.courier,common||builder.action);

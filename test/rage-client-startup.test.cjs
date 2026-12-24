@@ -130,3 +130,33 @@ test('packaged entry exposes one E only for current rendered builder action and 
  assert.equal(context(replacement).construction.action,'build');
  assert.ok(blips.some(b=>b!==route&&b.active&&!b.destroyed),'restored HUD recreates the route from the confirmed task');
 });
+test('packaged dealer window uses only rendered fresh E, shares focus and never opens while another modal owns input',()=>{
+ const handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[];
+ let time=100000;class Clock extends Date{static now(){return time}}
+ const point={x:200,y:200,z:30,dimension:0},local={health:100,position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const mp={events:{add(k,f){handlers.set(k,[...(handlers.get(k)||[]),f]);},callRemote(...a){remote.push(a)}},players:{local},
+  keys:{bind(k,up,f){keys.set(k,[...(keys.get(k)||[]),f]);}},gui:{cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}},
+  game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(url){const b={url,calls:[],destroyed:false,call(...a){this.calls.push(a)},destroy(){this.destroyed=true}};browsers.push(b);return b}}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../client_packages/index.js'),'utf8'),{mp,Date:Clock,setTimeout:()=>1,clearTimeout(){},setInterval(fn){intervals.push(fn);return intervals.length},clearInterval(){}});
+ const emit=(k,...a)=>{for(const f of handlers.get(k)||[])f(...a);};const tick=(ms=100)=>{time+=ms;emit('render');intervals.forEach(f=>f());};
+ const press=()=>{assert.equal(keys.get(0x45).length,1);keys.get(0x45)[0]();};
+ const count=n=>remote.filter(a=>a[0]==='regal:dealer:'+n).length;
+ emit('regal:characters:state','{"status":"selected","characterId":"1"}');emit('regal:dealer:points',JSON.stringify([{id:'premium',point}]));
+ press();assert.equal(count('open'),0);
+ emit('regal:hud:identity','{"v":1,"sessionId":42}');const hud=browsers.at(-1);press();assert.equal(count('open'),0);
+ emit('browserDomReady',hud);tick();assert.equal(JSON.parse(hud.calls.findLast(a=>a[0]==='regal:hud:context')[1]).dealer,true);
+ time+=501;press();assert.equal(count('open'),0);tick();
+ emit('regal:welcome:point',JSON.stringify(point));tick();press();assert.ok(remote.some(a=>a[0]==='regal:welcome:claim'));assert.equal(count('open'),0);emit('regal:welcome:point','{}');tick();
+ emit('regal:garage:point',JSON.stringify(point));tick();press();assert.equal(count('open'),0);emit('regal:garage:point','{}');tick();
+ emit('regal:inventory:open');press();assert.equal(count('open'),0);emit('regal:inventoryUI:close');tick();
+ local.position={...point,x:250};press();assert.equal(count('open'),0);local.position=point;tick();
+ press();assert.equal(count('open'),1);const dealer=browsers.at(-1);assert.match(dealer.url,/dealer\/index/);assert.equal(hud.active,false);
+ emit('browserDomReady',dealer);const gen=dealer.calls.find(a=>a[0]==='regal:dealerUI:bind')[1];emit('regal:dealerUI:ready',gen);
+ const open=remote.findLast(a=>a[0]==='regal:dealer:open'),receipt={vehicle:{id:'3',model:'blista',label:'Blista'},price:'100',balanceAfter:'900'};
+ emit('regal:dealer:result',open[1],JSON.stringify({code:'offers',dealerId:'premium',sessionId:'a'.repeat(32),expiresAt:1700000000000,balance:'1000',offers:[{model:'blista',label:'Blista',price:'100',quoteId:'b'.repeat(32)}]}));
+ tick(1150);emit('regal:dealerUI:command',gen,'1','choose','blista');assert.equal(count('buy'),1);const buy=remote.findLast(a=>a[0]==='regal:dealer:buy');
+ emit('regal:dealer:result',buy[1],JSON.stringify({code:'purchased',receipt}));tick(1150);
+ emit('regal:dealerUI:command',gen,'2','acknowledge');assert.equal(count('ack'),1);const ack=remote.findLast(a=>a[0]==='regal:dealer:ack');emit('regal:dealer:result',ack[1],'{"code":"acknowledged"}');tick(250);tick();
+ assert.equal(dealer.destroyed,true);assert.equal(hud.active,true);assert.equal(mp.gui.cursor.visible,false);
+ emit('browserLoadingFailed',hud);tick(1200);press();assert.equal(count('open'),1);
+});

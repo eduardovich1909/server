@@ -84,3 +84,11 @@ test('construction HUD uses confirmed phase, distance, progress and receipt; onl
  ctx({construction:{kind:'building',progress:-1}});assert.equal(n('construction-progress').hidden,true);
  ctx({});assert.equal(n('construction-task').hidden,true);
 });
+test('dealer uses the existing E prompt and never overrides garage or arrival',()=>{
+ const nodes=new Map(),events=new Map();for(const [,id] of fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,style:{},dataset:{},setAttribute(){},removeAttribute(){}});
+ vm.runInNewContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),{document:{getElementById:id=>nodes.get(id)},mp:{events:{add:(name,fn)=>events.set(name,fn)}}});
+ const n=id=>nodes.get(id),ctx=v=>events.get('regal:hud:context')(JSON.stringify(v));
+ events.get('regal:hud:draw')('{"v":1,"sessionId":1}');ctx({dealer:true});assert.equal(n('near-key').textContent,'E');assert.equal(n('near-title').textContent,'Автосалон');assert.equal(n('near-action').textContent,'Открыть автосалон');assert.equal(n('welcome-prompt').hidden,false);
+ ctx({dealer:true,garage:true});assert.equal(n('near-key').textContent,'G');assert.equal(n('near-title').textContent,'Гараж');
+ ctx({dealer:true,welcome:true});assert.equal(n('near-title').textContent,'Пункт прибытия');ctx({dealer:false});assert.equal(n('welcome-prompt').hidden,true);
+});

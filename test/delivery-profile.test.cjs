@@ -157,7 +157,8 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  t.after(()=>db.close());
  const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
  await prepareParcels(c);const store=new Store(c),id=(await store.create('fixture','full-profile','Анна','Север')).id;
- const f=fixture(),building=builder(f);
+ const f=fixture(),building=builder(f),dealerPoint=xyz(2500,1000);
+ Object.assign(f.env,{REGAL_DEALER_ENABLED:'1',REGAL_DEALER_LOCATIONS:JSON.stringify([{id:'premium',point:dealerPoint,models:['blista']}])});
  Object.assign(f.env,{REGAL_CONSTRUCTION_UNIFORM_ENABLED:'1',REGAL_CONSTRUCTION_UNIFORM_COMPONENTS:JSON.stringify([3,4,6,8,11].map(k=>[k,2,0,0])),REGAL_CONSTRUCTION_HELMET:'[12,1]',REGAL_CONSTRUCTION_MATERIAL_ENABLED:'1',REGAL_CONSTRUCTION_MATERIAL_MODELS:JSON.stringify([{routeId:'bricks',model:123456,offset:[0.2,0,-0.1],rotation:[0,80,0]}])});
  f.env.REGAL_DELIVERY_RANK_THRESHOLDS=JSON.stringify({courier:50,senior:80,forwarder:200});
  f.routes[0].xp=80;f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes);for(const r of f.batches[0].routes)r.xp=40;f.env.REGAL_DELIVERY_BATCH_ROUTES=JSON.stringify(f.batches);
@@ -178,14 +179,14 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
    if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
    if(k==='./characters/database')return {connect:()=>({store:async()=>store})};
    const real=require(path.join(base,k));
-   if(['./vehicles/shared-activities','./jobs/directory','./jobs/warehouse','./jobs/transport-session','./driving-school/session','./jobs/construction-session','./inventory'].includes(k))return {...real,install:(m,o)=>{
+   if(['./vehicles/shared-activities','./jobs/directory','./jobs/warehouse','./jobs/transport-session','./driving-school/session','./jobs/construction-session','./inventory','./vehicles/dealer-adapter'].includes(k))return {...real,install:(m,o)=>{
     const adapter=real.install(m,{...o,now:()=>clock,schedule,pause:async ms=>{clock+=ms;client?.render();}});
     return k==='./jobs/construction-session'?{...adapter,refreshMaterial(p){postSpawn=adapter.refreshMaterial(p);return postSpawn;}}:adapter;
    }};
    return real;
  }});
  assert.deepEqual(warnings,[]);assert.equal(events.get('playerEnterVehicle').length,1);assert.equal(peds.size,15);
- for(const name of ['regal:jobs:request','regal:jobs:officeStart','regal:delivery:batchStart','regal:delivery:batchFinish','regal:school:officeStart','regal:inventory:requestOpen','regal:construction:start','regal:construction:pickup','regal:construction:build'])assert.ok(events.has(name),name);
+ for(const name of ['regal:jobs:request','regal:jobs:officeStart','regal:delivery:batchStart','regal:delivery:batchFinish','regal:school:officeStart','regal:inventory:requestOpen','regal:construction:start','regal:construction:pickup','regal:construction:build','regal:dealer:open'])assert.ok(events.has(name),name);
  let request=0;
  const invoke=async(ns,action,...args)=>{clock+=1200;const key='t'+(++request);for(const cb of events.get(ns+action)||[])await cb(p,key,...args);
    const res=out.findLast(o=>o.args[0]===key&&o.name===ns+(ns==='regal:jobs:'&&action!=='request'?'officeResult':ns==='regal:school:'?'officeResult':'result'));return res&&JSON.parse(res.args[1]);};
@@ -222,7 +223,7 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
    // Invoke the real production spawn callback, then emit the selected
    // notification at the same boundary as characters/session.js.
    spawnSelected(p,{id,firstName:'Анна',lastName:'Север'},{owner:'fixture'});
-   selected=true;client.emit('regal:characters:state','{"status":"selected"}');
+   selected=true;client.emit('regal:characters:state',JSON.stringify({status:'selected',characterId:id}));
    for(let n=0;!postSpawn&&n<100;n++)await new Promise(r=>setImmediate(r));
    assert.ok(postSpawn,'real post-selection refresh');await postSpawn;
    p.position=position;const hud=client.browser('hud');assert.ok(hud);
@@ -231,7 +232,11 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  const hud=()=>client.state('hud','regal:hud:context').construction;
  const officeUI=()=>client.state('construction-office','regal:constructionOfficeUI:state');
  const action=async(name)=>{assert.equal(hud().action,name);await client.press();await client.tick();};
- clock+=1200;await enterClient(building.office);
+ clock+=1200;await enterClient(dealerPoint);
+ assert.equal(client.state('hud','regal:hud:context').dealer,true);await client.press();const dealerBrowser=client.browser('dealer');assert.ok(dealerBrowser);
+ client.emit('browserDomReady',dealerBrowser);const gen=dealerBrowser.calls.find(a=>a[0]==='regal:dealerUI:bind')[1];client.emit('regal:dealerUI:ready',gen);await client.tick(1150);
+ const dealerState=JSON.parse(dealerBrowser.calls.findLast(a=>a[0]==='regal:dealerUI:state')[2]);assert.equal(dealerState.kind,'offers');assert.deepEqual(dealerState.offers,[]);assert.equal(dealerState.balance,'0');
+ client.emit('regal:dealerUI:close',gen);await client.tick();assert.equal(dealerBrowser.destroyed,true);p.position=building.office;await client.tick(1200);
  await client.press(0x72);assert.ok(client.browser('jobs'));client.emit('regal:jobsUI:ready');
  assert.equal(client.state('jobs','regal:jobsUI:state').construction.uniform,true);
  client.emit('regal:jobsUI:mark','construction');assert.deepEqual(client.waypoints,[[building.office.x,building.office.y]]);await client.tick();

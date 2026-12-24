@@ -120,5 +120,6 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     return {kind:state.kind,reward:state.reward,near:closeToPoint(),route:routeSet};
   }
   sample.interact=interact;
+  sample.near=closeToPoint;
   return sample;
 };

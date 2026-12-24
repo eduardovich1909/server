@@ -1,6 +1,6 @@
 'use strict';
-// Closed adapter contract, deliberately not installed by production boot until
-// the native client, focus, mixed topology and in-game acceptance are ready.
+// Closed adapter contract: boot is opt-in only on a validated private test
+// profile with installed neighbours. Released flags remain disabled.
 const {createDealerSession}=require('./dealer-session');
 const {options}=require('./dealer-profile');
 const NS='regal:dealer:',INTERVAL=1000;

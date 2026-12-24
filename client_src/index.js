@@ -2,10 +2,10 @@
 // RAGE resolves client requires from the client_packages root.
 // One lock per modal. Defer release until render so consecutive screens share focus.
 const modals=new Set();
-let locked=false, hudVisibility=()=>{},builderPrompt=null;
+let locked=false, hudVisibility=()=>{},builderPrompt=null,dealerPrompt=null;
 function focusMenu(name,open) {
   if(!open){modals.delete(name);return;}
-  modals.add(name);builderPrompt=null;
+  modals.add(name);builderPrompt=null;dealerPrompt=null;
   if(locked)return;
   locked=true;
   mp.gui.chat.activate?.(false);
@@ -40,11 +40,14 @@ const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
-// One native E binding: preserve arrival/office/school/delivery priority.
+const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createSession:require('./regal/dealer-client.js')});
+// One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   if(locked)return;
   if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&nearSchool())nearSchool.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();
   else if(!nearGarage()&&builderPrompt&&Date.now()-builderPrompt.at<=500&&construction.interaction()===builderPrompt.action){const action=builderPrompt.action;builderPrompt=null;construction.interact(action);}
+  else if(sampleCourier.near())sampleCourier.interact();
+  else if(!nearGarage()&&dealerPrompt&&Date.now()-dealerPrompt.at<=500&&dealer.interaction()===dealerPrompt.action){const action=dealerPrompt.action;dealerPrompt=null;dealer.interact(action);}
   else sampleCourier.interact();
 });
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
@@ -62,7 +65,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   };
   let contextTimer=null, lastContext=null;
   function drawContext() {
-    builderPrompt=null;
+    builderPrompt=null;dealerPrompt=null;
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
       const local=sampleLocal(),welcome=!!nearWelcome(),garage=!!nearGarage(),deliveryOffice=!!nearOffice(),schoolOffice=!!nearSchool();
@@ -75,19 +78,22 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
       const publicBuilder=builder&&['pickup','carrying','building','paid','error','offShift'].includes(builder.kind)?
         {kind:builder.kind,distance:builder.distance,progress:builder.progress,reward:builder.reward,xp:builder.kind==='paid'?builder.xp:undefined,
          completed:builder.completed,nextPickup:builder.nextPickup,code:builder.code,action}:undefined;
+      const courier=sampleCourier();
+      const dealerAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()?dealer.interaction():null;
       const current=JSON.stringify({...local,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
-        delivery,courier:sampleCourier(),construction:publicBuilder});
+        delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
         lastContext=current;
       }
       if(publicBuilder&&['officeOpen','pickup','build'].includes(action))builderPrompt={action,at:Date.now()};
+      if(dealerAction)dealerPrompt={action:dealerAction,at:Date.now()};
     } catch (_) { resetHud(); }
   }
 
   function resetHud() {
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;builderPrompt=null;construction.suspendPresentation();
+    hud=null; hudReady=false; snapshot=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);
