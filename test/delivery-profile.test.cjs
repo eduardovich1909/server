@@ -410,3 +410,57 @@ test('standalone boot registers builder only for an explicitly valid profile; di
   const failed=boot(env);assert.equal(failed.events.has('regal:construction:start'),false);assert.equal(failed.peds.size,0);
  }
 });
+
+const dealer=require('../packages/rp/vehicles/dealer-adapter');
+const dealerEnv=(env,point)=>({...env,REGAL_DEALER_ENABLED:'1',REGAL_DEALER_LOCATIONS:JSON.stringify([{id:'premium',point,models:['blista']}])});
+test('closed dealer accepts validated mixed configuration and rejects every reserved interaction and checkpoint',()=>{
+ const f=fixture(),b=builder(f),safe=xyz(2500,1000);
+ const good=dealer.options(dealerEnv(f.env,safe),f.config);assert.ok(good);assert.deepEqual(good[0].point,safe);
+ for(const p of [f.office,f.pickup,...f.routes.map(r=>r.dropoff),...f.batches.flatMap(g=>g.routes.map(r=>r.dropoff)),...f.service.map(r=>r.bay.slot),...f.school.map(r=>r.bay.kiosk),...f.school.map(r=>r.bay.slot),...f.school.flatMap(r=>r.points),b.office,b.pickup,b.site]){
+  const point=xyz(p.x,p.y);assert.equal(dealer.options(dealerEnv(f.env,point),f.config),null,JSON.stringify(point));
+ }
+ assert.equal(dealer.options(dealerEnv(f.env,xyz(f.school[0].points[2].x+10)),f.config),null);
+ assert.ok(dealer.options(dealerEnv(f.env,xyz(f.school[0].points[2].x+10.01)),f.config));
+ assert.equal(dealer.options(dealerEnv(f.env,xyz(b.site.x+8,b.site.y)),f.config),null);
+ assert.ok(dealer.options(dealerEnv(f.env,xyz(b.site.x+8.01,b.site.y)),f.config));
+});
+test('dealer accepts individually valid walking delivery, motor delivery, school or standalone construction',()=>{
+ const f=fixture(),b=builder(f),safe=xyz(2500,1000);
+ const buildOnly=standaloneEnv(f.env);
+ assert.ok(dealer.options(dealerEnv(buildOnly,safe),f.config));assert.equal(dealer.options(dealerEnv(buildOnly,b.site),f.config),null);
+ const schoolOnly=Object.fromEntries(Object.entries(f.env).filter(([k])=>!/^REGAL_(DELIVERY|CONSTRUCTION|SHARED_ACTIVITIES)/.test(k)));
+ assert.ok(dealer.options(dealerEnv(schoolOnly,safe),f.config));assert.equal(dealer.options(dealerEnv(schoolOnly,f.school[0].points[1]),f.config),null);
+ const motor=Object.fromEntries(Object.entries(f.env).filter(([k])=>!/^REGAL_(DRIVING_SCHOOL|CONSTRUCTION|SHARED_ACTIVITIES)/.test(k)));
+ assert.ok(dealer.options(dealerEnv(motor,safe),f.config));assert.equal(dealer.options(dealerEnv(motor,f.service[0].bay.slot),f.config),null);
+ const walk={...motor,REGAL_DELIVERY_TRANSPORT_ENABLED:'0',REGAL_DELIVERY_CITY_ENABLED:'0',REGAL_DELIVERY_FRAGILE_ENABLED:'0',REGAL_DELIVERY_BATCH_ENABLED:'0',REGAL_DELIVERY_RECIPIENT_NPC_ENABLED:'0',REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify(f.routes.slice(0,2))};
+ assert.ok(dealer.options(dealerEnv(walk,safe),f.config));assert.equal(dealer.options(dealerEnv(walk,f.pickup),f.config),null);
+});
+test('dealer refuses partial or inconsistent active profiles without registering events or accessing storage',()=>{
+ const f=fixture();builder(f);const safe=xyz(2500,1000);
+ for(const patch of [{REGAL_SHARED_ACTIVITIES_ENABLED:'0'},{REGAL_DRIVING_SCHOOL_ENABLED:'0'},{REGAL_DELIVERY_ORDERS_ENABLED:'0'},{REGAL_DELIVERY_TRANSPORT_ENABLED:'0'},{REGAL_DELIVERY_OFFICE_POINT:'{}'},{REGAL_DELIVERY_BATCH_ROUTES:'[]'},{REGAL_CONSTRUCTION_ROUTES:'[]'},{REGAL_DRIVING_SCHOOL_ROUTES:'[]'},{REGAL_DELIVERY_TRANSPORT_BAYS:'[]'},{REGAL_DELIVERY_UNIFORM_COMPONENTS:'[]'},{REGAL_COURIER_ENABLED:'1'},{REGAL_DRIVING_SCHOOL_ENABLED:'maybe'}]){
+  const env=dealerEnv({...f.env,...patch},safe);assert.equal(dealer.options(env,f.config),null,JSON.stringify(patch));
+  assert.equal(dealer.install({events:{add(){throw Error('must not register');}}},{env,config:f.config,getStore:()=>{throw Error('must not read');}}),null);
+ }
+ const only={...dealerEnv(standaloneEnv(f.env),safe),REGAL_CONSTRUCTION_ENABLED:'0',REGAL_CONSTRUCTION_MATERIAL_ENABLED:'1'};assert.equal(dealer.options(only,f.config),null);
+});
+test('closed mixed dealer install only registers contract and publishes confirmed dealer points; no initialization',()=>{
+ const f=fixture(),b=builder(f),safe=xyz(2500,1000);let reads=0;
+ f.env.REGAL_GARAGE_ENABLED='1';f.env.REGAL_GARAGE_BAY=JSON.stringify({kiosk:xyz(2700,1000),slot:xyz(2720,1000),heading:90,dimension:0});
+ const env=dealerEnv(f.env,safe),handlers=new Map(),calls=[];
+ const player={call:(...args)=>calls.push(args)},stranger={call(){throw Error('not authorized');}};
+ const view=dealer.install({events:{add:(name,fn)=>handlers.set(name,fn)}},{env,config:f.config,getStore:()=>{reads++;throw Error('must not initialize');},getContext:p=>p===player?{owner:'fixture',characterId:'1'}:null});
+ assert.ok(view);assert.deepEqual([...handlers.keys()],['regal:dealer:open','regal:dealer:buy','regal:dealer:settle','regal:dealer:close','playerQuit']);
+ view.announce(stranger);view.announce(player);assert.deepEqual(calls,[['regal:dealer:points',[JSON.stringify([{id:'premium',point:safe}])]]]);assert.equal(reads,0);
+ assert.equal(dealer.options(dealerEnv(f.env,xyz(2708,1000)),f.config),null);
+ assert.equal(dealer.options(dealerEnv(f.env,xyz(2730,1000)),f.config),null);
+ assert.ok(dealer.options(dealerEnv(f.env,xyz(2730.01,1000)),f.config));
+ assert.equal(dealer.options(dealerEnv(f.env,b.site),f.config),null);
+});
+test('dealer point clearance uses dimension and true 3D separation, not a fictional map',()=>{
+ const f=fixture(),safe=xyz(2500,1000),schoolOnly=Object.fromEntries(Object.entries(f.env).filter(([k])=>!/^REGAL_(DELIVERY|CONSTRUCTION|SHARED_ACTIVITIES)/.test(k)));
+ schoolOnly.REGAL_DRIVING_SCHOOL_ROUTES=JSON.stringify(f.school.map(r=>({...r,bay:{...r.bay,dimension:1},points:r.points.map(p=>({...p,dimension:1}))})));
+ assert.ok(dealer.options(dealerEnv(schoolOnly,f.school[0].points[1]),f.config));
+ assert.ok(dealer.options(dealerEnv(f.env,{...f.school[0].points[2],z:41}),f.config));
+ assert.equal(dealer.options(dealerEnv(f.env,{...f.school[0].points[2],z:40}),f.config),null);
+ assert.ok(dealer.options(dealerEnv(f.env,safe),f.config));
+});

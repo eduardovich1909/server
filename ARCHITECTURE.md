@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: совместимость конфигураций
+
+`dealer-profile.js` — единый чистый parser/reservations для адаптера, использует подтверждённые options всех включённых рабочих режимов. Standalone trial/garage/office/warehouse/service/school/construction и явно валидный shared profile; orphan flags и ошибки парсеров fail-closed. Резервирует 8 м от spawn/взаимодействий, 10 м от native slot/экзаменационных checkpoint в одинаковом dimension, расстояние 3D. Не строит дорогу между контрольными точками и не подменяет приёмку в GTA или подтверждение реально установленных адаптеров при будущем boot. Не меняет сами профили, не читает БД/активы, production registration отсутствует.
+
 ## Автосалон: закрытый адаптер
 
 `dealer-adapter.js` устанавливается только явным вызовом `install` с проверенным env/config, не из текущего boot. `REGAL_DEALER_ENABLED=false`, отдельная regal_test, без QA. Проверка пересечений native point со spawn/trial/garage; mixed full work/school fail-closed до отдельной интеграции. События принимают только корреляцию, dealer ID и серверные токены; одна pending на выбранного персонажа и 1 с между запросами. Generation = open requestId: точное close инвалидирует snapshot/guard, stale close не закрывает новое окно, новый open требует явного close, quit отзывает context и поздний ответ. Settlement вне точки остаётся read-only. Никаких default offer, UI или реальных координат.
