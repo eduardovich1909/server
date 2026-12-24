@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
+  "phase": "done",
   "task": "Автосалон: общий E, HUD и закрытый boot",
-  "detail": "PR №102: 496 тестов, Chromium четыре разрешения; CI точного коммита в работе. Флаг false.",
-  "updatedAt": "2026-12-24T18:06:46.084Z"
+  "detail": "PR №102 в main: 496 тестов, CI PostgreSQL/Node 14, Chromium 4 разрешения. Далее профиль сцены, превью и камера; магазин закрыт.",
+  "updatedAt": "2026-12-24T18:09:24.760Z"
 }
