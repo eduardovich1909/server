@@ -15,7 +15,7 @@ function install(mp,{env,config,getStore,getContext,now=Date.now}){
   const identity=p=>{try{const c=retired.has(p)?null:getContext(p);return c&&typeof c.owner==='string'&&c.owner.length>=1&&c.owner.length<=128&&typeof c.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(c.characterId)&&Number(c.characterId)<=2147483647?{owner:c.owner,characterId:c.characterId}:null;}catch(_){return null;}};
   const session=createDealerSession({locations,getStore,getContext:identity,now});
   const keyOf=c=>JSON.stringify([c.owner,c.characterId]);
-  const shape=(action,args)=>requestId(args[0])&&(action==='open'?args.length===2&&dealerId(args[1]):action==='buy'?args.length===3&&hex(args[1])&&hex(args[2]):args.length===2&&hex(args[1]));
+  const shape=(action,args)=>requestId(args[0])&&(action==='open'?args.length===2&&dealerId(args[1]):action==='buy'?args.length===3&&hex(args[1])&&hex(args[2]):action==='recover'?args.length===1:args.length===2&&hex(args[1]));
   async function handle(action,p,args){
     if(!shape(action,args))return;
     const c=identity(p);if(!c)return;
@@ -45,7 +45,7 @@ function install(mp,{env,config,getStore,getContext,now=Date.now}){
       if(!same(c,identity(p))&&states.get(p)===state){session.close(p);states.delete(p);}
     }
   }
-  for(const action of ['open','buy','settle'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  for(const action of ['open','buy','settle','recover','ack'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   // The client must send the exact open request id, even before its response.
   // An old close cannot close a new generation; close is never a DB action.
   mp.events.add(NS+'close',(p,...args)=>{

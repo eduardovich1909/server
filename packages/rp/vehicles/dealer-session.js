@@ -3,7 +3,7 @@
 // dealers, prices, coordinates, flags, native entities or CEF in this module.
 const {randomBytes}=require('crypto');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
-const {preparePurchase,listOffers,purchaseAt,readDealerReceipt}=require('./purchase');
+const {preparePurchase,listOffers,purchaseAt,readDealerReceipt,readPendingDealerReceipt,acknowledgeDealerReceipt}=require('./purchase');
 const {readCash}=require('../economy/cash');
 const ID=/^[a-z][a-z0-9_-]{0,31}$/,MODEL=/^[a-z][a-z0-9_]{0,31}$/,HEX=/^[0-9a-f]{32}$/;
 const token=()=>randomBytes(16).toString('hex'),isToken=v=>typeof v==='string'&&HEX.test(v);
@@ -48,6 +48,8 @@ function createDealerSession({locations:raw,getStore,getContext,now=Date.now}){
     sessions.set(p,s);lastOpen.set(p,{identity:c,time});inFlight.add(key);
     try{
       const db=await connection();if(!current(p,s))return {code:'denied'};
+      const recovery=await readPendingDealerReceipt(db,c.owner,c.characterId);if(!current(p,s))return {code:'denied'};
+      if(recovery.code!=='none')return {code:recovery.code==='pendingReceipt'?'recoveryRequired':'denied'};
       const balance=await readCash(db,c.owner,c.characterId);if(balance===null||!current(p,s))return {code:'denied'};
       const rows=await listOffers(db,dealer.models);if(!current(p,s))return {code:'denied'};
       const offers=rows.map(({model,label,price})=>{const quoteId=token();s.quotes.set(quoteId,Object.freeze({model,price}));return {quoteId,model,label,price};});
@@ -68,6 +70,21 @@ function createDealerSession({locations:raw,getStore,getContext,now=Date.now}){
       const s=sessions.get(p);if(s&&same(s.identity,c)&&s.chosen===quoteId)s.result='purchased';
       return {code:'settled',receipt};
     }catch(_){return {code:'unknown'};}
+  }
+  async function recover(p,...extra){
+    if(extra.length)return {code:'invalid'};const c=identity(p);if(!c)return {code:'denied'};
+    try{const store=await getStore();if(!same(identity(p),c))return {code:'denied'};
+      const result=await readPendingDealerReceipt(store.connection,c.owner,c.characterId);
+      return same(identity(p),c)?result:{code:'denied'};
+    }catch(_){return {code:'unknown'};}
+  }
+  async function ack(p,quoteId,...extra){
+    if(extra.length||!isToken(quoteId))return {code:'invalid'};const c=identity(p);if(!c)return {code:'denied'};
+    const key=actor(c);if(inFlight.has(key))return {code:'busy'};inFlight.add(key);
+    try{const store=await getStore();if(!same(identity(p),c))return {code:'denied'};
+      const result=await acknowledgeDealerReceipt(store.connection,c.owner,c.characterId,quoteId,()=>same(identity(p),c));
+      return same(identity(p),c)?result:{code:'unknown'};
+    }catch(_){return {code:'unknown'};}finally{inFlight.delete(key);}
   }
   async function buy(p,sessionId,quoteId,...extra){
     if(extra.length||!isToken(sessionId)||!isToken(quoteId))return {code:'invalid'};
@@ -91,6 +108,6 @@ function createDealerSession({locations:raw,getStore,getContext,now=Date.now}){
     }catch(_){return {code:'unknown'};}
     finally{s.busy=false;inFlight.delete(key);}
   }
-  return {open,buy,settle,close:p=>sessions.delete(p)};
+  return {open,buy,settle,recover,ack,close:p=>sessions.delete(p)};
 }
 module.exports={normalizeLocations,createDealerSession};

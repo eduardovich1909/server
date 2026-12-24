@@ -78,6 +78,24 @@ test('real PostgreSQL: competing purchases commit at most one debit per funded o
     assert.equal((await d.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases WHERE order_key=$1',['purchase:dealer:'+quote])).rows[0].n,1);
     assert.equal((await d.query('SELECT count(*)::int AS n FROM regal_cash_ledger WHERE operation_key=$1',['purchase:dealer:'+quote])).rows[0].n,1);
     assert.equal((await listOwned(d,'david',david)).vehicles.length,1);
+    // New process can discover the receipt without its exact local token.
+    const recovered=await separate.recover(native);assert.equal(recovered.code,'pendingReceipt');assert.equal(recovered.quoteId,quote);
+    const ack=createDealerSession({...opts,getStore:async()=>({connection:d})});assert.equal((await ack.ack(native,quote)).code,'acknowledged');assert.equal((await ack.ack(native,quote)).code,'acknowledged');assert.deepEqual(await separate.recover(native),{code:'none'});
+    // Two separately opened offers on different PostgreSQL pools, both
+    // affordable: the row lock and durable pending receipt allow only one.
+    const erin=(await a.create('erin','dealer-receipt-e','Елена','Волкова')).id;
+    await applyCash(c,{owner:'erin',characterId:erin,operationKey:'fixture:credit:erin',source:'fixture:grant',delta:'200'});
+    const e1={...native},e2={...native},eopts={locations:opts.locations,getContext:p=>p===e1||p===e2?{owner:'erin',characterId:erin}:null};
+    const left=createDealerSession({...eopts,getStore:async()=>({connection:c})}),right=createDealerSession({...eopts,getStore:async()=>({connection:d})});
+    const [l,r]=await Promise.all([left.open(e1,'fixture'),right.open(e2,'fixture')]);assert.equal(l.code,'offers');assert.equal(r.code,'offers');
+    const results=await Promise.all([left.buy(e1,l.sessionId,l.offers[0].quoteId),right.buy(e2,r.sessionId,r.offers[0].quoteId)]);
+    assert.deepEqual(results.map(x=>x.code).sort(),['purchased','recoveryRequired']);assert.equal(await readCash(c,'erin',erin),'140');assert.equal((await listOwned(d,'erin',erin)).vehicles.length,1);
+    const full=await right.recover(e2);assert.equal(full.code,'pendingReceipt');assert.equal(full.receipt.balanceAfter,'140');
+    // Lose the acknowledgement after its commit. Only visibility changes;
+    // another session observes none and a repeated exact ack is harmless.
+    let loseAck=true;const uncertain=createDealerSession({...eopts,getStore:async()=>({connection:{query:(...args)=>c.query(...args),tx:async fn=>{const out=await c.tx(fn);if(loseAck){loseAck=false;throw Error('ack lost');}return out;}}})});
+    assert.equal((await uncertain.ack(e1,full.quoteId)).code,'unknown');assert.deepEqual(await right.recover(e2),{code:'none'});assert.equal((await right.ack(e2,full.quoteId)).code,'acknowledged');assert.equal((await left.settle(e1,full.quoteId)).code,'settled');
+    assert.equal(await readCash(c,'erin',erin),'140');assert.equal((await listOwned(d,'erin',erin)).vehicles.length,1);
 
   }finally{await Promise.all([x.close(),y.close()]);}
   const restart=connect(url,config);

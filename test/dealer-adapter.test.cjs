@@ -82,3 +82,9 @@ test('closed actual server and native client bridges reconcile committed purchas
  handlers.get('regal:characters:state')(JSON.stringify({status:'selected',characterId:f.a}));f.adapter.announce(f.p);assert.equal(native.interact('premium'),true);await flush();assert.equal(native.sample().kind,'offers');focus=true;advance(1150);lose=true;assert.equal(native.choose('blista'),true);await flush();assert.equal(await readCash(f.c,'alice',f.a),'900');
  advance(8100);await flush();assert.equal(native.sample().kind,'purchased');assert.equal(native.sample().receipt.balanceAfter,'900');assert.equal(calls.filter(r=>r[0]===ns+'buy').length,1);assert.equal(calls.filter(r=>r[0]===ns+'settle').length,1);assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
 });
+test('closed events discover previous receipt without token and explicitly acknowledge only selected owner',async t=>{
+ const f=await fixture(t);await f.emit('open',f.p,'r1','premium');const v=f.last(f.p),q=v.offers[0].quoteId;f.advance(1000);await f.emit('buy',f.p,'b1',v.sessionId,q);assert.equal(f.last(f.p).code,'purchased');f.emit('playerQuit',f.p);f.duplicate.position=point(500);
+ const count=f.access();await f.emit('recover',f.duplicate,'r2',q);await f.emit('ack',f.duplicate,'a1','bad');assert.equal(f.access(),count);
+ await f.emit('recover',f.q,'r3');assert.equal(f.last(f.q).code,'none');f.advance(1000);await f.emit('ack',f.q,'a2',q);assert.equal(f.last(f.q).code,'denied');
+ await f.emit('recover',f.duplicate,'r4');const found=f.last(f.duplicate);assert.equal(found.code,'pendingReceipt');assert.equal(found.quoteId,q);assert.equal(found.receipt.balanceAfter,'900');f.advance(1000);await f.emit('ack',f.duplicate,'a3',q);assert.equal(f.last(f.duplicate).code,'acknowledged');f.advance(1000);await f.emit('recover',f.duplicate,'r5');assert.equal(f.last(f.duplicate).code,'none');assert.equal(await readCash(f.c,'alice',f.a),'900');
+});

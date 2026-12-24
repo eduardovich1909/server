@@ -75,6 +75,17 @@
 `node --test test/dealer-client.test.cjs test/dealer-adapter.test.cjs`: native doubles и сквозной actual server adapter/PGlite с потерянным `p.call` после commit, один debit/ownership, correlated exact settle. Это не GTA, CEF или подтверждение рыночных цен.
 
 
+## Долговременное восстановление квитанции (сервер)
+
+Миграция 56 (`056_dealer_receipt_ack.sql`) additive: nullable `dealer_acknowledged_at` и partial index старейшей неподтверждённой dealer purchase. Исторический receipt, debit, владение и цена не меняются, прежние dealer записи остаются unacknowledged. `preparePurchase` применяет 48/56 идемпотентно под прежним advisory lock, только закрытый тестовый вызов. Exact `settle` сохраняет старую SELECT-only семантику независимо от ack.
+
+`regal:dealer:recover(requestId)` → `{code:'pendingReceipt',quoteId,receipt}` старейшей подтверждённой покупки, либо `{code:'none'}` только для существующего выбранного owner/character без такой записи. Без токена/позиции, SQL SELECT-only, schema/read failure → unknown. На новой DB до lazy prepare не утверждает none. `open` после prepare отказывает `recoveryRequired`, если есть pending. Новый exact dealer order под lock character проверяет pending после exact replay и до debit: даже два пула/сессии с заранее выданными offers не покупают дважды до ack. Generic trusted purchase с другими keys без изменений.
+
+`regal:dealer:ack(requestId,quoteId)` → `{code:'acknowledged'}` только точная квитанция текущего owner/character; явное подтверждение после отображения, не при получении/таймауте/автоматически. Транзакция под тем же row lock и selected guard изменяет только timestamp видимости; повтор уже подтверждённого токена reader-only внутри lock. Потеря ответа ack → read recover или exact idempotent ack по намерению, не buy. Ошибка/отсутствие токена не означает отказ покупки. Следующий native клиент должен показать восстановленный receipt, запретить новую покупку пока ack не подтверждён, не сохранять credentials и не раскрыть другому персонажу; нынешний client ещё не интегрирован. Реальная GTA и данные отдельно, boot не установлен, флаг false.
+
+Проверки `node --test test/dealer-offer-session.test.cjs test/dealer-adapter.test.cjs test/vehicle-purchase.test.cjs` на PGlite: upgrade 48→56 в disposable fixture, owner scoping, потеря токена, ack rollback и replay, конкурирующие offers. `test/vehicle-purchase-postgres.test.cjs` в CI проверяет разные pools, один дебет при двух доступных офферах, потерю ack после commit и unchanged receipt.
+
+
 ## Временный транспорт (учебный и служебный)
 
 `createTemporaryFleet(mp,{catalog,getContext,now,limit})` — приватный, общий для процесса RAGE:MP реестр временных машин, не личное владение и не покупка. Каталог 1–32 server-only записей `{id,model,bay,maxSeconds}` с проверенным киоском/площадкой/heading/dimension и моделью, 30–86400 с; лимит 1–256 (64 по умолчанию). `allocate(player,key)` принимает только доверенный ключ; вызывающий адаптер **обязан** проверить права/ранг/назначение. Реестр проверяет текущий выбранный персонаж, здоровье/положение пешком у киоска, свободную площадку, ограничение и единственное назначение на персонажа/игрока; использует нативные `mp.vehicles.new` и `joaat`, не записывает машину в личный реестр.
