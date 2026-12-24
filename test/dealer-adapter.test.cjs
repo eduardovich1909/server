@@ -72,3 +72,13 @@ test('selected identity changes mid-read; no old snapshot or old quote becomes a
  const pending=f.emit('open',f.p,'r1','premium');await began;f.setContext({owner:'bob',characterId:f.b});release();await pending;assert.equal(f.p.calls.length,0);
  await f.emit('open',f.p,'r2','premium');assert.equal(f.last(f.p).code,'offers');assert.equal(f.last(f.p).balance,'0');
 });
+test('closed actual server and native client bridges reconcile committed purchase after lost native response',async t=>{
+ const f=await fixture(t),handlers=new Map(),calls=[],tasks=[];let time=1000,focus=false,lose=false;
+ const mp={players:{local:{...f.p,isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,fn),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.p,...args)));}},gui:{cursor:{get visible(){return focus;}}},game:{ui:{isPauseMenuActive:()=>false}}};
+ const native=require('../client_packages/regal/dealer-client')(mp,{now:()=>time,isMenuOpen:()=>focus,ownsFocus:()=>focus});
+ f.p.call=(event,args)=>{if(lose&&event===ns+'result'){lose=false;return;}handlers.get(event)?.(...args);};
+ const flush=async()=>{while(tasks.length)await Promise.all(tasks.splice(0));};
+ const advance=ms=>{time+=ms;f.advance(ms);native.sample();};
+ handlers.get('regal:characters:state')(JSON.stringify({status:'selected',characterId:f.a}));f.adapter.announce(f.p);assert.equal(native.interact('premium'),true);await flush();assert.equal(native.sample().kind,'offers');focus=true;advance(1150);lose=true;assert.equal(native.choose('blista'),true);await flush();assert.equal(await readCash(f.c,'alice',f.a),'900');
+ advance(8100);await flush();assert.equal(native.sample().kind,'purchased');assert.equal(native.sample().receipt.balanceAfter,'900');assert.equal(calls.filter(r=>r[0]===ns+'buy').length,1);assert.equal(calls.filter(r=>r[0]===ns+'settle').length,1);assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
+});

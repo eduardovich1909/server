@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: закрытый native client bridge
+
+Не подключённый в bundle/entry `dealer-client.js`: строгие DTO, native selected character, explicit 4 м/health/dimension/on foot/chat/pause/focus, conservative TTL от отправки (часы клиента не обязаны совпадать с сервером). Один коррелированный pending, общий throttle 1150 мс, точное close generation, повтор close только перед следующим явным open. No automatic buy retry. Unknown quote остаётся в ограниченной памяти по character между auth reset без показа другим персонажам, до трёх exact settle с backoff, затем explicit Retry; при полном перезапуске токен не сохраняется. Модель/цена receipt сравниваются с frozen intent, balance только подтверждённый; отсутствие receipt не значит отказ. Перед реальным запуском требуется durable recovery, trusted focus/CEF/boot и GTA.
+
 ## Автосалон: совместимость конфигураций
 
 `dealer-profile.js` — единый чистый parser/reservations для адаптера, использует подтверждённые options всех включённых рабочих режимов. Standalone trial/garage/office/warehouse/service/school/construction и явно валидный shared profile; orphan flags и ошибки парсеров fail-closed. Резервирует 8 м от spawn/взаимодействий, 10 м от native slot/экзаменационных checkpoint в одинаковом dimension, расстояние 3D. Не строит дорогу между контрольными точками и не подменяет приёмку в GTA или подтверждение реально установленных адаптеров при будущем boot. Не меняет сами профили, не читает БД/активы, production registration отсутствует.
