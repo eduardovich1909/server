@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL DELIVERY: восстановление выданных заказов
+
+Гейт batchEnabled относится к регистрации batchStart/предложениям, не к чтению и finish уже выданного пакета. Warehouse activeShift не зависит от наличия fleet; sync/finish опираются на сохранённые заказы, выдача по прежнему требует exact assignment, fragile — native proof, обязательный NPC — точную проверку. После истечения слоты удаляются без денег/XP, возврат моторной смены только с подтверждённой службой.
+
 ## REGAL DELIVERY: достоверный диспетчер
 
 Диспетчер читает rank-only через progression.readRank (общий paid XP query, миграция 50 достаточна, без лицензий). При успешном transport.describe нет второго чтения, при недоступном адаптере/describe — подтверждённый ранг с transportAvailable:false и все права/assignment false. Частичная ошибка не отменяет подтверждённый report. Native CEF валидирует диапазон rank/XP, неизвестную мутацию переводит в notReady до нового E.

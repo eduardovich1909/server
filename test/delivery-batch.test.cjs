@@ -142,3 +142,62 @@ test('physical recipients gate the entire batch issue and only the selected unpa
  n.entities.set(second.id,second);p.position=batch.jobs[1].destination;
  assert.equal((await invoke('batchFinish','second',batch.batchId,batch.jobs[1].jobId)).code,'paid');assert.equal(await readCash(c,'alice',a),'300');
 });
+
+test('warehouse recovers frozen ordinary and batch orders after fleet or batch catalog disappears, without new issuance',async t=>{
+ const {c,a,shift,assigned,age,earn}=await fixture(t);await earn(400,3);
+ const group={id:'senior_batch',routes:items().map((i,n)=>({...i.route,address:'Пункт '+(n+1)}))};
+ const base={pickup:point(0),routes:[{...route(1),id:'normal',type:'documents',address:'Стенд'}],batchEnabled:true,batches:[group]};
+ let service={hasAssignment:(p,id,mode)=>id===shift.shiftId&&mode==='scooter'},tick=1000,animations=0,owner='alice';
+ const events=new Map(),output=[],p={health:100,dimension:0,position:point(0),playAnimation(){animations++;},stopAnimation(){},call:(name,args)=>{if(name==='regal:delivery:result')output.push(JSON.parse(args[1]));}};
+ const install=warehouse=>{events.clear();require('../packages/rp/jobs/warehouse').install({events:{add:(name,fn)=>events.set(name,fn)}},{warehouse,getStore:async()=>({connection:c}),getContext:q=>q===p?{owner,characterId:a}:null,getService:()=>service,now:()=>tick,pause:async()=>{},schedule:()=>{}});};
+ const invoke=async(action,...args)=>{tick+=1100;await events.get('regal:delivery:'+action)(p,...args);return output.at(-1);};
+ install(base);
+ const ordinary=(await invoke('start','issue-ordinary','normal')).job;await age(ordinary.jobId);
+ service=null;const resumed=await invoke('sync','fleet-lost');assert.equal(resumed.code,'active');assert.equal(resumed.job.jobId,ordinary.jobId);
+ p.position=ordinary.destination;const paid=await invoke('finish','paid-ordinary',ordinary.jobId);assert.equal(paid.code,'paid');assert.equal(paid.pickup,undefined);
+ assert.equal((await invoke('finish','replay-ordinary',ordinary.jobId)).code,'replayed');
+ p.position=point(0);assert.equal((await invoke('open','fleet-lost-open')).code,'transportRequired');
+ assert.equal((await invoke('start','fleet-lost-issue','normal')).code,'transportRequired');
+ assert.equal((await invoke('batchStart','fleet-lost-batch',group.id)).code,'transportRequired');
+ service={hasAssignment:assigned};
+ const batch=(await invoke('batchStart','issue-batch',group.id)).batch;assert.equal(batch.jobs.length,3);
+ const [first,second,third]=batch.jobs;
+ for(const j of batch.jobs)await age(j.jobId);
+ p.position=third.destination;assert.equal((await invoke('batchFinish','paid-third',batch.batchId,third.jobId)).code,'paid');
+ await age(second.jobId,901);
+ service=null;install({...base,batchEnabled:false,batches:[]});
+ assert.equal(events.has('regal:delivery:batchStart'),false);
+ const restored=await invoke('sync','catalog-off');assert.equal(restored.code,'batch');assert.equal(restored.batch.paid,1);assert.equal(restored.batch.expired,1);
+ assert.equal(restored.batch.jobs.length,1);assert.equal(restored.batch.jobs[0].address,'Адрес по GPS');assert.equal(restored.batch.jobs[0].reward,first.reward);
+ p.position=first.destination;owner='bob';assert.equal((await invoke('batchFinish','wrong-owner',batch.batchId,first.jobId)).code,'offShift');owner='alice';
+ assert.equal((await invoke('batchFinish','wrong-batch',id(999),first.jobId)).code,'denied');
+ assert.equal((await invoke('batchFinish','expired-second',batch.batchId,second.jobId)).code,'expired');
+ assert.equal((await invoke('batchFinish','replay-third',batch.batchId,third.jobId)).code,'replayed');
+ assert.equal((await invoke('batchFinish','paid-first',batch.batchId,first.jobId)).code,'paid');
+ assert.equal((await invoke('batchFinish','replay-first',batch.batchId,first.jobId)).code,'replayed');
+ assert.equal(animations,3);assert.equal(await readCash(c,'alice',a),'400');assert.equal(await parcels.professionXp(c,'alice',a),'430');
+ assert.equal((await snapshot(c,'alice',a)).items.length,0);
+ assert.equal(await parcels.activeBatch(c,'alice',a,shift.shiftId),null);
+ assert.equal((await invoke('sync','still-shift')).code,'transportRequired');
+ p.position=point(0);assert.equal((await invoke('open','no-fleet')).code,'transportRequired');
+ // Neither recovery nor expired orders authorize a fake native return.
+ assert.equal((await endVehicleShift(c,shift,{authorize:assigned,returned:()=>false})).code,'returnRequired');
+ const ended=await endVehicleShift(c,shift,{authorize:assigned,returned:assigned});assert.equal(ended.report.deliveries,4);assert.equal(ended.report.earned,'400');
+});
+
+test('unavailable service does not turn a saved fragile order into an ordinary payout; expiry still removes the parcel',async t=>{
+ const {c,a,shift,assigned,age,earn}=await fixture(t);await earn(100,3);
+ const input={...shift,jobId:id(40)},terms={...route(2),type:'fragile'};
+ assert.equal((await parcels.startParcel(c,input,terms,at(point(0)),assigned,false,()=>true)).code,'started');
+ await age(input.jobId);
+ let tick=1000,animations=0;const events=new Map(),output=[],p={health:100,dimension:0,position:terms.dropoff,playAnimation(){animations++;},stopAnimation(){},call:(name,args)=>{if(name==='regal:delivery:result')output.push(JSON.parse(args[1]));}};
+ const settings={pickup:point(0),routes:[{...route(1),id:'normal',type:'documents',address:'Стенд'}]};
+ require('../packages/rp/jobs/warehouse').install({events:{add:(name,fn)=>events.set(name,fn)}},{warehouse:settings,getStore:async()=>({connection:c}),getContext:()=>({owner:'alice',characterId:a}),getService:()=>null,now:()=>tick,pause:async()=>{},schedule:()=>{}});
+ const invoke=async(action,...args)=>{tick+=1100;await events.get('regal:delivery:'+action)(p,...args);return output.at(-1);};
+ const active=await invoke('sync','fragile');assert.equal(active.code,'active');assert.equal(active.job.type,'fragile');
+ assert.equal((await invoke('finish','unobserved',input.jobId)).code,'monitorRequired');assert.equal(animations,0);
+ assert.equal((await snapshot(c,'alice',a)).items.length,1);
+ await age(input.jobId,901);assert.equal((await invoke('sync','expired')).code,'transportRequired');
+ assert.equal((await invoke('finish','expired-replay',input.jobId)).code,'expired');
+ assert.equal((await snapshot(c,'alice',a)).items.length,0);assert.equal(await readCash(c,'alice',a),'100');assert.equal(await parcels.professionXp(c,'alice',a),'100');
+});
