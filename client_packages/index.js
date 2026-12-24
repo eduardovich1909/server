@@ -227,17 +227,18 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
   let parcels=new Set(), parcelPending=null, expectedParcels=undefined, lastRead=-Infinity;
+  let snapshotReady=false, retryAt=null, retryRemaining=0;
   const parcelId=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
   let groundEnabled=false, ground=null, queued=null, lastGround=-Infinity;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
   function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
   function deliver(raw){
-    if(ready)browser.call(ui+'state',raw);
+    if(ready){try{browser.call(ui+'state',raw);}catch(_){close();}}
     else buffered=raw;
   }
   function close() {
     cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;buffered=null;
-    parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;delivery?.watchInventory?.(null);
+    parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
     const notify=groundEnabled;groundEnabled=false;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
@@ -245,16 +246,32 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       ownsCursor=false;
     }
   }
-  function request(action,...args){
-    if(parcelPending || !browser || (!ready && action!=='read') || pending || queued!==null) return;
+  function failure(key,raw=JSON.stringify({status:'error'})){
+    if(!browser||pending!==key)return;
+    cancel();pending=null;ground=null;parcels.clear();snapshotReady=false;
+    // The operation may have committed even if the reply was lost. Never
+    // repeat it. At most two fresh, correlated read-only requests recover.
+    retryAt=retryRemaining>0?now()+(retryRemaining===2?1000:2000):null;
+    deliver(raw);
+  }
+  function transmit(action,args){
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
-    pending=key; cancel();if(action==='read')lastRead=now();
-    timer=setTimeout(()=>{if(browser && pending===key){pending=null;ground=null;parcels.clear();deliver(JSON.stringify({status:'error'}));}},8000);
-    mp.events.callRemote(ns+action,key,...args);
+    pending=key;cancel();if(action==='read')lastRead=now();
+    timer=setTimeout(()=>failure(key),8000);
+    try {
+      if(action==='read'&&snapshotReady&&ready)browser.call(ui+'refreshing','{}');
+      mp.events.callRemote(ns+action,key,...args);
+    } catch (_) {failure(key);}
+  }
+  function request(action,...args){
+    if(parcelPending || !browser || (!ready && action!=='read') || pending || queued!==null || action!=='read'&&!snapshotReady)return;
+    retryAt=null;retryRemaining=2;
+    if(action==='read'&&now()-lastRead<150){retryAt=lastRead+150;return;}
+    transmit(action,args);
   }
   function read(){request('read');}
   function refreshParcels(){
-    if(!browser||pending||parcelPending||queued!==null||expectedParcels===undefined)return;
+    if(!browser||!snapshotReady||pending||parcelPending||queued!==null||retryAt!==null||expectedParcels===undefined)return;
     const ids=expectedParcels;
     if(ids!==null&&ids.length===parcels.size&&ids.every(id=>parcels.has(id))){expectedParcels=undefined;return;}
     // Initial snapshot and sync can arrive almost together. Do not have a
@@ -265,7 +282,12 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   function watchParcels(ids){
     if(!browser)return;expectedParcels=ids;refreshParcels();
   }
-  mp.events.add('render',refreshParcels);
+  mp.events.add('render',()=>{
+    if(browser&&!pending&&!parcelPending&&queued===null&&retryAt!==null&&now()>=retryAt){
+      retryAt=null;if(retryRemaining>0){retryRemaining--;transmit('read',[]);}
+    }
+    refreshParcels();
+  });
   mp.events.add(ui+'move',(v,a,b)=>{
     if(typeof v!=='string' || !/^(?:0|[1-9][0-9]{0,18})$/.test(v) || !Number.isInteger(a) || !Number.isInteger(b) ||
       a<1 || b<1 || a>100 || b>100 || a===b)return;
@@ -354,6 +376,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     cancelLoad();ready=true;
     if(buffered!==null){
       const raw=buffered;buffered=null;deliver(raw);
+      if(browser&&snapshotReady&&pending)try{browser.call(ui+'refreshing','{}');}catch(_){close();}
     }
   });
   mp.events.add(ui+'retry',()=>{if(ready)read();});
@@ -365,8 +388,10 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(!browser || typeof raw!=='string' || raw.length>25000)return;
     let msg;try{msg=JSON.parse(raw);}catch{return;}
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
-    if(msg.status==='ready' && (!Array.isArray(msg.items) || msg.items.length>100))return;
-    parcels=new Set(msg.status==='ready'?msg.items.filter(i=>i?.item==='delivery_parcel'&&i.quantity===1&&parcelId(i.parcelJobId)).map(i=>i.parcelJobId):[]);
+    if(msg.status==='error'){failure(pending,raw);return;}
+    if(!Array.isArray(msg.items)||msg.items.length>100)return;
+    snapshotReady=true;retryAt=null;retryRemaining=0;
+    parcels=new Set(msg.items.filter(i=>i?.item==='delivery_parcel'&&i.quantity===1&&parcelId(i.parcelJobId)).map(i=>i.parcelJobId));
     ground=null;
     if(groundEnabled && msg.status==='ready' && revision(msg.version) && msg.ground?.status==='ready' &&
       Array.isArray(msg.ground.items) && msg.ground.items.length<=30 && msg.ground.items.every(item=>dropId(item?.dropId))){

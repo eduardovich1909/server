@@ -9,7 +9,7 @@ function page() {
     addEventListener(k,f){(this.events??={})[k]=f;},focus(){if(document.activeElement!==this){document.activeElement=this;this.events?.focus?.();}}};}
   const mp={events:{add:(k,f)=>handlers[k]=f},trigger:(...a)=>sent.push(a)};
   vm.runInNewContext(fs.readFileSync(path.join(dir,'app.js'),'utf8'),{document,window:{mp}});
-  return {nodes,events,sent,document,state:v=>handlers['regal:inventoryUI:state'](JSON.stringify(v))};
+  return {nodes,events,sent,document,state:v=>handlers['regal:inventoryUI:state'](JSON.stringify(v)),refresh:()=>handlers['regal:inventoryUI:refreshing']?.(),parcelResult:v=>handlers['regal:inventoryUI:parcelResult'](JSON.stringify(v))};
 }
 const water={slot:1,item:'water',label:'Вода',quantity:2};
 const ready=(p,items=[water],other={})=>p.state({status:'ready',items,version:'2',canMove:true,...other});
@@ -135,4 +135,20 @@ test('an authoritative removal closes an open parcel card and returns focus to t
  assert.equal(p.document.activeElement,p.nodes.slots.children[3]);assert.equal(p.nodes.count.textContent,'1 / 100');
  assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:parcelCancel']);
  action(p,1,'dragstart');action(p,4,'drop');assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:move','3',1,4]);
+});
+
+test('a passive snapshot refresh blocks CEF mutations until the confirmed new revision',()=>{
+ const p=page();ready(p);action(p,1,'dragstart');p.refresh();
+ assert.equal(p.nodes.slots.attrs['aria-busy'],'true');action(p,2,'drop');action(p,1,'click');action(p,2,'click');assert.equal(p.sent.length,1);
+ ready(p,[water],{version:'3'});action(p,1,'dragstart');action(p,2,'drop');assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:move','3',1,2]);
+});
+
+test('a confirmed parcel route is temporarily disabled during refresh and remains disabled when the parcel is removed',()=>{
+ const p=page(),parcel={slot:4,item:'delivery_parcel',label:'Запечатанная посылка',quantity:1,parcelJobId:'a'.repeat(32)};
+ ready(p,[parcel]);action(p,4,'focus');p.nodes['parcel-info'].events.click();p.parcelResult({jobId:parcel.parcelJobId,status:'ready',address:'Адрес'});
+ assert.equal(p.nodes['parcel-route'].disabled,false);p.refresh();assert.equal(p.nodes['parcel-route'].disabled,true);
+ const n=p.sent.length;p.nodes['parcel-route'].events.click();assert.equal(p.sent.length,n);
+ ready(p,[parcel],{version:'3'});assert.equal(p.nodes['parcel-route'].disabled,false);
+ p.refresh();ready(p,[],{version:'4'});assert.equal(p.nodes['parcel-overlay'].hidden,true);
+ p.nodes['parcel-route'].events.click();assert.equal(p.sent.at(-1)[0],'regal:inventoryUI:parcelCancel');
 });
