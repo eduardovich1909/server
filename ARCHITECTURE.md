@@ -1,8 +1,12 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: восстановление на native клиенте
+
+Явный open (lazy schema prepare) с recoveryRequired закрывает поколение и запускает SELECT-only recover, без попытки новой покупки. Отказ recoveryRequired на buy снимает лишь этот exact intent; неизвестный buy остаётся exact settle. PendingReceipt валидируется по полной DTO и scoped correlation, скрытый receiptToken используется только explicit acknowledge в живом trusted focus; dismiss снимает лишь ошибку. Close сохраняет pending recover/ack/read, смена identity очищает представление; server pending переживает restart. Unknown ack (throw/timeout/invalid) инициирует максимум три чтения, ручной retryRecovery после лимита; same pending требует явного ack снова, none разрешает новый явный open, другая pending — отображение её собственной DTO. При одинаковом токене меняющиеся поля отказ. Никаких автоматических ack, buy, credentials, UI/boot или мутаций в render.
+
 ## Автосалон: долговременная серверная recovery
 
-Миграция 56 добавляет nullable timestamp подтверждения и partial index существующих dealer receipt, старые записи остаются неизменными и требуют просмотра. `readPendingDealerReceipt` — owner-scoped SELECT oldest pending (или none для существующего выбранного character); no token/no purchase mutation. Под тем же lock `regal_characters` `purchaseWithGuard` после exact replay блокирует второй новый dealer order до явного `ack`. `acknowledgeDealerReceipt` проверяет exact order/owner/current до и после update; idempotent, не трогает ledger, ownership, price или historical settlement. Cross-pool сериализация, lost ack сверяется чтением. Remote recover/ack закрытого adapter; существующий client ещё не использует, boot off. Ошибка schemas/read не доказывает отсутствия покупки.
+Миграция 56 добавляет nullable timestamp подтверждения и partial index существующих dealer receipt, старые записи остаются неизменными и требуют просмотра. `readPendingDealerReceipt` — owner-scoped SELECT oldest pending (или none для существующего выбранного character); no token/no purchase mutation. Под тем же lock `regal_characters` `purchaseWithGuard` после exact replay блокирует второй новый dealer order до явного `ack`. `acknowledgeDealerReceipt` проверяет exact order/owner/current до и после update; idempotent, не трогает ledger, ownership, price или historical settlement. Cross-pool сериализация, lost ack сверяется чтением. Remote recover/ack закрытого adapter; клиентская интеграция в следующем срезе (см. выше), boot off. Ошибка schemas/read не доказывает отсутствия покупки.
 
 ## Автосалон: закрытый native client bridge
 

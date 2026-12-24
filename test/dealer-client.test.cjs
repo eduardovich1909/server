@@ -45,3 +45,37 @@ test('invalid offers cannot expose data or send a purchase even before next rend
   const f=setup();assert.equal(f.s.interact(),true);f.reply(invalid);f.focus(true);f.advance(1300);assert.equal(f.s.choose('blista'),false);assert.equal(f.requests.filter(r=>r[0]===NS+'buy').length,0);
  }
 });
+test('restart discovers old receipt on explicit showroom entry; only focused acknowledgement clears it',()=>{
+ const f=setup();assert.equal(f.s.interact(),true);f.reply({code:'recoveryRequired'});assert.equal(f.s.sample().kind,'recovering');f.advance(1150);assert.deepEqual(f.requests.at(-1).slice(0,1),[NS+'recover']);assert.equal(f.requests.at(-1).length,2);
+ f.reply({code:'pendingReceipt',quoteId,receipt});assert.deepEqual(f.s.sample(),{kind:'purchased',receipt,near:false});
+ f.s.close();f.s.dismiss();f.advance(1150);assert.equal(f.s.sample().kind,'purchased');assert.equal(f.s.interact(),false);assert.equal(f.s.acknowledge(),false);f.focus(true);
+ assert.equal(f.s.acknowledge('fake'),false);assert.equal(f.s.acknowledge(),true);assert.deepEqual(f.requests.at(-1).slice(2),[quoteId]);assert.equal(f.s.sample().kind,'acknowledging');assert.equal(f.s.acknowledge(),false);
+ f.reply({code:'acknowledged'});assert.equal(f.s.sample().kind,'idle');assert.equal(f.requests.filter(r=>r[0]===NS+'ack').length,1);assert.equal(f.requests.filter(r=>r[0]===NS+'buy').length,0);
+ f.focus(false);f.advance(1150);assert.equal(f.s.interact(),true);
+});
+test('lost acknowledgement is read-only recovery, late replies and invalid data never clear confirmation',()=>{
+ const f=setup();opened(f);f.s.choose('blista');f.reply({code:'purchased',receipt});f.advance(1150);assert.equal(f.s.acknowledge(),true);const ack=f.requests.at(-1)[1];
+ f.s.close();f.focus(false);f.advance(8100);assert.equal(f.requests.at(-1)[0],NS+'recover');f.reply({code:'acknowledged'},ack);
+ for(let i=0;i<3;i++){f.reply({code:'pendingReceipt',quoteId,receipt:{...receipt,price:'0'}});f.advance(1150);}
+ assert.equal(f.s.sample().kind,'recoveryUnknown');assert.deepEqual(f.s.sample().receipt,receipt);assert.equal(f.s.interact(),false);
+ assert.equal(f.s.retryRecovery(),true);f.reply({code:'pendingReceipt',quoteId,receipt});assert.equal(f.s.sample().kind,'purchased');assert.equal(f.requests.filter(r=>r[0]===NS+'ack').length,1);
+ f.focus(true);f.advance(1150);assert.equal(f.s.acknowledge(),true);f.reply({code:'unknown'});f.advance(1150);f.reply({code:'none'});assert.equal(f.s.sample().kind,'idle');assert.equal(f.requests.filter(r=>r[0]===NS+'buy').length,1);
+});
+test('recoveryRequired on buy is a denial of that intent and discovers the prior independent receipt',()=>{
+ const f=setup();opened(f);f.s.choose('blista');f.reply({code:'recoveryRequired'});f.advance(1150);
+ const old='d'.repeat(32),previous={vehicle:{id:'9',model:'futo',label:'Futo'},price:'200',balanceAfter:'800'};
+ assert.equal(f.requests.at(-1)[0],NS+'recover');f.reply({code:'pendingReceipt',quoteId:old,receipt:previous});assert.equal(f.s.sample().kind,'purchased');assert.deepEqual(f.s.sample().receipt,previous);f.advance(1150);assert.equal(f.s.acknowledge(),true);assert.deepEqual(f.requests.at(-1).slice(2),[old]);assert.equal(f.requests.filter(r=>r[0]===NS+'settle').length,0);
+});
+test('late discovery or acknowledgement cannot reveal or clear another selected character state',()=>{
+ const f=setup();f.s.interact();f.reply({code:'recoveryRequired'});f.advance(1150);const key=f.requests.at(-1)[1];f.select('2');f.announce();f.reply({code:'pendingReceipt',quoteId,receipt},key);assert.equal(f.s.sample().kind,'idle');assert.equal(f.s.acknowledge(),false);
+ f.select('1');f.announce();f.s.interact();f.reply({code:'recoveryRequired'});f.advance(1150);f.reply({code:'pendingReceipt',quoteId,receipt});f.focus(true);f.advance(1150);f.s.acknowledge();const ack=f.requests.at(-1)[1];f.select('2');f.focus(false);f.announce();f.reply({code:'acknowledged'},ack);assert.equal(f.s.sample().kind,'idle');assert.equal(f.s.sample().receipt,undefined);
+});
+test('failed ack transport keeps the receipt until an authenticated recovery, never repeats a write',()=>{
+ const f=setup();opened(f);f.s.choose('blista');f.reply({code:'purchased',receipt});f.advance(1150);f.fail('ack');assert.equal(f.s.acknowledge(),true);f.fail(null);f.advance(1150);assert.equal(f.requests.at(-1)[0],NS+'recover');f.reply({code:'pendingReceipt',quoteId,receipt});assert.equal(f.s.sample().kind,'purchased');
+ f.p.health=0;f.advance(1150);assert.equal(f.s.acknowledge(),false);f.p.health=100;f.focus(false);assert.equal(f.s.acknowledge(),false);assert.equal(f.requests.filter(r=>r[0]===NS+'ack').length,1);
+});
+test('discovery cannot equate missing schema or malformed token with no pending receipt',()=>{
+ const f=setup();f.s.interact();f.reply({code:'recoveryRequired'});f.advance(1150);f.reply({code:'unknown'});f.advance(1150);f.reply({code:'pendingReceipt',quoteId:'bad',receipt});f.advance(1150);f.reply({code:'denied'});f.advance(1150);
+ assert.equal(f.s.sample().kind,'recoveryUnknown');assert.equal(f.s.interact(),false);assert.equal(f.s.acknowledge(),false);assert.equal(f.s.retryRecovery(),true);
+ f.reply({code:'none'});assert.equal(f.s.sample().kind,'idle');assert.equal(f.requests.filter(r=>r[0]===NS+'open').length,1);assert.equal(f.requests.filter(r=>r[0]===NS+'ack').length,0);
+});

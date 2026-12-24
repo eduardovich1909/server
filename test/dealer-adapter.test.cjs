@@ -88,3 +88,21 @@ test('closed events discover previous receipt without token and explicitly ackno
  await f.emit('recover',f.q,'r3');assert.equal(f.last(f.q).code,'none');f.advance(1000);await f.emit('ack',f.q,'a2',q);assert.equal(f.last(f.q).code,'denied');
  await f.emit('recover',f.duplicate,'r4');const found=f.last(f.duplicate);assert.equal(found.code,'pendingReceipt');assert.equal(found.quoteId,q);assert.equal(found.receipt.balanceAfter,'900');f.advance(1000);await f.emit('ack',f.duplicate,'a3',q);assert.equal(f.last(f.duplicate).code,'acknowledged');f.advance(1000);await f.emit('recover',f.duplicate,'r5');assert.equal(f.last(f.duplicate).code,'none');assert.equal(await readCash(f.c,'alice',f.a),'900');
 });
+test('fresh native process discovers committed purchase, lost ack is read-only and new offer waits for explicit action',async t=>{
+ const f=await fixture(t);await f.emit('open',f.p,'r1','premium');const offer=f.last(f.p),quote=offer.offers[0].quoteId;f.advance(1150);f.p.call=()=>{throw Error('lost purchase response');};
+ await f.emit('buy',f.p,'b1',offer.sessionId,quote);assert.equal(await readCash(f.c,'alice',f.a),'900');f.emit('playerQuit',f.p);f.advance(1150);
+ const handlers=new Map(),calls=[],tasks=[];let time=100000,focus=false,lose=false;
+ const mp={players:{local:{...f.duplicate,isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,fn),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.duplicate,...args)));}},gui:{cursor:{get visible(){return focus;}}},game:{ui:{isPauseMenuActive:()=>false}}};
+ const native=require('../client_packages/regal/dealer-client')(mp,{now:()=>time,isMenuOpen:()=>focus,ownsFocus:()=>focus});
+ f.duplicate.call=(event,args)=>{if(lose&&event===ns+'result'){lose=false;return;}handlers.get(event)?.(...args);};
+ const flush=async()=>{while(tasks.length)await Promise.all(tasks.splice(0));};
+ const advance=ms=>{time+=ms;f.advance(ms);native.sample();};
+ handlers.get('regal:characters:state')(JSON.stringify({status:'selected',characterId:f.a}));f.adapter.announce(f.duplicate);
+ assert.equal(native.interact('premium'),true);await flush();assert.equal(native.sample().kind,'recovering');advance(1150);await flush();assert.equal(native.sample().kind,'purchased');assert.equal(native.sample().receipt.balanceAfter,'900');
+ assert.equal(native.sample().receipt.quoteId,undefined);assert.equal(native.interact(),false);assert.equal(native.acknowledge(),false);focus=true;advance(1150);
+ lose=true;assert.equal(native.acknowledge(),true);await flush();assert.equal(native.sample().kind,'acknowledging');
+ native.close();focus=false;advance(8100);await flush();assert.equal(native.sample().kind,'idle');
+ assert.equal(calls.filter(r=>r[0]===ns+'buy').length,0);assert.equal(calls.filter(r=>r[0]===ns+'ack').length,1);assert.equal(calls.filter(r=>r[0]===ns+'recover').length,2);assert.equal(calls.filter(r=>r[0]===ns+'open').length,1);
+ advance(1150);assert.equal(native.interact('premium'),true);await flush();assert.equal(native.sample().kind,'offers');assert.equal(native.sample().balance,'900');
+ assert.equal(await readCash(f.c,'alice',f.a),'900');assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
+});
