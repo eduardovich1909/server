@@ -65,5 +65,5 @@ module.exports=function installOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
  // Native HUD sampling continues to be the caller's job. While this modal
  // owns focus, keep result/readiness/expiry live with a bounded 10Hz check.
  mp.events.add('render',()=>{if(browser&&now()-lastFrame>=100){lastFrame=now();sample();}});
- return Object.freeze({sample,near:()=>!browser&&session.near(),interaction:()=>browser?null:session.interaction(),interact:expected=>!browser&&session.interact(expected)});
+ return Object.freeze({sample,suspendPresentation:()=>session.suspendPresentation(),resumePresentation:()=>session.resumePresentation(),near:()=>!browser&&session.near(),interaction:()=>browser?null:session.interaction(),interact:expected=>!browser&&session.interact(expected)});
 };

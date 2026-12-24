@@ -12,7 +12,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  const xp=v=>integer(v,1,100000);
  const statuses=(d)=>({uniformStatus:['worn','available','unavailable'].includes(d.uniformStatus)?d.uniformStatus:undefined,materialStatus:['published','inactive','hidden','unavailable'].includes(d.materialStatus)?d.materialStatus:undefined});
  let office=null,selected=false,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
- let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false;
+ let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,presentation=true;
  const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
  const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
  const alive=()=>{try{return selected&&!!office&&Number.isFinite(mp.players.local.health)&&mp.players.local.health>0&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
@@ -51,7 +51,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  function reset(){office=null;selected=false;wasAlive=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
  function route(){
   const target=state?.task?.site||state?.pickup;
-  if(!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
+  if(!presentation||!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
   if(blip&&!same(blipPoint,target))clearRoute();
   if(!blip&&now()-retry>=3000){
    retry=now();try{blip=mp.blips.new(1,new mp.Vector3(target.x,target.y,target.z),{name:state.task?'Строительство • Участок':'Строительство • Материалы',color:1,shortRange:false,dimension:target.dimension});blipPoint=target;}catch(_){clearRoute();}
@@ -169,5 +169,5 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
    ...(build?{progress:Math.min(1,Math.max(0,(now()-build.at)/build.durationMs))}:{}),
    ...statuses(state)};
  }
- return Object.freeze({sample,near,interaction,interact,choose,atOffice:()=>at(office),closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
+ return Object.freeze({sample,near,interaction,interact,choose,suspendPresentation:()=>{presentation=false;clearRoute();retry=-Infinity;},resumePresentation:()=>{presentation=true;},atOffice:()=>at(office),closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
 };

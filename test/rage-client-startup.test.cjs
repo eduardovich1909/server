@@ -89,14 +89,14 @@ test('packaged opt-in native material handler is passive and installs without ex
 });
 
 test('packaged entry exposes one E only for current rendered builder action and keeps prior input priorities',()=>{
- const handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[];
+ const handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[],blips=[];
  let time=100000;
  class Clock extends Date{static now(){return time}}
  const office={x:0,y:0,z:0,dimension:0},pickup={...office,x:20},site={...office,x:40};
  const local={health:100,position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
  const mp={events:{add(k,f){handlers.set(k,[...(handlers.get(k)||[]),f]);},callRemote(...a){remote.push(a)}},players:{local},
   keys:{bind(k,up,f){keys.set(k,[...(keys.get(k)||[]),f]);}},gui:{cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}},
-  game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},blips:{new(){return {handle:1,setRoute(){},destroy(){}}}},
+  game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},blips:{new(){const b={handle:1,active:false,destroyed:false,setRoute(v){this.active=v;},destroy(){this.destroyed=true;}};blips.push(b);return b;}},
   browsers:{new(url){const b={url,calls:[],destroyed:false,call(...a){this.calls.push(a)},destroy(){this.destroyed=true}};browsers.push(b);return b}}
  };
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../client_packages/index.js'),'utf8'),{mp,Date:Clock,setTimeout:()=>1,clearTimeout(){},setInterval(fn){intervals.push(fn);return intervals.length},clearInterval(){}});
@@ -122,5 +122,11 @@ test('packaged entry exposes one E only for current rendered builder action and 
  const task={taskId:'b'.repeat(32),shiftId:shift.shiftId,routeId:'wood',material:'Доски',pickup,site,reward:'150',xp:10,buildSeconds:3,remainingSeconds:60};
  reply({code:'started',task});local.position=site;tick(1200);assert.equal(context(hud).construction.action,'build');
  // If the confirmed HUD fails, no hidden E mutation is possible.
+ const route=blips.findLast(b=>b.active&&!b.destroyed);assert.ok(route);
  emit('browserLoadingFailed',hud);press();assert.equal(last()[0],'regal:construction:pickup');
+ assert.equal(route.destroyed,true,'HUD loss clears the owned construction GPS route');
+ emit('regal:hud:identity','{"v":1,"sessionId":42}');const replacement=browsers.at(-1);
+ emit('browserDomReady',replacement);tick();
+ assert.equal(context(replacement).construction.action,'build');
+ assert.ok(blips.some(b=>b!==route&&b.active&&!b.destroyed),'restored HUD recreates the route from the confirmed task');
 });

@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL CONSTRUCTION: сквозная закрытая проверка
+
+Тест test/delivery-profile.test.cjs связывает фактические client_packages/index.js и packages/rp/index.js через зарегистрированные RPC, реальный production spawn callback, виртуальный native clock и изолированный PGlite. Selection boundary, нативные entity и CEF transport подменены; SQL и серверная авторизация профессии настоящие. Reconnect — новый client VM, очистка native session и восстановление того же durable task. HUD reset удаляет только собственный GPS строителя, не сбрасывает задание; при новом подтверждённом HUD маршрут создаётся заново.
+
 ## REGAL CONSTRUCTION: рабочий HUD и E
 
 Одна native E dispatch сохраняет welcome/garage/delivery office/school/delivery priority, builder только если fresh rendered HUD action ≤500 ms и текущий session interaction exact match. После focus loss/HUD reset action invalid. construction-office-client установлен с injected bundled factory; projection only phase/distance/progress/receipt/error/action from session, no IDs/coords in HUD. Server progress() aggregates confirmed paid count for shift + career XP, receipt checked independently.

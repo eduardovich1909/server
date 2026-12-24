@@ -5,7 +5,7 @@ function setup(initial=false) {
   const handlers={},remote=[],calls=[],cursor=[],urls=[];let destroyed=0;
   const browser={call:(...a)=>calls.push(a),destroy:()=>destroyed++};
   const mp={events:{add:(name,fn)=>handlers[name]=fn,callRemote:(...a)=>remote.push(a)},browsers:{new:url=>(urls.push(url),browser)},gui:{cursor:{visible:initial,show:(...a)=>cursor.push(a)},chat:{push:()=>{}}}};
-  vm.runInNewContext(src(),{mp,console,setTimeout,clearTimeout,require:()=>()=>{}});
+  vm.runInNewContext(src(),{mp,console,setTimeout,clearTimeout,require:key=>key==='./regal/construction-office-client.js'?()=>({suspendPresentation(){},resumePresentation(){}}):()=>{}});
   return {fire:(name,...args)=>handlers[name](...args),remote,calls,cursor,urls,dead:()=>destroyed,browser};
 }
 const P='regal:characters:',U='regal:ui:';
