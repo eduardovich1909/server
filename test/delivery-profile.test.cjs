@@ -101,6 +101,22 @@ test('construction profile CLI is read-only and prints only fixed non-secret dia
   fs.writeFileSync(file,'{private-marker');const malformed=spawnSync(process.execPath,[cli,file],{env:f.env,encoding:'utf8'});assert.equal(malformed.status,1);assert.deepEqual(JSON.parse(malformed.stdout),{configReady:false,nativeAccepted:false,mode:'unknown',issues:['config-file']});assert.ok(!malformed.stdout.includes('private-marker'));
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('rank thresholds are operator-configured once, defaults only absent, invalid closed profile refused',()=>{
+ const f=fixture(),directory=require('../packages/rp/jobs/directory'),warehouse=require('../packages/rp/jobs/warehouse');
+ const cfg={courier:50,senior:80,forwarder:200};
+ const env={...f.env,REGAL_DELIVERY_RANK_THRESHOLDS:JSON.stringify(cfg)};
+ assert.deepEqual(warehouse.options(env,f.config,f.office).thresholds,cfg);
+ assert.equal(Object.isFrozen(warehouse.options(env,f.config,f.office).thresholds),true);
+ assert.deepEqual(warehouse.options(f.env,f.config,f.office).thresholds,{courier:100,senior:400,forwarder:1000});
+ assert.equal(inspect(env,f.config).configReady,true);
+ for(const raw of ['', 'null','[]','{}','{"courier":50,"senior":80,"forwarder":80}','{"courier":"50","senior":80,"forwarder":200}','{"courier":50,"senior":80,"forwarder":1000000001}','{"courier":50,"senior":80,"forwarder":200,"private":"marker"}',' '.repeat(513)]){
+  const invalid={...f.env,REGAL_DELIVERY_RANK_THRESHOLDS:raw};
+  assert.equal(directory.options(invalid,f.config),null);
+  assert.equal(warehouse.options(invalid,f.config,f.office),null);
+  assert.equal(shared.options(invalid,f.config),null);
+  const r=inspect(invalid,f.config);assert.equal(r.configReady,false);assert.ok(r.issues.includes('rank-thresholds'));assert.ok(!JSON.stringify(r).includes('marker'));
+ }
+});
 test('complete synthetic profile passes configuration only, not GTA or road acceptance',()=>{
  const {env,config}=fixture(),r=inspect(env,config);
  assert.equal(r.configReady,true);assert.equal(r.nativeAccepted,false);assert.equal(r.roadLayer,'not-configured');assert.deepEqual(r.issues,[]);
@@ -143,7 +159,8 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  await prepareParcels(c);const store=new Store(c),id=(await store.create('fixture','full-profile','Анна','Север')).id;
  const f=fixture(),building=builder(f);
  Object.assign(f.env,{REGAL_CONSTRUCTION_UNIFORM_ENABLED:'1',REGAL_CONSTRUCTION_UNIFORM_COMPONENTS:JSON.stringify([3,4,6,8,11].map(k=>[k,2,0,0])),REGAL_CONSTRUCTION_HELMET:'[12,1]',REGAL_CONSTRUCTION_MATERIAL_ENABLED:'1',REGAL_CONSTRUCTION_MATERIAL_MODELS:JSON.stringify([{routeId:'bricks',model:123456,offset:[0.2,0,-0.1],rotation:[0,80,0]}])});
- f.routes[0].xp=400;f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes);for(const r of f.batches[0].routes)r.xp=200;f.env.REGAL_DELIVERY_BATCH_ROUTES=JSON.stringify(f.batches);
+ f.env.REGAL_DELIVERY_RANK_THRESHOLDS=JSON.stringify({courier:50,senior:80,forwarder:200});
+ f.routes[0].xp=80;f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes);for(const r of f.batches[0].routes)r.xp=40;f.env.REGAL_DELIVERY_BATCH_ROUTES=JSON.stringify(f.batches);
  assert.equal(inspect(f.env,f.config).configReady,true);
  const events=new Map(),commands=new Map(),peds=new Map(),vehicles=new Map(),pulses=[],out=[],warnings=[],clothing=new Map([3,4,6,8,11].map(k=>[k,{drawable:1,texture:0,palette:0}]));
  let seq=0,clock=1000,selected=false,client=null,spawnSelected,postSpawn;const props=new Map([[0,{drawable:30,texture:1}]]),data=new Map();
@@ -175,6 +192,7 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  const office=(action,...args)=>invoke('regal:jobs:',action,...args),delivery=(action,...args)=>invoke('regal:delivery:',action,...args),build=(action,...args)=>invoke('regal:construction:',action,...args);
  assert.equal(await office('request'),undefined);selected=true;
  const listing=await office('request');assert.equal(listing.jobs[0].id,'courier');assert.deepEqual(listing.jobs[1],{id:'construction',office:building.office&&{x:building.office.x,y:building.office.y,z:building.office.z,dimension:0},uniform:true});assert.equal(events.get('regal:jobs:request').length,1);assert.equal(listing.schools.length,2);assert.equal(listing.embeddedMap,true);
+ const beforeRank=await office('officeOpen');assert.equal(beforeRank.service.rank.nextXp,'50');
  assert.equal((await office('officeStart','scooter')).code,'licenseRequired');
  // The actual packaged client talks to the actual registered server events.
  // Only the RAGE native surface, selection boundary and CEF transport are doubles.
@@ -262,7 +280,7 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  p.position=job.job.destination;assert.equal((await delivery('finish',job.job.jobId)).code,'tooSoon');
  // Advance persisted clock only in this throwaway test database.
  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.job.jobId]);
- let receipt=await delivery('finish',job.job.jobId);assert.equal(receipt.code,'paid');assert.equal(await professionXp(c,'fixture',id),'400');
+ let receipt=await delivery('finish',job.job.jobId);assert.equal(receipt.code,'paid');assert.equal(await professionXp(c,'fixture',id),'80');
  const first=receipt.receipt.reward;
  p.position=f.office;let end=await office('officeEnd',shift.shift.shiftId);assert.equal(end.code,'ended');assert.equal(end.report.earned,first);assert.equal(clothing.get(3).drawable,1);
  // Real instructor offer and school state machine using a native vehicle double.
@@ -283,8 +301,9 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
    p.vehicle=null;exam.occupants=[];await sweep();assert.equal(vehicles.size,0);
  }
  await passExam(0,'A',201);
- p.position=f.office;shift=await office('officeStart','scooter');assert.equal(shift.code,'started');assert.equal(vehicles.size,1);
- p.position=f.pickup;offers=await delivery('open');assert.ok(offers.offers.some(r=>r.scope==='city'));assert.deepEqual(offers.batches.map(g=>g.count),[3]);
+ p.position=f.office;shift=await office('officeStart','scooter');assert.equal(shift.code,'started');assert.equal(shift.service.rank.id,'senior');assert.equal(shift.service.rank.minXp,'80');assert.equal(shift.service.rank.nextXp,'200');assert.equal(vehicles.size,1);
+ p.position=f.pickup;offers=await delivery('open');assert.ok(offers.offers.some(r=>r.scope==='city'));assert.equal(offers.rank,'senior');assert.deepEqual(offers.batches.map(g=>g.count),[3]);
+ assert.equal((await delivery('batchStart','five')).code,'rankRequired');
  const started=await delivery('batchStart','three');assert.equal(started.code,'started');assert.equal(started.batch.jobs.length,3);
  const batch=started.batch;const subtotal=batch.jobs.reduce((s,j)=>s+BigInt(j.reward),0n);
  assert.equal((await snapshot(c,'fixture',id)).items.filter(s=>s.item==='delivery_parcel').length,3);
@@ -295,16 +314,16 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
    if(++count===1){
      for(const fn of events.get('playerQuit')||[])fn(p);selected=false;await sweep();assert.equal(vehicles.size,0);selected=true;
      const restored=await delivery('sync');assert.equal(restored.code,'batch');assert.equal(restored.batch.paid,1);assert.equal(restored.batch.jobs.length,2);
-     p.position=f.office;assert.equal((await office('officeRestore',shift.shift.shiftId)).code,'restored');assert.equal(vehicles.size,1);
+     p.position=f.office;const restoredShift=await office('officeRestore',shift.shift.shiftId);assert.equal(restoredShift.code,'restored');assert.equal(restoredShift.service.rank.id,'senior');assert.equal(vehicles.size,1);
    }
  }
  const final=batch.jobs[0];assert.equal((await delivery('batchFinish',batch.batchId,final.jobId)).code,'replayed');
  assert.equal((await snapshot(c,'fixture',id)).items.filter(s=>s.item==='delivery_parcel').length,0);
  p.position=f.office;end=await office('officeEnd',shift.shift.shiftId);assert.equal(end.code,'ended');assert.equal(end.report.deliveries,3);assert.equal(end.report.earned,String(subtotal));assert.equal(vehicles.size,0);
- assert.equal(await professionXp(c,'fixture',id),'1000');assert.equal(await readCash(c,'fixture',id),String(150n+BigInt(first)+subtotal));
+ assert.equal(await professionXp(c,'fixture',id),'200');assert.equal(await readCash(c,'fixture',id),String(150n+BigInt(first)+subtotal));
  assert.equal((await office('officeStart','van')).code,'licenseRequired');
  await passExam(1,'B',203);
- p.position=f.office;shift=await office('officeStart','van');assert.equal(shift.code,'started');assert.equal([...vehicles.values()][0].model,202);
+ p.position=f.office;shift=await office('officeStart','van');assert.equal(shift.code,'started');assert.equal(shift.service.rank.id,'forwarder');assert.equal(shift.service.rank.minXp,'200');assert.equal([...vehicles.values()][0].model,202);
  p.position=f.pickup;offers=await delivery('open');assert.deepEqual(offers.batches.map(g=>g.count),[3,5]);
  // Observe a continuous driver and confirmed damage in the same service vehicle.
  const fragile=await delivery('start','fragile');assert.equal(fragile.code,'started');
@@ -312,7 +331,7 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  await sweep();van.bodyHealth=850;await sweep();
  assert.ok(out.some(o=>o.name==='regal:delivery:damaged'&&o.args[0]===fragile.job.jobId));
  p.vehicle=null;van.occupants=[];assert.equal((await snapshot(c,'fixture',id)).items.filter(s=>s.item==='delivery_parcel').length,0);
- assert.equal(await readCash(c,'fixture',id),String(150n+BigInt(first)+subtotal));assert.equal(await professionXp(c,'fixture',id),'1000');
+ assert.equal(await readCash(c,'fixture',id),String(150n+BigInt(first)+subtotal));assert.equal(await professionXp(c,'fixture',id),'200');
  const five=await delivery('batchStart','five');assert.equal(five.code,'started');assert.equal(five.batch.jobs.length,5);
  const totalFive=five.batch.jobs.reduce((s,j)=>s+BigInt(j.reward),0n);
  for(const j of five.batch.jobs){
@@ -321,7 +340,7 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  }
  van.position=f.service[1].bay.slot;p.position=f.office;
  end=await office('officeEnd',shift.shift.shiftId);assert.equal(end.code,'ended');assert.equal(end.report.deliveries,5);assert.equal(end.report.earned,String(totalFive));assert.equal(vehicles.size,0);
- assert.equal(await readCash(c,'fixture',id),String(150n+BigInt(first)+subtotal+totalFive));assert.equal(await professionXp(c,'fixture',id),'1050');
+ assert.equal(await readCash(c,'fixture',id),String(150n+BigInt(first)+subtotal+totalFive));assert.equal(await professionXp(c,'fixture',id),'250');
  assert.deepEqual(warnings,[]);
 });
 

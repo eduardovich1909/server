@@ -5,7 +5,7 @@ const {options:officeOptions}=require('./directory');
 const {validRoute}=require('./courier');
 const {normalizeRates,quoteSingle,quoteBatch}=require('./pricing');
 const {activeShift}=require('./shifts');
-const {routeScope,cityDenial,readProgression}=require('./progression');
+const {routeScope,cityDenial,readProgression,rankOptions,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
 const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel}=require('./parcels');
 const {createFragileMonitor}=require('./fragile-monitor');
 const {recipientPoints,createRecipients}=require('./recipients');
@@ -63,8 +63,8 @@ function normalize(routes,office,cityEnabled=false,fragileEnabled=false,batchEna
 }
 function options(env,config,office){
   if(env?.REGAL_DELIVERY_ORDERS_ENABLED!=='1'||env.REGAL_INVENTORY_ENABLED!=='1'||env.REGAL_COURIER_ENABLED==='1'||!office)return null;
-  const configured=officeOptions(env,config);
-  if(!configured||!same(configured,office))return null;
+  const configured=officeOptions(env,config),thresholds=rankOptions(env);
+  if(!thresholds||!configured||!same(configured,office))return null;
   const raw=env.REGAL_DELIVERY_WAREHOUSE_ROUTES;
   if(typeof raw!=='string'||raw.length===0||raw.length>6144)return null;
   const cityEnabled=env.REGAL_DELIVERY_CITY_ENABLED==='1',fragileEnabled=env.REGAL_DELIVERY_FRAGILE_ENABLED==='1',batchEnabled=env.REGAL_DELIVERY_BATCH_ENABLED==='1',pricingEnabled=env.REGAL_DELIVERY_PRICING_ENABLED==='1';
@@ -76,12 +76,13 @@ function options(env,config,office){
   try{
     const settings=normalize(JSON.parse(raw),configured,cityEnabled,fragileEnabled,batchEnabled,batchEnabled?JSON.parse(groups):[],pricingEnabled,pricingEnabled?JSON.parse(rateConfig):null);
     const recipientEnabled=env.REGAL_DELIVERY_RECIPIENT_NPC_ENABLED==='1';
-    return settings&&(!recipientEnabled||recipientPoints(settings,configured))?Object.freeze({...settings,recipientEnabled,embeddedMap:env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'}):null;
+    return settings&&(!recipientEnabled||recipientPoints(settings,configured))?Object.freeze({...settings,thresholds,recipientEnabled,embeddedMap:env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'}):null;
   }catch(_){return null;}
 }
 function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
   const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true,configured?.batchEnabled===true,configured?.batches,configured?.pricingEnabled===true,configured?.rates);
-  if(!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
+  const thresholds=normalizeThresholds(configured?.thresholds===undefined?DEFAULT_THRESHOLDS:configured.thresholds);
+  if(!thresholds||!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
   const recipients=configured.recipientEnabled===true?createRecipients(mp,warehouse):null;
   const recipientReady=destination=>!recipients||recipients.available(destination);
   const routesReady=routes=>routes.every(r=>recipientReady(r.dropoff));
@@ -174,7 +175,7 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
         if(action==='open'&&!near(current())){result={code:'position'};return;}
         result=await state(db,identity,shift,assigned,p,current);
         if(action==='open'&&result.code==='ready'){
-          const profile=await readProgression(db,identity.owner,identity.characterId);
+          const profile=await readProgression(db,identity.owner,identity.characterId,thresholds);
           if(!profile||!near(current())||!assigned()){result={code:'unavailable'};return;}
           result={code:'offers',pickup:warehouse.pickup,rank:profile.rank.id,offers:warehouse.routes.filter(r=>recipientReady(r.dropoff)).filter(r=>r.type==='fragile'?!cityDenial(profile,shift.transport)&&monitor.available(p,{...identity,shiftId:shift.shiftId},shift.transport):r.scope==='local'||!cityDenial(profile,shift.transport)).map(offer),...(warehouse.batchEnabled?{batches:warehouse.batches.filter(g=>routesReady(g.routes)&&eligible(g,profile,shift)).map(batchOffer)}:{})};
         }
@@ -184,7 +185,7 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
         const ready=()=>routesReady(group.routes);if(!ready()){result={code:'recipientUnavailable'};return;}
         const input={...identity,shiftId:shift.shiftId,batchId:randomBytes(16).toString('hex')};
         const items=group.routes.map(route=>({route,jobId:randomBytes(16).toString('hex')}));
-        result=recipientResult(await startBatch(db,input,items,withRecipients(current,ready),assigned),ready);
+        result=recipientResult(await startBatch(db,input,items,withRecipients(current,ready),assigned,thresholds),ready);
         if(result.batch)result={...result,batch:decorateBatch(result.batch)};
       }else if(action==='start'){
         const r=routeById.get(arg);
@@ -195,10 +196,10 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
         if(r.type==='fragile'){
           monitor.track(p,input,shift.transport,r.maxSeconds*1000,false);
           try{
-            result=await startParcel(db,input,r,guarded,assigned,warehouse.cityEnabled,(id,s,mode)=>monitor.ready(p,id,s,mode));
+            result=await startParcel(db,input,r,guarded,assigned,warehouse.cityEnabled,(id,s,mode)=>monitor.ready(p,id,s,mode),thresholds);
             if(result.code==='started')monitor.commit(input.jobId,input.shiftId);
           }finally{if(result.code!=='started')monitor.drop(input.jobId,input.shiftId);}
-        }else result=await startParcel(db,input,r,guarded,assigned,warehouse.cityEnabled);
+        }else result=await startParcel(db,input,r,guarded,assigned,warehouse.cityEnabled,undefined,thresholds);
 
         result=recipientResult(result,ready);
         if(result.job)result={...result,job:decorate(result.job)};

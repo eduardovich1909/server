@@ -3,7 +3,7 @@
 const fs=require('fs');const path=require('path');
 const {prepareShifts}=require('./shifts');
 const {validRoute}=require('./courier');
-const {routeScope,cityDenial,readProgression,transportDenial}=require('./progression');
+const {routeScope,cityDenial,readProgression,transportDenial,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
 const {lockInventory}=require('../inventory/move');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const {applyInTransaction}=require('../economy/cash');
@@ -63,8 +63,9 @@ async function expireAttachedLocked(t,id){
   await t.query("DELETE FROM regal_inventory_slots s WHERE s.character_id=$1 AND s.parcel_job_id IN (SELECT job_id FROM regal_courier_jobs WHERE character_id=$1 AND delivery_shift_id IS NOT NULL AND state='expired')",[id]);
   if((await t.query('SELECT version FROM regal_migrations WHERE version=54')).rows.length)await closeBatchesLocked(t,id);
 }
-async function startParcel(c,input,route,current,serviceAvailable,cityEnabled=false,fragileReady){
-  if(!valid(input)||!validTerms(route)||typeof current!=='function')return {code:'invalid'};
+async function startParcel(c,input,route,current,serviceAvailable,cityEnabled=false,fragileReady,thresholds=DEFAULT_THRESHOLDS){
+  const cfg=normalizeThresholds(thresholds);
+  if(!cfg||!valid(input)||!validTerms(route)||typeof current!=='function')return {code:'invalid'};
   const r={...route,pickup:point(route.pickup),dropoff:point(route.dropoff)};
   const scope=routeScope(r,cityEnabled),fragile=r.type==='fragile';if(!scope||fragile&&typeof fragileReady!=='function')return {code:'invalid'};
   return guardedTransaction(c,async t=>{
@@ -75,7 +76,7 @@ async function startParcel(c,input,route,current,serviceAvailable,cityEnabled=fa
     if(!assigned())return {code:'transportRequired'};
     const monitored=()=>!fragile||proven(fragileReady,input.jobId,input.shiftId,shift.transport);
     if(scope==='city'||fragile){
-      const denied=cityDenial(await readProgression(t,input.owner,id),shift.transport);
+      const denied=cityDenial(await readProgression(t,input.owner,id,cfg),shift.transport);
       if(denied)return {code:denied};
     }
     if(!monitored())return {code:'monitorRequired'};
@@ -227,16 +228,16 @@ function snapshotBatchTerms(items){
 // Internal server-supplied batch only. Clients cannot supply addresses, amounts,
 // item identities, rank or assignment proof. Each successful handoff uses the
 // existing single-address cash ledger and protected parcel transaction.
-async function startBatch(c,input,items,current,serviceAvailable){
-  const list=snapshotBatchTerms(items);
-  if(!validBatch(input)||!list||typeof current!=='function'||typeof serviceAvailable!=='function')return {code:'invalid'};
+async function startBatch(c,input,items,current,serviceAvailable,thresholds=DEFAULT_THRESHOLDS){
+  const list=snapshotBatchTerms(items),cfg=normalizeThresholds(thresholds);
+  if(!cfg||!validBatch(input)||!list||typeof current!=='function'||typeof serviceAvailable!=='function')return {code:'invalid'};
   const pickup=list[0].route.pickup;
   return guardedTransaction(c,async t=>{
     const id=input.characterId;
     if(await lockInventory(t,input.owner,id)===null)return {code:'denied'};
     const shift=await activeShift(t,input);if(!shift)return {code:'denied'};
     if(shift.transport==='walk')return {code:'transportRequired'};
-    const profile=await readProgression(t,input.owner,id);
+    const profile=await readProgression(t,input.owner,id,cfg);
     if(!profile||profile.maxBatch<list.length)return {code:'rankRequired'};
     const denied=transportDenial(profile,shift.transport);if(denied)return {code:denied};
     const assigned=()=>proven(serviceAvailable,input.shiftId,shift.transport);

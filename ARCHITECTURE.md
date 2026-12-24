@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL DELIVERY: единые пороги рангов
+
+REGAL_DELIVERY_RANK_THRESHOLDS — один bounded JSON (3 строго возрастающих целых). Отсутствующий = прежний DEFAULT_THRESHOLDS; неверный explicit = отказ полного office/warehouse/shared profile. Boot передаёт warehouse.thresholds в transport-session, который использует тот же cfg для describe/service/restore/startVehicleShift; warehouse offers и transactional startParcel/startBatch используют этот cfg. Не доверяем CEF XP/рангу. Payout/active saved job не переписывается.
+
 ## REGAL CONSTRUCTION: готовность профиля к приёмке
 
 tools/check-construction-profile.cjs — только чтение: использует production domain/session/profile/combined options и существующий полный delivery preflight. Требует закрытый локальный regal_test, отключённые QA/trial/water, комплект и prop на каждый маршрут; фиксированные diagnostics без секретов, nativeAccepted всегда false.

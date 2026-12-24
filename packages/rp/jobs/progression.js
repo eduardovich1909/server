@@ -5,9 +5,17 @@ const DEFAULT_THRESHOLDS=Object.freeze({courier:100,senior:400,forwarder:1000});
 const ids=['trainee','courier','senior','forwarder'];
 const labels=['Стажёр','Курьер','Старший курьер','Экспедитор'];
 function normalizeThresholds(raw){
-  if(!raw||![raw.courier,raw.senior,raw.forwarder].every(x=>Number.isSafeInteger(x)&&x>0&&x<=1000000000)||
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==3||!['courier','senior','forwarder'].every(k=>Object.prototype.hasOwnProperty.call(raw,k))||![raw.courier,raw.senior,raw.forwarder].every(x=>Number.isSafeInteger(x)&&x>0&&x<=1000000000)||
     raw.courier>=raw.senior||raw.senior>=raw.forwarder)return null;
   return Object.freeze({courier:raw.courier,senior:raw.senior,forwarder:raw.forwarder});
+}
+// The release default is used only when the operator omitted the setting.
+// A malformed explicit override must not silently revert to easier ranks.
+function rankOptions(env){
+  const raw=env?.REGAL_DELIVERY_RANK_THRESHOLDS;
+  if(raw===undefined)return DEFAULT_THRESHOLDS;
+  if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
+  try{return normalizeThresholds(JSON.parse(raw));}catch(_){return null;}
 }
 function rankForXp(xp,raw=DEFAULT_THRESHOLDS){
   const cfg=normalizeThresholds(raw);
@@ -49,4 +57,4 @@ function cityDenial(profile,transport){
   if(!profile?.city)return 'rankRequired';
   return transportDenial(profile,transport);
 }
-module.exports={routeScope,cityDenial,DEFAULT_THRESHOLDS,normalizeThresholds,rankForXp,readProgression,transportDenial};
+module.exports={routeScope,cityDenial,DEFAULT_THRESHOLDS,normalizeThresholds,rankOptions,rankForXp,readProgression,transportDenial};

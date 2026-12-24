@@ -77,6 +77,30 @@ test('vehicle shift requires native assignment and persisted category/rank, old 
   assert.equal(end.code,'ended');assert.equal(returned,1);assert.equal(end.report.earned,'125');
   assert.equal((await endVehicleShift(c,s,{authorize:()=>true,returned:()=>{returned++;return true;}})).code,'replayed');assert.equal(returned,1);
 });
+test('stricter configured thresholds deny default-rank city, fragile, batch and van even with saved XP and real A/B rights',async t=>{
+  const {c,a,input}=await fixture(t),cfg={courier:2000,senior:3000,forwarder:4000},native={authorize:()=>true,assigned:()=>true,thresholds:cfg};
+  await earnLicense(c,a,'A');await earnLicense(c,a,'B');
+  const walk=input('a');assert.equal((await startShift(c,walk)).code,'started');
+  const earned={...walk,jobId:token('b')};assert.equal((await startParcel(c,earned,{...route,xp:1100},at(0))).code,'started');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[earned.jobId]);
+  assert.equal((await finishParcel(c,earned,at(100))).code,'paid');assert.equal((await endShift(c,walk)).code,'ended');
+  assert.equal((await readProgression(c,'alice',a)).rank.id,'forwarder');
+  assert.equal((await readProgression(c,'alice',a,cfg)).rank.id,'trainee');
+  assert.equal((await startVehicleShift(c,input('c','van'),native)).code,'rankRequired');
+  const s=input('d','scooter');assert.equal((await startVehicleShift(c,s,native)).code,'started');
+  const o={...s,jobId:token('e')};
+  assert.equal((await startParcel(c,o,{...route,type:'parcel',dropoff:point(1600)},at(0),native.assigned,true,undefined,cfg)).code,'rankRequired');
+  assert.equal((await startParcel(c,o,{...route,type:'fragile'},at(0),native.assigned,true,()=>true,cfg)).code,'rankRequired');
+  const batchItems=['1','2','3'].map((k,n)=>({jobId:token(k),route:{...route,id:'batch-'+k,type:'parcel',dropoff:point(100+n*100)}}));
+  assert.equal((await require('../packages/rp/jobs/parcels').startBatch(c,{...s,batchId:token('f')},batchItems,at(0),native.assigned,cfg)).code,'rankRequired');
+  assert.equal((await require('../packages/rp/inventory/move').snapshot(c,'alice',a)).items.length,0);
+  assert.equal(await require('../packages/rp/economy/cash').readCash(c,'alice',a),'125');
+  assert.equal((await readProgression(c,'alice',a,cfg)).xp,'1100');
+  // Normal near parcels remain available; their earned XP is not rewritten.
+  assert.equal((await startParcel(c,o,route,at(0),native.assigned,false,undefined,cfg)).code,'started');
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[o.jobId]);
+  assert.equal((await finishParcel(c,o,at(100))).code,'paid');assert.equal((await readProgression(c,'alice',a,cfg)).xp,'1105');
+});
 test('loss of assigned native transport after inserted shift and after return rolls back storage',async t=>{
   const {c,a,input}=await fixture(t);await earnLicense(c,a,'A');
   const s=input('a','scooter');let assigned=true;
@@ -178,11 +202,12 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   const {install:installOffice}=require('../packages/rp/jobs/directory');
   const {install:installWarehouse}=require('../packages/rp/jobs/warehouse');
   const transport=require('../packages/rp/jobs/transport-session');
-  const office={...point(0),heading:90},pickup=point(20),destination=point(120),r={...route,pickup,dropoff:destination,type:'documents',address:'Тестовый адрес',xp:100};
+  const office={...point(0),heading:90},pickup=point(20),destination=point(120),r={...route,pickup,dropoff:destination,type:'documents',address:'Тестовый адрес',xp:50};
   const city={...r,id:'city_parcel',type:'parcel',dropoff:point(1600),reward:'350'};
   const fragile={...r,id:'fragile_local',type:'fragile',reward:'390'};
   const batch={id:'senior_batch',routes:[1,2,3].map(n=>({...r,id:'batch_'+n,type:'parcel',address:'Пункт '+n,dropoff:point(200+n*100),reward:'100',xp:10}))};
   const longBatch={id:'forwarder_batch',routes:[1,2,3,4,5].map(n=>({...r,id:'long_'+n,type:'parcel',address:'Точка '+n,dropoff:point(900+n*100),reward:'100',xp:10}))};
+  const configuredThresholds={courier:50,senior:180,forwarder:500};
   const configs=[{id:'delivery-scooter',model:'faggio',bay:{dimension:0,kiosk:point(0),slot:point(8),heading:90},maxSeconds:120},{id:'delivery-van',model:'speedo',bay:{dimension:0,kiosk:point(0),slot:point(-8),heading:90},maxSeconds:120}];
   const events=new Map(),out=[];let service,clock=1000,sweep,observe;
   w.mp.events={add:(name,fn)=>{const prev=events.get(name)||[];events.set(name,[...prev,fn]);}};
@@ -190,11 +215,11 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   p.call=(name,args)=>out.push({name,key:args[0],value:args[1]?JSON.parse(args[1]):null});p.playAnimation=()=>{};p.stopAnimation=()=>{};
   const getStore=async()=>({connection:c}),getService=()=>service;
   const view=installOffice(w.mp,{office,getStore,getContext:w.getContext,ordersAvailable:()=>true,getService,now:()=>clock});
-  installWarehouse(w.mp,{warehouse:{pickup,routes:[r,city,fragile],cityEnabled:true,fragileEnabled:true,batchEnabled:true,batches:[batch,longBatch]},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{},schedule:fn=>{observe=fn;}});
-  service=transport.install(w.mp,{settings:configs,office,getStore,getContext:w.getContext,atOffice:view.isNear,now:()=>clock,schedule:fn=>{sweep=fn;}});
+  installWarehouse(w.mp,{warehouse:{thresholds:configuredThresholds,pickup,routes:[r,city,fragile],cityEnabled:true,fragileEnabled:true,batchEnabled:true,batches:[batch,longBatch]},getStore,getContext:w.getContext,getService,now:()=>clock,pause:async()=>{},schedule:fn=>{observe=fn;}});
+  service=transport.install(w.mp,{settings:configs,thresholds:configuredThresholds,office,getStore,getContext:w.getContext,atOffice:view.isNear,now:()=>clock,schedule:fn=>{sweep=fn;}});
   const invoke=async(ns,action,...args)=>{clock+=1100;for(const fn of events.get(ns+action)||[])await fn(p,...args);return out.at(-1)?.value;};
   const officeCall=(...args)=>invoke('regal:jobs:',...args),warehouseCall=(...args)=>invoke('regal:delivery:',...args);
-  let response=await officeCall('officeOpen','open');assert.equal(response.service.scooter,false);assert.equal(response.service.rank.id,'trainee');
+  let response=await officeCall('officeOpen','open');assert.equal(response.service.scooter,false);assert.equal(response.service.rank.id,'trainee');assert.equal(response.service.rank.nextXp,'50');
   assert.equal((await officeCall('officeStart','no-license','scooter')).code,'licenseRequired');assert.equal(w.pool.size,0);
   await earnLicense(c,a,'A');response=await officeCall('officeOpen','licensed');assert.equal(response.service.scooter,true);assert.equal(response.service.van,false);
   response=await officeCall('officeStart','start','scooter');assert.equal(response.code,'started');assert.equal(response.service.assigned,true);const s=response.shift.shiftId;
@@ -214,7 +239,7 @@ test('closed dispatcher and warehouse use the same actual fleet, deny stale shif
   assert.equal((await warehouseCall('sync','after-paid')).code,'transportRequired');
   p.position=pickup;assert.equal((await warehouseCall('start','not-assigned',r.id)).code,'transportRequired');
   p.position=office;assert.equal((await officeCall('officeRestore','stale',token('f'))).code,'denied');
-  assert.equal((await officeCall('officeRestore','restore',s)).code,'restored');assert.equal(w.pool.size,1);
+  const restored=await officeCall('officeRestore','restore',s);assert.equal(restored.code,'restored');assert.equal(restored.service.rank.id,'courier');assert.equal(w.pool.size,1);
   p.position=pickup;response=await warehouseCall('open','city-offers');assert.equal(response.rank,'courier');assert.equal(response.offers.find(o=>o.routeId===city.id).scope,'city');
   response=await warehouseCall('start','city-issue',city.id);assert.equal(response.code,'started');assert.equal(response.job.reward,'350');const cityJob=response.job.jobId;
   await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[cityJob]);
