@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## Автосалон: контролы и закрытая приёмка
+
+Editable Figma, scoped active-only rotation/zoom, browser matrix и native-double/PGlite flow готовы. Следом сценарий ручной GTA-приёмки, подтверждённая конфигурация сцены/предложений и фактические проверки; до них обычный флаг false. При отсутствии PC далее независимый проверяемый приоритет.
+
 ## Автосалон: CEF selection и локальное превью
 
 Связь current-generation CEF selection → модель/камера в bundle; сквозной isolated boot/PGlite/native doubles и Chromium проверены. Следом существующий Figma + доступные native-active controls зума и вращения, затем закрытая GTA-приёмка. Флаг false.

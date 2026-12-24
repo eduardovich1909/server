@@ -59,3 +59,8 @@ test('native zoom and model rotation are bounded, only live owned preview, no ca
 test('native release/destroy failures are bounded and permit a new explicit generation only after cleanup',()=>{
  const f=setup();f.load(true);f.preview.select('blista');f.fail('release');f.advance(100);assert.equal(f.entities.size,0);assert.equal(f.preview.status(),'cleanup');assert.equal(f.preview.select('futo'),false);f.fail(null);f.advance(250);assert.equal(f.preview.status(),'idle');assert.ok(f.preview.select('futo'));f.advance(100);assert.equal(f.preview.status(),'active');f.fail('destroyCamera');f.preview.stop();assert.equal(f.preview.status(),'cleanup');assert.equal(f.entities.size,0);f.foreign();f.fail(null);f.advance(250);assert.equal(f.preview.status(),'idle');assert.equal(f.rendering(),999);
 });
+test('control snapshot reflects an actually active owned preview and its applied changes',()=>{
+ const f=setup(),s=f.preview;assert.equal(s.controls(),null);f.load(true);s.select('blista');assert.equal(s.controls(),null);f.advance(200);
+ const initial=s.controls();assert.equal(initial.model,'blista');assert.equal(initial.angle,0);assert.ok(initial.zoom>=0&&initial.zoom<=100);
+ assert.ok(s.rotate(330));assert.ok(s.zoom(100));assert.deepEqual(s.controls(),{model:'blista',angle:330,zoom:100});f.foreign();f.advance(200);assert.equal(s.controls(),null);
+});

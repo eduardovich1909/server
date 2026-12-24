@@ -37,3 +37,13 @@ test('presentation emits only displayed row changes, independently from mutation
  f.v.move(-1);assert.equal(f.v.present(),true);assert.deepEqual(f.commands.at(-1),['preview','3','blista']);
  f.v.close();assert.equal(f.v.present(),false);
 });
+test('only native active status for the current painted selection enables camera controls',()=>{
+ const f=setup();f.draw(offer);f.v.present();assert.equal(f.v.controls(),null);assert.equal(f.v.control('right'),false);
+ assert.equal(f.v.previewStatus(JSON.stringify({selectionId:'2',model:'blista',zoom:50})),false);
+ assert.equal(f.v.previewStatus(JSON.stringify({selectionId:'1',model:'blista',zoom:50})),true);
+ assert.equal(f.v.controls().zoom,50);assert.ok(f.v.control('right'));assert.deepEqual(f.commands.at(-1),['control','1','1','blista','right']);
+ f.v.begin();assert.equal(f.v.controls(),null);assert.equal(f.v.control('in'),false);f.v.cancel();
+ f.v.move(1);f.v.present();assert.equal(f.v.controls(),null);assert.equal(f.v.previewStatus(JSON.stringify({selectionId:'1',model:'blista',zoom:50})),false);
+ assert.ok(f.v.previewStatus(JSON.stringify({selectionId:'2',model:'futo',zoom:100})));assert.equal(f.v.control('in'),false);assert.ok(f.v.control('out'));assert.deepEqual(f.commands.at(-1),['control','1','2','futo','out']);
+ assert.equal(f.v.previewStatus(JSON.stringify({selectionId:'2',model:'futo',zoom:101})),false);assert.equal(f.v.controls(),null);f.v.previewStatus('null');assert.equal(f.v.controls(),null);f.v.close();assert.equal(f.v.control('left'),false);
+});

@@ -24,6 +24,16 @@
       <button id="next" type="button" aria-label="Следующий автомобиль">›</button>
     </div>
   </section>
+  <section class="panel preview-controls" id="preview-controls" aria-label="Управление предпросмотром" hidden>
+    <div class="preview-group" role="group" aria-label="Поворот автомобиля">
+      <p class="eyebrow">ПОВОРОТ</p>
+      <div class="preview-buttons"><button id="rotate-left" type="button" aria-label="Повернуть влево">‹</button><button id="rotate-right" type="button" aria-label="Повернуть вправо">›</button></div>
+    </div>
+    <div class="preview-group" role="group" aria-label="Масштаб">
+      <p class="eyebrow">МАСШТАБ</p>
+      <div class="preview-buttons"><button id="zoom-out" type="button" aria-label="Отдалить">−</button><button id="zoom-in" type="button" aria-label="Приблизить">+</button></div>
+    </div>
+  </section>
   <section class="panel details" id="details" aria-labelledby="state-title" aria-live="polite">
     <h2 id="state-title"></h2>
     <p class="model" id="state-model" hidden></p>

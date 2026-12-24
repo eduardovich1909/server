@@ -28,10 +28,16 @@
  function set(id,value){const n=$(id);if(n.textContent!==value)n.textContent=value;}
  function field(id,value,limit){const n=$(id);n.hidden=!value;set(id,value||'');if(limit)n.classList.toggle('long',!!value&&value.length>limit);}
  let action=null,lastKind='hidden',lastPaint=null;
+ function renderControls(){
+  const c=view.controls(),n=$('preview-controls'),focused=n.contains(document.activeElement);
+  n.hidden=!c;
+  $('zoom-out').disabled=!c||c.zoom===0;$('zoom-in').disabled=!c||c.zoom===100;
+  if(focused&&(n.hidden||document.activeElement.disabled))($('primary').hidden?$('close'):$('primary')).focus({preventScroll:true});
+ }
  function render(){
   const s=view.sample(),kind=s.kind,previous=lastKind;
-  const paint=JSON.stringify({...s,...(s.remainingMs!==undefined?{remainingMs:Math.ceil(s.remainingMs/1000)}:{})});if(paint===lastPaint)return;lastPaint=paint;lastKind=kind;action=null;
-  $('shop').hidden=kind==='hidden';if(kind==='hidden')return;
+  const paint=JSON.stringify({...s,...(s.remainingMs!==undefined?{remainingMs:Math.ceil(s.remainingMs/1000)}:{})});if(paint===lastPaint){renderControls();return;}lastPaint=paint;lastKind=kind;action=null;
+  $('shop').hidden=kind==='hidden';if(kind==='hidden'){renderControls();return;}
   const receipt=s.receipt,shown=kind==='offer'||kind==='insufficient';
   const p=$('primary');$('details').classList.toggle('offer',kind==='offer');$('selection').hidden=!shown;
   set('dealer-title',receipt||['recovering','recoveryUnknown','acknowledging','purchased'].includes(kind)?'Квитанция':Object.prototype.hasOwnProperty.call(names,s.dealerId)?names[s.dealerId]:'Выбор автомобиля');
@@ -56,9 +62,10 @@
    const active=document.activeElement;
    if(active===document.body||active?.hidden||active?.disabled||active?.closest('[hidden]'))(action?p:$('close')).focus({preventScroll:true});
   }
-  view.present();
+  view.present();renderControls();
  }
  function call(method,...args){if(disposed)return;if(typeof view[method]==='function')view[method](...args);render();if(method==='close'){disposed=true;window.clearInterval(timer);}}
+ for(const [id,action] of [['rotate-left','left'],['rotate-right','right'],['zoom-out','out'],['zoom-in','in']])$(id).addEventListener('click',()=>{if(!disposed&&!$(id).disabled&&view.control(action))renderControls();});
  $('prev').addEventListener('click',()=>call('move',-1));$('next').addEventListener('click',()=>call('move',1));
  $('primary').addEventListener('click',()=>{if(action&&!$('primary').disabled)call(action);});
  $('secondary').addEventListener('click',()=>call('cancel'));
@@ -67,7 +74,7 @@
   if($('shop').hidden)return;
   if(e.repeat){if(e.key==='Enter'||e.key===' '||e.key==='Escape')e.preventDefault();return;}
   if(e.key==='Escape'){e.preventDefault();call('close');}
-  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){if(view.move(e.key==='ArrowLeft'?-1:1)){e.preventDefault();render();}}
+  else if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&!$('preview-controls').contains(document.activeElement)){if(view.move(e.key==='ArrowLeft'?-1:1)){e.preventDefault();render();}}
  });
  // The native owner binds this browser only after its exact DOM-ready event.
  // Old browser events cannot act in a newer generation. The generation is
@@ -78,6 +85,7 @@
   generation=g;send('ready');
  });
  window.mp.events.add(UI+'state',(g,raw,...extra)=>{if(current(g)&&!extra.length){view.update(raw);render();}});
+ window.mp.events.add(UI+'previewStatus',(g,raw,...extra)=>{if(current(g)&&!extra.length){view.previewStatus(raw);renderControls();}});
  window.mp.events.add(UI+'rejected',(g,id,...extra)=>{if(current(g)&&!extra.length){view.rejected(id);render();}});
  timer=window.setInterval(render,200);
 })();

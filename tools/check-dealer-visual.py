@@ -33,7 +33,7 @@ with sync_playwright() as pw:
         assert p.evaluate("getComputedStyle(document.body).backgroundColor")=="rgba(0, 0, 0, 0)"
         draw=lambda d:p.evaluate("d=>handlers['regal:dealerUI:state']('a'.repeat(32),JSON.stringify(d))",d)
         def fit():
-            for sel in [".masthead",".close",".selection",".details"]:
+            for sel in [".masthead",".close",".selection",".details",".preview-controls"]:
                 n=p.locator(sel)
                 if n.is_visible():
                     b=n.bounding_box()
@@ -57,11 +57,27 @@ with sync_playwright() as pw:
         draw({**OFFER,"remainingMs":26000});p.wait_for_timeout(250)
         assert p.evaluate("sent")==[[NS+"ready",GEN],[NS+"preview",GEN,"1","blista"]]
         shot("offer")
+        assert p.locator("#preview-controls").is_hidden()
+        status=lambda d,g=GEN:p.evaluate("([g,d])=>handlers['regal:dealerUI:previewStatus'](g,JSON.stringify(d))",[g,d])
+        status({"selectionId":"1","model":"blista","zoom":50},"b"*32);assert p.locator("#preview-controls").is_hidden()
+        status({"selectionId":"1","model":"blista","zoom":50});assert p.locator("#preview-controls").is_visible();fit()
+        a=p.locator(".selection").bounding_box();b=p.locator(".preview-controls").bounding_box();c=p.locator(".details").bounding_box()
+        assert a["x"]+a["width"]<b["x"] and b["x"]+b["width"]<c["x"]
+        shot("active-preview")
+        p.locator("#rotate-right").click();assert p.evaluate("sent.at(-1)")==[NS+"control",GEN,"1","1","blista","right"]
+        p.locator("#zoom-in").focus();p.keyboard.press("Enter");assert p.evaluate("sent.at(-1)")==[NS+"control",GEN,"2","1","blista","in"]
+        status({"selectionId":"1","model":"blista","zoom":100});assert p.locator("#zoom-in").is_disabled()
+        status(None);assert p.locator("#preview-controls").is_hidden()
+        p.evaluate("sent=sent.filter(a=>a[0]!=='regal:dealerUI:control')")
         p.locator("#next").click();assert p.locator("#vehicle").inner_text()=="Futo"
+        status({"selectionId":"1","model":"blista","zoom":50});assert p.locator("#preview-controls").is_hidden()
+        status({"selectionId":"2","model":"futo","zoom":50});assert p.locator("#preview-controls").is_visible()
         p.keyboard.press("ArrowLeft");assert p.locator("#vehicle").inner_text()=="Blista"
+        assert p.locator("#preview-controls").is_hidden()
+        status({"selectionId":"3","model":"blista","zoom":50});assert p.locator("#preview-controls").is_visible()
         presentation=[[NS+"ready",GEN],[NS+"preview",GEN,"1","blista"],[NS+"preview",GEN,"2","futo"],[NS+"preview",GEN,"3","blista"]]
         assert p.evaluate("sent")==presentation
-        p.locator("#primary").click();fit();assert p.locator("#selection").is_hidden();assert p.locator("#primary").inner_text()=="Купить за наличные"
+        p.locator("#primary").click();fit();assert p.locator("#selection").is_hidden();assert p.locator("#preview-controls").is_hidden();assert p.locator("#primary").inner_text()=="Купить за наличные"
         assert p.evaluate("sent")==presentation;p.locator("#primary").focus();assert p.evaluate("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',repeat:true,bubbles:true,cancelable:true}))");assert p.evaluate("sent")==presentation;shot("confirm")
         p.locator("#secondary").click();assert p.locator("#selection").is_visible()
         p.locator("#primary").click();p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"1","choose","blista"]

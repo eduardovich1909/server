@@ -5,7 +5,7 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
  const UI='regal:dealerUI:',MENU='dealer',WAIT=10000;
  let serial=0;
  const newGeneration=nextGeneration||(()=> (++serial).toString(16).padStart(16,'0')+Array.from({length:16},()=>Math.floor(Math.random()*16).toString(16)).join(''));
- let browser=null,claimed=false,cursor=false,point=null,generation=null,previous=null,dom=false,ready=false,deadline=0,seq=0,previewSeq=0,presented=null,lastFrame=-Infinity,shown='',selected=null;
+ let browser=null,claimed=false,cursor=false,point=null,generation=null,previous=null,dom=false,ready=false,deadline=0,seq=0,previewSeq=0,controlSeq=0,presented=null,previewShown='null',lastControl=-Infinity,lastFrame=-Infinity,shown='',selected=null;
  const own=()=>{try{return claimed&&ownsFocus()===true&&isMenuOpen()===true;}catch(_){return false;}};
  const session=createSession(mp,{isMenuOpen,ownsFocus:own,now});
  // Keep one controller across browser generations so bounded cleanup and
@@ -18,7 +18,7 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
  }});
  function close(){
   if(!claimed&&!browser)return;
-  preview.stop();const old=browser,release=cursor&&own();browser=null;generation=null;point=null;dom=false;ready=false;shown='';seq=0;previewSeq=0;presented=null;deadline=0;
+  preview.stop();const old=browser,release=cursor&&own();browser=null;generation=null;point=null;dom=false;ready=false;shown='';seq=0;previewSeq=0;controlSeq=0;presented=null;previewShown='null';lastControl=-Infinity;deadline=0;
   session.close();
   try{old?.destroy();}catch(_){}
   if(claimed){claimed=false;try{focusMenu(MENU,false);}catch(_){}}
@@ -55,6 +55,16 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
   if(s?.kind!=='offers'||s.remainingMs<=0||!valid()||terms(s)!==displayedTerms())return null;
   return s;
  }
+ function previewState(){
+  const s=currentOffer();if(!s||!presented||!s.offers.some(o=>o.model===presented))return null;
+  const c=preview.controls?.();if(!c||c.model!==presented)return null;
+  return c;
+ }
+ function publishPreview(){
+  if(!browser||!dom||!ready)return;
+  const c=previewState(),raw=JSON.stringify(c?{selectionId:String(previewSeq),model:c.model,zoom:c.zoom}:null);
+  if(raw===previewShown)return;previewShown=raw;call('previewStatus',raw);
+ }
  function sample(){const s=session.sample();draw(s);return s;}
  function interaction(){if(browser||claimed)return null;return session.resumeInteraction()||session.interaction();}
  function interact(expected){
@@ -89,9 +99,22 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
   if(g!==generation||extra.length||typeof id!=='string'||!/^([1-9][0-9]{0,8})$/.test(id)||Number(id)!==previewSeq+1||
    typeof model!=='string'||!/^[a-z][a-z0-9_]{0,31}$/.test(model))return;
   const s=currentOffer();if(!s||!s.offers.some(o=>o.model===model))return;
-  previewSeq++;
-  if(model===presented)return;
-  presented=model;preview.select(model);
+  previewSeq++;controlSeq=0;
+  if(model===presented){publishPreview();return;}
+  presented=model;preview.select(model);publishPreview();
+ });
+ // Only current active preview controls, separate from both selection
+ // and purchase IDs. Consume a valid click even if throttled; never replay.
+ mp.events.add(UI+'control',(g,id,selectionId,model,action,...extra)=>{
+  if(!browser||g!==generation||!dom||!ready||extra.length||typeof id!=='string'||!/^([1-9][0-9]{0,8})$/.test(id)||Number(id)!==controlSeq+1||
+   selectionId!==String(previewSeq)||model!==presented||!['left','right','in','out'].includes(action))return;
+  controlSeq++;
+  const c=previewState();if(!c||previewShown!==JSON.stringify({selectionId,model,zoom:c.zoom})){publishPreview();return;}
+  if(now()-lastControl<100)return;lastControl=now();
+  if(action==='left'||action==='right')preview.rotate((c.angle+(action==='left'?330:30))%360);
+  else if(action==='in'&&c.zoom<100)preview.zoom(Math.min(100,c.zoom+10));
+  else if(action==='out'&&c.zoom>0)preview.zoom(Math.max(0,c.zoom-10));
+  publishPreview();
  });
  mp.events.add(UI+'command',(g,id,action,...args)=>{
   if(!browser||!ready||!dom||g!==generation)return;
@@ -108,7 +131,7 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
   else {close();return;}
   if(action==='choose'&&s?.kind!=='offers'){close();return;}
   seq++;
-  try{const sent=invoke();if(sent!==false)preview.stop();if(sent===false&&browser)call('rejected',id);sample();}
+  try{const sent=invoke();if(sent!==false)preview.stop();if(sent===false&&browser)call('rejected',id);sample();publishPreview();}
   catch(_){close();} // Unknown send: never tell CEF that no mutation occurred.
  });
  mp.events.add(UI+'close',(g,...extra)=>{if(browser&&dom&&ready&&g===generation&&!extra.length)close();});
@@ -119,6 +142,6 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
  });
  // The session keeps bounded recovery reads even after the browser is closed;
  // no native modal or mutation is initiated by render.
- mp.events.add('render',()=>{if(now()-lastFrame>=200){lastFrame=now();sample();preview.tick();}});
+ mp.events.add('render',()=>{if(now()-lastFrame>=200){lastFrame=now();sample();preview.tick();publishPreview();}});
  return Object.freeze({sample,interaction,interact,close});
 };

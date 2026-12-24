@@ -110,7 +110,7 @@ module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,n
   if(!camera||!handle(camera.handle)||typeof camera.destroy!=='function')throw Error('camera');
   camera.pointAtCoord(t.x,t.y,t.z);camera.setActive(true);g.cam.renderScriptCams(true,false,0,true,false);
   if(g.cam.getRendering()!==camera.handle)throw Error('camera ownership');
-  j.phase='active';j.framing=framing;
+  j.phase='active';j.framing=framing;j.angle=0;j.zoom=Math.max(0,Math.min(100,Math.round((framing.maxFov-k.fov)/(framing.maxFov-framing.minFov)*100)));
  }
  function tick(){
   if(!job){clean();return;}
@@ -132,14 +132,19 @@ module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,n
   try{
    if(which==='zoom'){
     if(typeof camera.setFov!=='function')return false;
-    const {minFov,maxFov}=j.framing;camera.setFov(maxFov-(maxFov-minFov)*value/100);
+    const {minFov,maxFov}=j.framing;camera.setFov(maxFov-(maxFov-minFov)*value/100);j.zoom=value;
    }else{
     if(typeof mp.game.entity.setHeading!=='function')return false;
-    mp.game.entity.setHeading(vehicle.id,(c.scene.preview.heading+value)%360);
+    mp.game.entity.setHeading(vehicle.id,(c.scene.preview.heading+value)%360);j.angle=value;
    }
    return true;
   }catch(_){stop();return false;}
  }
+ function controls(){
+  if(job?.phase!=='active')return null;
+  tick();if(job?.phase!=='active'||!Number.isInteger(job.zoom)||typeof camera?.setFov!=='function'||typeof mp.game.entity.setHeading!=='function')return null;
+  return {model:job.model,angle:job.angle,zoom:job.zoom};
+ }
  const status=()=>job?.phase??(quarantined||attempts>=MAX_CLEAN&&(vehicle||camera||lease!==null)?'blocked':vehicle||camera||lease!==null?'cleanup':'idle');
- return Object.freeze({select,tick,stop,status,zoom:(...args)=>change('zoom',...args),rotate:(...args)=>change('rotate',...args)});
+ return Object.freeze({select,tick,stop,status,controls,zoom:(...args)=>change('zoom',...args),rotate:(...args)=>change('rotate',...args)});
 };

@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: native-active control bridge
+
+Контроллер хранит фактический применённый heading offset и нормализованный FOV только при active own vehicle/camera (проверяет ownership снова). `previewStatus(gen, JSON)` передаёт лишь selectionId/model/zoom или null после tick; CEF показывает 4 кнопки только при живой строке, отдельно от command. `control(gen,id,selectionId,model,action)` strict current generation, per-selection seq, current visible terms/focus/near, own active native handle; rate guard 100ms, fixed ±30° heading и ±10 normalized FOV, limit clamp. Никаких remote mutations/geometry/handles/player changes. Нативно неприменимый/потерянный контекст скрывает controles. PGlite + generated client + native doubles, Chromium; actual GTA не проверена.
+
 ## Автосалон: привязка текущей строки к native preview
 
 `view.present()` вызывается после paint, сообщает только первую/изменённую показанную модель (offer/insufficient), отдельный sequence. Native owner валидирует generation, DOM-ready/ready, exact sequential preview ID, focus, near, current offer и last displayed terms, совпадение native whitelist; `previewContext()` остаётся нативным. Один controller на клиент, injected shared scene validator в bundle. Close/accepted purchase/смена terms или loss of context снимают resources; 200ms tick продолжает bounded cleanup даже после close. No automatic retry, no remote mutation from preview; отсутствие сцены не блокирует покупку. Тесты actual boot/bundle/PGlite и native doubles + Chromium, не GTA.

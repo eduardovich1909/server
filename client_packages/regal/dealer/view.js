@@ -30,7 +30,7 @@
   return null;
  }
  function createDealerView({now=Date.now,emit=()=>{}}={}){
-  let state={kind:'idle'},deadline=null,selected=null,confirmation=null,pending=null,closed=false,seq=0,previewSeq=0,presented=null;
+  let state={kind:'idle'},deadline=null,selected=null,confirmation=null,pending=null,closed=false,seq=0,previewSeq=0,presented=null,controlSeq=0,activePreview=null;
   const row=()=>state.kind==='offers'?state.offers.find(o=>o.model===selected):undefined;
   const key=()=>{const r=row();return r?JSON.stringify([state.dealerId,state.balance,r.model,r.label,r.price]):null;};
   const validOffer=()=>state.kind==='offers'&&deadline!==null&&now()<deadline;
@@ -67,8 +67,25 @@
  function present(){
   const s=sample();
   if(!['offer','insufficient'].includes(s.kind)||s.model.model===presented)return false;
-  presented=s.model.model;
+  presented=s.model.model;activePreview=null;controlSeq=0;
   try{emit('preview',String(++previewSeq),presented);}catch(_){/* No automatic retry. */}
+  return true;
+ }
+ function previewStatus(raw){
+  if(closed)return false;
+  let d;try{if(typeof raw!=='string'||raw.length>256)throw Error('status');d=JSON.parse(raw);}catch(_){activePreview=null;return false;}
+  if(d===null){activePreview=null;return true;}
+  if(!d||typeof d!=='object'||Array.isArray(d)||Object.keys(d).length!==3||typeof d.selectionId!=='string'||!model(d.model)||!Number.isInteger(d.zoom)||d.zoom<0||d.zoom>100){activePreview=null;return false;}
+  if(d.selectionId!==String(previewSeq)||d.model!==presented)return false;
+  activePreview={model:d.model,selectionId:d.selectionId,zoom:d.zoom};return true;
+ }
+ function controls(){
+  const s=sample();
+  return activePreview&&['offer','insufficient'].includes(s.kind)&&s.model.model===activePreview.model?{...activePreview}:null;
+ }
+ function control(action){
+  const c=controls();if(!c||!['left','right','in','out'].includes(action)||action==='in'&&c.zoom>=100||action==='out'&&c.zoom<=0)return false;
+  try{emit('control',String(++controlSeq),c.selectionId,c.model,action);}catch(_){/* Local preview command is never retried automatically. */}
   return true;
  }
  function move(delta){
@@ -94,7 +111,7 @@
   // lost remote response is handled by the dealer-client recovery state.
   function rejected(id){if(closed||!pending||pending.id!==id)return false;pending=null;return true;}
   function close(){if(closed)return false;closed=true;state={kind:'idle'};pending=null;confirmation=null;try{emit('close');}catch(_){}return true;}
-  return Object.freeze({update,sample,present,move,begin,cancel,confirm,acknowledge,retry,rejected,close});
+  return Object.freeze({update,sample,present,previewStatus,controls,control,move,begin,cancel,confirm,acknowledge,retry,rejected,close});
  }
  return {createDealerView};
 });

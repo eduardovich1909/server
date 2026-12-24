@@ -42,3 +42,8 @@ button:focus-visible{outline:2px solid var(--regal-focus-ring);outline-offset:3p
 .note{font-size:calc(19 * var(--u));color:var(--dealer-muted)}
 .details button{width:100%;flex:none}
 .primary{background:var(--dealer-red);border-color:transparent}
+
+.preview-controls{left:50%;transform:translateX(-50%);bottom:calc(45 * var(--u));width:calc(308 * var(--u));height:calc(116 * var(--u));padding:calc(13 * var(--u)) calc(14 * var(--u)) calc(15 * var(--u)) calc(16 * var(--u));flex-direction:row;gap:calc(20 * var(--u))}
+.preview-group{display:flex;flex-direction:column;gap:calc(9 * var(--u));width:calc(128 * var(--u));flex:none}
+.preview-buttons{display:flex;gap:calc(12 * var(--u))}
+.preview-buttons button{width:calc(58 * var(--u));flex:none}
