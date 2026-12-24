@@ -1,14 +1,13 @@
 'use strict';
 // Closed browser owner. Entry must provide the shared E arbitration and modal
 // lock; this module never installs another E binding or opens on a response.
-const installDealer=require('./dealer-client');
-module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true,ownsFocus=()=>false,now=Date.now,nextGeneration}={}){
+module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true,ownsFocus=()=>false,now=Date.now,nextGeneration,createSession=require('./dealer-client')}={}){
  const UI='regal:dealerUI:',MENU='dealer',WAIT=10000;
  let serial=0;
  const newGeneration=nextGeneration||(()=> (++serial).toString(16).padStart(16,'0')+Array.from({length:16},()=>Math.floor(Math.random()*16).toString(16)).join(''));
  let browser=null,claimed=false,cursor=false,point=null,generation=null,previous=null,dom=false,ready=false,deadline=0,seq=0,lastFrame=-Infinity,shown='',selected=null;
  const own=()=>{try{return claimed&&ownsFocus()===true&&isMenuOpen()===true;}catch(_){return false;}};
- const session=installDealer(mp,{isMenuOpen,ownsFocus:own,now});
+ const session=createSession(mp,{isMenuOpen,ownsFocus:own,now});
  function close(){
   if(!claimed&&!browser)return;
   const old=browser,release=cursor&&own();browser=null;generation=null;point=null;dom=false;ready=false;shown='';seq=0;deadline=0;

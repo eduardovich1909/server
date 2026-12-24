@@ -1,5 +1,10 @@
 # Regal RP: дорожная карта
 
+## Автосалон: закрытый boot и общий E
+
+Сквозной сервер и собранный клиент, HUD, общая E, совместимость mixed boot и один debit/receipt/ack проверены на disposable PGlite и native doubles. Флаг false. Следом закрытый профиль сцены, local preview и camera cleanup, затем приёмка в GTA и реальные предложения; без fake характеристик или оплаты.
+
+
 ## Автосалон: закрытый native browser owner
 
 Изолированное окно, явное взаимодействие, exclusive modal focus, browser generation, безопасное восстановление и регрессии включая actual adapter/PGlite готовы. Следом entry/bundle, общий E/подсказка, закрытая регистрация server adapter и mixed boot; затем подтверждённый scene/local preview и camera lifecycle. Реальные цены/точки, экономика и GTA отдельно, флаг false.

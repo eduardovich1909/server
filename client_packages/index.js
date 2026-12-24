@@ -1400,6 +1400,243 @@ module.exports=function installGarage(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   return ()=>near()&&!browser&&!isMenuOpen()&&!mp.gui.cursor.visible;
 };
   };
+  factories["./regal/dealer-client.js"]=function(module,exports,require){
+'use strict';
+// Closed native session bridge. No browser, key binding, boot registration or
+// optimistic money/vehicle changes. A future showroom owns its actual focus.
+module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>false,now=Date.now}={}){
+ const NS='regal:dealer:',INTERVAL=1150,WAIT=8000,TTL=30000,MAX_READS=3,MAX_UNRESOLVED=8;
+ const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
+ const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
+ const model=v=>typeof v==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(v);
+ const char=v=>typeof v==='string'&&/^[1-9][0-9]{0,9}$/.test(v)&&Number(v)<=2147483647;
+ const vehicle=v=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v)&&(v.length<19||v<='9223372036854775807');
+ const amount=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(v)&&Number(v)<=9007199254740991;
+ const price=v=>amount(v)&&v!=='0';
+ const label=v=>typeof v==='string'&&v.trim().length>0&&v.length<=64&&!/[\x00-\x1f\x7f]/.test(v);
+ const parse=raw=>{try{return typeof raw==='string'&&raw.length<=16384?JSON.parse(raw):null;}catch(_){return null;}};
+ const point=p=>p&&p.dimension===0&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)?{x:p.x,y:p.y,z:p.z,dimension:0}:null;
+ const distance=(a,b)=>a&&b&&a.dimension===b.dimension?Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z):Infinity;
+ const denials=new Set(['position','denied','invalid','priceChanged','insufficient','conflict','busy']);
+ const unresolved=new Map();let selected=null,locations=[],generation=null,lastClosed=null,offer=null,pending=null,receipt=null,receiptToken=null,recovery=null,error=null,seq=0,lastRemote=-Infinity,hadFocus=false;
+ const intent=()=>selected?unresolved.get(selected):null;
+ function near(target){try{const p=mp.players.local,v=p.position;return !!selected&&!!target&&!p.vehicle&&Number.isFinite(p.health)&&p.health>0&&p.dimension===target.point.dimension&&[v.x,v.y,v.z].every(Number.isFinite)&&distance({x:v.x,y:v.y,z:v.z,dimension:p.dimension},target.point)<=4;}catch(_){return false;}}
+ function controls(){try{const p=mp.players.local,t=p.isTypingInTextChat;return (typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}}
+ function free(){try{return controls()&&!isMenuOpen()&&mp.gui.cursor.visible===false;}catch(_){return false;}}
+ function focused(){try{return controls()&&isMenuOpen()===true&&ownsFocus()===true&&mp.gui.cursor.visible===true;}catch(_){return false;}}
+ const present=()=>free()||focused();
+ function pointsOf(data){
+  if(!Array.isArray(data)||data.length<1||data.length>7)return [];
+  const out=[],seen=new Set();for(const d of data){const p=point(d?.point);if(!p||!id(d.id)||seen.has(d.id)||out.some(x=>distance(p,x.point)<=8))return [];seen.add(d.id);out.push({id:d.id,point:p});}return out;
+ }
+ function offerOf(d,r){
+  if(d?.code!=='offers'||d.dealerId!==r.target.id||!hex(d.sessionId)||!Number.isSafeInteger(d.expiresAt)||d.expiresAt<=0||!amount(d.balance)||!Array.isArray(d.offers)||d.offers.length>25)return null;
+  const rows=new Map(),tokens=new Set();for(const o of d.offers){if(!model(o?.model)||rows.has(o.model)||!label(o.label)||!price(o.price)||!hex(o.quoteId)||tokens.has(o.quoteId))return null;tokens.add(o.quoteId);rows.set(o.model,{model:o.model,label:o.label,price:o.price,quoteId:o.quoteId});}
+  // The host and player's wall clocks may differ. The local send time is a
+  // conservative lower bound on server creation; never extend its 30 s TTL.
+  return {target:r.target,sessionId:d.sessionId,until:r.at+TTL,balance:d.balance,rows};
+ }
+ function receiptOf(d,s){const r=d?.receipt,v=r?.vehicle;return v&&vehicle(v.id)&&model(v.model)&&label(v.label)&&price(r.price)&&amount(r.balanceAfter)&&(!s||v.model===s.model&&r.price===s.price)?{vehicle:{id:v.id,model:v.model,label:v.label},price:r.price,balanceAfter:r.balanceAfter}:null;}
+ function showReceipt(r,token){receipt=r;receiptToken=token;error=null;recovery=null;}
+ function clearReceipt(){receipt=null;receiptToken=null;}
+ function beginRecovery(){recovery={attempts:0,nextAt:now()};error=null;}
+ const receiptView=()=>receipt?{receipt:{...receipt,vehicle:{...receipt.vehicle}}}:{};
+ function sendClose(key){if(key)try{mp.events.callRemote(NS+'close',key);}catch(_){}}
+ function close(){
+  if(generation){lastClosed=generation;sendClose(generation);}generation=null;offer=null;hadFocus=false;
+  if(pending&&['open','buy'].includes(pending.action))pending=null;
+ }
+ function reset(){close();pending=null;selected=null;locations=[];clearReceipt();recovery=null;error=null;lastClosed=null;lastRemote=-Infinity;}
+ function send(action,args,extra={}){
+  const t=now();if(!selected||pending||t-lastRemote<INTERVAL)return false;
+  const key='dealer_'+t.toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
+  const req={key,action,character:selected,at:t,deadline:t+WAIT,...extra};pending=req;lastRemote=t;
+  if(action==='open')generation=key;
+  try{mp.events.callRemote(NS+action,key,...args);}catch(_){if(pending===req){pending=null;uncertain(action);}}
+  return true; // Transport failure is not proof that the server did not commit.
+ }
+ function uncertain(action){
+  if(action==='ack'){beginRecovery();return;}
+  if(action==='recover'){if(recovery)recovery.nextAt=now()+INTERVAL;return;}
+  if(action==='settle'){if(intent())intent().nextAt=now()+INTERVAL;return;}
+  close();if(action==='open')error='unavailable';
+ }
+ function recover(){
+  if(!recovery||pending||recovery.attempts>=MAX_READS||now()<recovery.nextAt||now()-lastRemote<INTERVAL)return false;
+  recovery.attempts++;recovery.nextAt=now()+INTERVAL;return send('recover',[]);
+ }
+ function settle(){
+  const s=intent();if(!s||pending||s.attempts>=MAX_READS||now()<s.nextAt||now()-lastRemote<INTERVAL)return false;
+  s.attempts++;s.nextAt=now()+INTERVAL;return send('settle',[s.quoteId]);
+ }
+ function tick(){
+  if(!selected)return;
+  const t=now();if(pending&&t>=pending.deadline){const action=pending.action;pending=null;uncertain(action);}
+  if(generation){const target=offer?.target||pending?.target,owned=focused();
+   if(!target||!near(target)||!present()||hadFocus&&!owned||offer&&t>=offer.until)close();else if(owned)hadFocus=true;}
+  if(recovery&&!pending)recover();else if(intent()&&!pending)settle();
+ }
+ function interaction(){tick();if(!selected||pending||generation||intent()||receipt||recovery||!free()||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return null;return locations.find(near)?.id??null;}
+ function resumeInteraction(){tick();return selected&&(receipt||intent()||recovery)&&free()?locations.find(near)?.id??null:null;}
+ function atPoint(target){return near(locations.find(d=>d.id===target))&&focused();}
+ function interact(expected){const target=interaction();if(!target||expected!==undefined&&expected!==target)return false;const d=locations.find(x=>x.id===target);error=null;if(lastClosed)sendClose(lastClosed);return send('open',[d.id],{target:d});}
+ function choose(value,...extra){
+  tick();const row=offer?.rows.get(value);if(extra.length||!row||pending||intent()||receipt||recovery||!focused()||!near(offer.target)||now()>=offer.until||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return false;
+  if(Number(row.price)>Number(offer.balance))return false;
+  const frozen={quoteId:row.quoteId,model:row.model,price:row.price,attempts:0,nextAt:now()+INTERVAL};unresolved.set(selected,frozen);
+  return send('buy',[offer.sessionId,row.quoteId],{target:offer.target});
+ }
+ function retrySettlement(){tick();const s=intent();if(!s||pending||s.attempts<MAX_READS||now()-lastRemote<INTERVAL)return false;s.attempts=0;s.nextAt=now();return settle();}
+ function retryRecovery(){tick();if(!recovery||pending||recovery.attempts<MAX_READS||now()-lastRemote<INTERVAL)return false;recovery.attempts=0;recovery.nextAt=now();return recover();}
+ function acknowledge(...args){
+  tick();if(args.length||!receipt||!hex(receiptToken)||pending||recovery||intent()||!focused()||now()-lastRemote<INTERVAL)return false;
+  try{if(!(mp.players.local.health>0))return false;}catch(_){return false;}
+  return send('ack',[receiptToken],{token:receiptToken});
+ }
+ mp.events.add(NS+'points',raw=>{if(!selected)return;const next=pointsOf(parse(raw));if(JSON.stringify(next)!==JSON.stringify(locations)){close();locations=next;}});
+ mp.events.add('regal:characters:state',raw=>{const d=parse(raw);if(d?.status!=='selected')return;if(!char(d.characterId)){reset();return;}if(selected!==d.characterId){reset();selected=d.characterId;}});
+ for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
+ for(const name of ['regal:appearance:open','playerDeath'])mp.events.add(name,close);
+ mp.events.add(NS+'result',(key,raw)=>{
+  if(!pending||pending.key!==key||pending.character!==selected||now()>=pending.deadline)return;
+  const req=pending,d=parse(raw);pending=null;
+  if(req.action==='ack'){
+   if(req.token===receiptToken&&d?.code==='acknowledged'){clearReceipt();error=null;return;}
+   beginRecovery();return;
+  }
+  if(req.action==='recover'){
+   if(!recovery)return;
+   if(d?.code==='none'){clearReceipt();recovery=null;error=null;return;}
+   const r=d?.code==='pendingReceipt'&&hex(d.quoteId)?receiptOf(d):null;
+   if(r&&(d.quoteId!==receiptToken||JSON.stringify(r)===JSON.stringify(receipt))){showReceipt(r,d.quoteId);return;}
+   recovery.nextAt=now()+INTERVAL;return;
+  }
+  if(req.action==='open'){
+   if(d?.code==='recoveryRequired'){close();beginRecovery();return;}
+   const n=offerOf(d,req);if(!generation||!near(req.target)||!present()||!n||now()>=n.until){close();error='unavailable';return;}offer=n;return;
+  }
+  const s=intent();if(!s)return;
+  const expected=req.action==='buy'?['purchased','replayed']:['settled'];
+  const confirmed=expected.includes(d?.code)?receiptOf(d,s):null;
+  if(confirmed){unresolved.delete(selected);close();showReceipt(confirmed,s.quoteId);return;}
+  if(req.action==='buy'){
+   close();if(d?.code==='recoveryRequired'){unresolved.delete(selected);beginRecovery();return;}if(denials.has(d?.code)){unresolved.delete(selected);error=d.code;return;}
+  }
+  // No valid matching receipt is NOT proof of failure; retain exact token.
+  s.nextAt=now()+INTERVAL;
+ });
+ function sample(){
+  tick();if(!selected)return undefined;
+  if(pending?.action==='ack')return {kind:'acknowledging',...receiptView(),near:false};
+  if(recovery)return {kind:pending?.action==='recover'||recovery.attempts<MAX_READS?'recovering':'recoveryUnknown',...receiptView(),near:false};
+  if(receipt)return {kind:'purchased',...receiptView(),near:false};
+  const s=intent();if(s)return {kind:pending?.action==='buy'?'buying':pending?.action==='settle'||s.attempts<MAX_READS?'settling':'unknown',near:false};
+  if(offer)return {kind:'offers',dealerId:offer.target.id,balance:offer.balance,remainingMs:Math.max(0,offer.until-now()),offers:[...offer.rows.values()].map(({model,label,price})=>({model,label,price})),near:false};
+  if(pending?.action==='open')return {kind:'opening',near:false};
+  const action=interaction();return error?{kind:'error',code:error,near:!!action,...(action?{action}:{})}:{kind:'idle',near:!!action,...(action?{action}:{})};
+ }
+ return Object.freeze({sample,interaction,resumeInteraction,atPoint,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
+};
+  };
+  factories["./regal/dealer-ui-client.js"]=function(module,exports,require){
+'use strict';
+// Closed browser owner. Entry must provide the shared E arbitration and modal
+// lock; this module never installs another E binding or opens on a response.
+module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true,ownsFocus=()=>false,now=Date.now,nextGeneration,createSession=require('./dealer-client')}={}){
+ const UI='regal:dealerUI:',MENU='dealer',WAIT=10000;
+ let serial=0;
+ const newGeneration=nextGeneration||(()=> (++serial).toString(16).padStart(16,'0')+Array.from({length:16},()=>Math.floor(Math.random()*16).toString(16)).join(''));
+ let browser=null,claimed=false,cursor=false,point=null,generation=null,previous=null,dom=false,ready=false,deadline=0,seq=0,lastFrame=-Infinity,shown='',selected=null;
+ const own=()=>{try{return claimed&&ownsFocus()===true&&isMenuOpen()===true;}catch(_){return false;}};
+ const session=createSession(mp,{isMenuOpen,ownsFocus:own,now});
+ function close(){
+  if(!claimed&&!browser)return;
+  const old=browser,release=cursor&&own();browser=null;generation=null;point=null;dom=false;ready=false;shown='';seq=0;deadline=0;
+  session.close();
+  try{old?.destroy();}catch(_){}
+  if(claimed){claimed=false;try{focusMenu(MENU,false);}catch(_){}}
+  cursor=false;if(release)try{mp.gui.cursor.show(false,false);}catch(_){}
+ }
+ function valid(){return !!browser&&own()&&session.atPoint(point);}
+ function project(s){
+  if(!s)return null;
+  if(s.kind==='offers')return {kind:s.kind,dealerId:s.dealerId,balance:s.balance,remainingMs:s.remainingMs,offers:s.offers.map(({model,label,price})=>({model,label,price}))};
+  if(['purchased','acknowledging','recovering','recoveryUnknown'].includes(s.kind)){
+   const r=s.receipt;return {kind:s.kind,...(r?{receipt:{vehicle:{id:r.vehicle.id,model:r.vehicle.model,label:r.vehicle.label},price:r.price,balanceAfter:r.balanceAfter}}:{})};
+  }
+  if(['opening','buying','settling','unknown','error'].includes(s.kind))return {kind:s.kind};
+  return null;
+ }
+ function call(name,...args){try{browser.call(UI+name,generation,...args);return true;}catch(_){close();return false;}}
+ function draw(s){
+  if(!browser)return;
+  if(!valid()||!ready&&now()>=deadline){close();return;}
+  const d=project(s);if(!d){close();return;}
+  if(!ready)return;
+  const raw=JSON.stringify(d);if(shown===raw)return;shown=raw;call('state',raw);
+ }
+ // Compare the last displayed terms, excluding only the shrinking local TTL.
+ function terms(s){const d=project(s);if(d?.kind==='offers')delete d.remainingMs;return JSON.stringify(d);}
+ function sample(){const s=session.sample();draw(s);return s;}
+ function interaction(){if(browser||claimed)return null;return session.resumeInteraction()||session.interaction();}
+ function interact(expected){
+  const target=interaction();if(!target||target!==expected)return false;
+  const resume=session.resumeInteraction()===target;
+  if(!resume&&!session.interact(target))return false;
+  try{
+   const g=newGeneration();
+   if(typeof g!=='string'||!/^[0-9a-f]{32}$/.test(g)||g===previous)throw Error('generation');
+   generation=previous=g;point=target;claimed=true;deadline=now()+WAIT;
+   focusMenu(MENU,true);if(!own())throw Error('focus');
+   browser=mp.browsers.new('http://package/regal/dealer/index.html');
+   if(!browser)throw Error('browser');
+   browser.inputEnabled=true;browser.mouseInputEnabled=true;
+   // Mark before calling: a throw may occur after acquiring the cursor.
+   cursor=true;mp.gui.cursor.show(true,true);
+   if(!valid())throw Error('context');
+   return true;
+  }catch(_){if(claimed||browser)close();else session.close();return false;}
+ }
+ mp.events.add('browserDomReady',b=>{
+  if(!browser||b!==browser||dom)return;
+  if(!valid()||now()>=deadline){close();return;}
+  dom=true;call('bind');
+ });
+ mp.events.add(UI+'ready',(g,...extra)=>{
+  if(!browser||!dom||ready||g!==generation||extra.length)return;
+  if(!valid()||now()>=deadline){close();return;}ready=true;sample();
+ });
+ mp.events.add(UI+'command',(g,id,action,...args)=>{
+  if(!browser||!ready||!dom||g!==generation)return;
+  if(!valid()){close();return;}
+  if(typeof id!=='string'||!/^([1-9][0-9]{0,8})$/.test(id)||Number(id)!==seq+1)return;
+  const s=session.sample();
+  if(!valid()||!shown){close();return;}
+  const displayed=JSON.parse(shown);if(displayed.kind==='offers')delete displayed.remainingMs;
+  if(terms(s)!==JSON.stringify(displayed)){close();return;}
+  let invoke;
+  if(action==='choose'&&args.length===1&&typeof args[0]==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(args[0]))invoke=()=>session.choose(args[0]);
+  else if(action==='acknowledge'&&!args.length&&s?.kind==='purchased')invoke=()=>session.acknowledge();
+  else if(action==='retrySettlement'&&!args.length&&s?.kind==='unknown')invoke=()=>session.retrySettlement();
+  else if(action==='retryRecovery'&&!args.length&&s?.kind==='recoveryUnknown')invoke=()=>session.retryRecovery();
+  else {close();return;}
+  if(action==='choose'&&s?.kind!=='offers'){close();return;}
+  seq++;
+  try{const sent=invoke();if(sent===false&&browser)call('rejected',id);sample();}
+  catch(_){close();} // Unknown send: never tell CEF that no mutation occurred.
+ });
+ mp.events.add(UI+'close',(g,...extra)=>{if(browser&&dom&&ready&&g===generation&&!extra.length)close();});
+ mp.events.add('browserLoadingFailed',b=>{if(browser&&b===browser)close();});
+ for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open','playerDeath'])mp.events.add(n,()=>{if(n==='regal:auth:open'||n==='regal:characters:open')selected=null;close();});
+ mp.events.add('regal:characters:state',raw=>{
+  try{const d=JSON.parse(raw);if(d?.status==='selected'&&d.characterId!==selected){selected=d.characterId;close();}}catch(_){}
+ });
+ // The session keeps bounded recovery reads even after the browser is closed;
+ // no native modal or mutation is initiated by render.
+ mp.events.add('render',()=>{if(now()-lastFrame>=200){lastFrame=now();sample();}});
+ return Object.freeze({sample,interaction,interact,close});
+};
+  };
   factories["./regal/driving-school-client.js"]=function(module,exports,require){
 'use strict';
 // Native-only route for the isolated practical acceptance profile. No remote
@@ -1576,6 +1813,7 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     return {kind:state.kind,reward:state.reward,near:closeToPoint(),route:routeSet};
   }
   sample.interact=interact;
+  sample.near=closeToPoint;
   return sample;
 };
   };
@@ -1767,10 +2005,10 @@ module.exports.driverVehicle=driverVehicle;
 // RAGE resolves client requires from the client_packages root.
 // One lock per modal. Defer release until render so consecutive screens share focus.
 const modals=new Set();
-let locked=false, hudVisibility=()=>{},builderPrompt=null;
+let locked=false, hudVisibility=()=>{},builderPrompt=null,dealerPrompt=null;
 function focusMenu(name,open) {
   if(!open){modals.delete(name);return;}
-  modals.add(name);builderPrompt=null;
+  modals.add(name);builderPrompt=null;dealerPrompt=null;
   if(locked)return;
   locked=true;
   mp.gui.chat.activate?.(false);
@@ -1805,11 +2043,14 @@ const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
-// One native E binding: preserve arrival/office/school/delivery priority.
+const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createSession:require('./regal/dealer-client.js')});
+// One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   if(locked)return;
   if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&nearSchool())nearSchool.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();
   else if(!nearGarage()&&builderPrompt&&Date.now()-builderPrompt.at<=500&&construction.interaction()===builderPrompt.action){const action=builderPrompt.action;builderPrompt=null;construction.interact(action);}
+  else if(sampleCourier.near())sampleCourier.interact();
+  else if(!nearGarage()&&dealerPrompt&&Date.now()-dealerPrompt.at<=500&&dealer.interaction()===dealerPrompt.action){const action=dealerPrompt.action;dealerPrompt=null;dealer.interact(action);}
   else sampleCourier.interact();
 });
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
@@ -1827,7 +2068,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   };
   let contextTimer=null, lastContext=null;
   function drawContext() {
-    builderPrompt=null;
+    builderPrompt=null;dealerPrompt=null;
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
       const local=sampleLocal(),welcome=!!nearWelcome(),garage=!!nearGarage(),deliveryOffice=!!nearOffice(),schoolOffice=!!nearSchool();
@@ -1840,19 +2081,22 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
       const publicBuilder=builder&&['pickup','carrying','building','paid','error','offShift'].includes(builder.kind)?
         {kind:builder.kind,distance:builder.distance,progress:builder.progress,reward:builder.reward,xp:builder.kind==='paid'?builder.xp:undefined,
          completed:builder.completed,nextPickup:builder.nextPickup,code:builder.code,action}:undefined;
+      const courier=sampleCourier();
+      const dealerAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()?dealer.interaction():null;
       const current=JSON.stringify({...local,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
-        delivery,courier:sampleCourier(),construction:publicBuilder});
+        delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
         lastContext=current;
       }
       if(publicBuilder&&['officeOpen','pickup','build'].includes(action))builderPrompt={action,at:Date.now()};
+      if(dealerAction)dealerPrompt={action:dealerAction,at:Date.now()};
     } catch (_) { resetHud(); }
   }
 
   function resetHud() {
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;builderPrompt=null;construction.suspendPresentation();
+    hud=null; hudReady=false; snapshot=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);

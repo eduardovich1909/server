@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: закрытый boot и общий E
+
+Серверный boot с явным isolated dealer profile и всеми фактически установленными requested neighbours; `spawn` откладывает points до выбранного owner/character. Не читается БД до действия. Клиентский bundle включает существующие bridge/owner (factory dependency в bundle), единый E после остальных приоритетов и только по свежему HUD prompt. При HUD loss/lock нет нового открытия; флаг в release manifest false. Проверен actual boot + generated bundle + CEF presenter + disposable PGlite, mixed boot, отказ при сбое соседнего adapter. Ни нативная сцена, ни камера, ни реальные GTA точки не подтверждены.
+
+
 ## Автосалон: закрытый native browser owner
 
 `dealer-ui-client.js` владеет единственным browser и использует общую модальную блокировку через переданный exclusive focus, E остаётся общему арбитру. Explicit interaction у выбранной подтверждённой точки, known receipt/unknown recovery можно открыть тем же действием без новой покупки. Exact handle DOM-ready, свежая 32hex browser generation, ready timeout, строгая последовательность id, текущие focus/position/health/identity и последние видимые terms (TTL только сокращается). В CEF только DTO без токенов; rejected только при достоверном false native bridge, при неизвестной отправке close/read-recovery, никогда повтор buy/ack. Пассивный sample каждые 200 ms, без auto-open; close освобождает собственный lock/cursor, не чужой. Не включён в bundle/boot; реальный GTA lifecycle не проверен.

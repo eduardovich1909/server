@@ -54,6 +54,20 @@ with sync_playwright() as p:
         draw({'kind':'building','progress':-1});assert page.locator('#construction-progress').is_hidden()
         draw({'kind':'pickup','action':'pickup'},paused=True);assert page.locator('#hud').is_hidden()
         draw(None);assert page.locator('#construction-task').is_hidden() and page.locator('#construction-action').is_hidden()
+        draw(None,dealer=True)
+        assert page.locator('#welcome-prompt').is_visible()
+        assert page.locator('#near-key').inner_text()=='E'
+        assert page.locator('#near-title').inner_text()=='Автосалон'
+        assert page.locator('#near-action').inner_text()=='Открыть автосалон'
+        b=page.locator('#welcome-prompt').bounding_box()
+        assert b['x']>=0 and b['y']>=0 and b['x']+b['width']<=w+1 and b['y']+b['height']<=h+1,b
+        for key in ['#near-title','#near-action']:
+            assert page.locator(key).evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+        screenshot('dealer-prompt')
+        draw(None,dealer=True,garage=True)
+        assert page.locator('#near-key').inner_text()=='G'
+        draw(None)
+        assert page.locator('#welcome-prompt').is_hidden()
         assert not errors,errors
         print(f'{w}x{h}: all four Figma states, real fields, one contextual E, transparent HUD')
         page.close()
