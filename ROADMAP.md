@@ -1,5 +1,10 @@
 # Regal RP: дорожная карта
 
+## Автосалон: локальное превью и камера
+
+Изолированный controller и 8 native-double сценариев: подтверждённая модель, streaming timeout, local handle, safe camera, bounded zoom/rotate и cleanup. Следом current-generation CEF selection / bundle / close lifecycle; потом доступные controls и натурная приёмка. Флаг false.
+
+
 ## Автосалон: профиль нативной сцены
 
 Опциональная closed geometry и native-only snapshot готовы. Следом локальный lifecycle модели и камеры с bounded loading/cleanup, затем синхронизация выбора CEF и явно проверенный ракурс. Реальные сцены, GTA-приёмка и флаг отдельно.
