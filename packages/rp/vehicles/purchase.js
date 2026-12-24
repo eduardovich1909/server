@@ -22,9 +22,11 @@ async function preparePurchase(c){
     await t.query('INSERT INTO regal_migrations(version) VALUES(48)');
   });
 }
-async function listOffers(c){
+async function listOffers(c,models){
+  const scoped=models!==undefined;
+  if(scoped&&(!Array.isArray(models)||models.length<1||models.length>25||new Set(models).size!==models.length||[...models].some(m=>typeof m!=='string'||!/^[a-z][a-z0-9_]{0,31}$/.test(m))))return [];
   return (await c.query('SELECT o.model_key AS model,k.label,o.price::text AS price FROM regal_vehicle_offers o '+
-    'JOIN regal_vehicle_catalog k ON k.model_key=o.model_key ORDER BY o.model_key')).rows;
+    'JOIN regal_vehicle_catalog k ON k.model_key=o.model_key '+(scoped?'WHERE o.model_key=ANY($1::text[]) ':'')+'ORDER BY o.model_key',scoped?[models]:[])).rows;
 }
 function receipt(row){
   return {vehicle:{id:row.vehicleId,model:row.model,label:row.label},price:row.price,balanceAfter:row.balanceAfter};
@@ -87,4 +89,12 @@ function purchaseAt(c,input,point,current){
     try{return isWithin(interactionOrigin(current()),target,4);}catch(_){return false;}
   });
 }
-module.exports={preparePurchase,listOffers,purchase,purchaseAt};
+// Read-only settlement scoped to a server-issued dealer quote. No catalog,
+// debit, inventory/vehicle lock, migration or position requirement here.
+async function readDealerReceipt(c,owner,characterId,quoteId){
+  if(typeof owner!=='string'||!owner.length||owner.length>128||typeof characterId!=='string'||!/^[1-9][0-9]{0,9}$/.test(characterId)||Number(characterId)>2147483647||typeof quoteId!=='string'||!/^[0-9a-f]{32}$/.test(quoteId))return null;
+  const row=(await c.query('SELECT p.vehicle_id::text AS "vehicleId",p.model_key AS model,p.label,p.price::text AS price,p.balance_after::text AS "balanceAfter" FROM regal_vehicle_purchases p '+
+    'JOIN regal_characters ch ON ch.id=p.character_id WHERE p.order_key=$1 AND ch.owner_id=$2 AND p.character_id=$3',['purchase:dealer:'+quoteId,owner,characterId])).rows[0];
+  return row?receipt(row):null;
+}
+module.exports={preparePurchase,listOffers,purchase,purchaseAt,readDealerReceipt};
