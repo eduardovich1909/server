@@ -106,3 +106,21 @@ test('fresh native process discovers committed purchase, lost ack is read-only a
  advance(1150);assert.equal(native.interact('premium'),true);await flush();assert.equal(native.sample().kind,'offers');assert.equal(native.sample().balance,'900');
  assert.equal(await readCash(f.c,'alice',f.a),'900');assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
 });
+test('closed showroom owner and CEF presenter recover lost committed buy and ack via actual adapter/PGlite',async t=>{
+ const f=await fixture(t),handlers=new Map(),calls=[],tasks=[],menus=new Set(),browsers=[];let time=100000,lose=false,seq=0;
+ const UI='regal:dealerUI:',fire=(n,...args)=>{for(const fn of handlers.get(n)||[])fn(...args);};
+ const cursor={visible:false,show(a,b){this.visible=a&&b;}};
+ const mp={players:{local:{...f.p,isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,[...(handlers.get(n)||[]),fn]),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.p,...args)));}},gui:{cursor},game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(){
+  let gen;const view=require('../client_packages/regal/dealer/view').createDealerView({now:()=>time,emit:(name,...args)=>fire(UI+name,gen,...args)});
+  const b={view,destroy(){this.destroyed=true;},call(name,g,raw){if(name===UI+'bind'){gen=g;fire(UI+'ready',g);}else if(name===UI+'state')view.update(raw);else if(name===UI+'rejected')view.rejected(raw);}};browsers.push(b);return b;
+ }}};
+ const native=require('../client_packages/regal/dealer-ui-client')(mp,{now:()=>time,focusMenu:(n,o)=>o?menus.add(n):menus.delete(n),isMenuOpen:()=>menus.size>0,ownsFocus:()=>menus.size===1&&menus.has('dealer'),nextGeneration:()=>String(++seq).padStart(32,'0')});
+ f.p.call=(event,args)=>{if(lose&&event===ns+'result'){lose=false;return;}fire(event,...args);};
+ const flush=async()=>{while(tasks.length)await Promise.all(tasks.splice(0));};
+ const advance=ms=>{time+=ms;f.advance(ms);native.sample();};
+ fire('regal:characters:state',JSON.stringify({status:'selected',characterId:f.a}));f.adapter.announce(f.p);assert.equal(native.interact('premium'),true);let browser=browsers[0];fire('browserDomReady',browser);await flush();advance(1150);assert.equal(browser.view.sample().kind,'offer');lose=true;browser.view.begin();browser.view.confirm();await flush();assert.equal(await readCash(f.c,'alice',f.a),'900');
+ browser.view.close();await flush();advance(8100);await flush();advance(1150);assert.equal(browsers.length,1);assert.equal(native.interact('premium'),true);browser=browsers[1];fire('browserDomReady',browser);assert.equal(browser.view.sample().kind,'purchased');assert.equal(browser.view.sample().receipt.balanceAfter,'900');
+ lose=true;browser.view.acknowledge();await flush();browser.view.close();advance(8100);await flush();advance(1150);assert.equal(native.sample().kind,'idle');assert.equal(browsers.length,2);
+ for(const [action,n] of [['buy',1],['settle',1],['ack',1],['recover',1],['open',1]])assert.equal(calls.filter(r=>r[0]===ns+action).length,n);
+ assert.equal(await readCash(f.c,'alice',f.a),'900');assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
+});

@@ -74,6 +74,8 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   if(recovery&&!pending)recover();else if(intent()&&!pending)settle();
  }
  function interaction(){tick();if(!selected||pending||generation||intent()||receipt||recovery||!free()||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return null;return locations.find(near)?.id??null;}
+ function resumeInteraction(){tick();return selected&&(receipt||intent()||recovery)&&free()?locations.find(near)?.id??null:null;}
+ function atPoint(target){return near(locations.find(d=>d.id===target))&&focused();}
  function interact(expected){const target=interaction();if(!target||expected!==undefined&&expected!==target)return false;const d=locations.find(x=>x.id===target);error=null;if(lastClosed)sendClose(lastClosed);return send('open',[d.id],{target:d});}
  function choose(value,...extra){
   tick();const row=offer?.rows.get(value);if(extra.length||!row||pending||intent()||receipt||recovery||!focused()||!near(offer.target)||now()>=offer.until||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return false;
@@ -130,5 +132,5 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   if(pending?.action==='open')return {kind:'opening',near:false};
   const action=interaction();return error?{kind:'error',code:error,near:!!action,...(action?{action}:{})}:{kind:'idle',near:!!action,...(action?{action}:{})};
  }
- return Object.freeze({sample,interaction,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
+ return Object.freeze({sample,interaction,resumeInteraction,atPoint,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
 };
