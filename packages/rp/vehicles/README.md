@@ -132,3 +132,10 @@
 `dealer-preview.js` не регистрируется в игровом entry/bundle; native owner в будущем передаёт `getContext()` exact browser generation, dealerId, подтверждённые point/scene/model keys (не CEF data). Explicit `select(model)` только при текущем context, 5s bounded streaming, проверка model type/hash/dimensions; conservative bounding sphere ≤3.5m, clearance от local player/камера/target и минимальный FOV, не фактическая world collision. Используется documented [Vehicle::create](https://wiki.rage.mp/wiki/Vehicle%3A%3Acreate) с isNetwork=false; числовой handle проверяется [script ownership](https://wiki.rage.mp/wiki/GameEntity%3A%3AdoesBelongToThisScript) и model, freeze/no collision/locked; никакого owned/server transport. Один camera создаётся только при gameplay rendering и exact handle. `zoom(0..100)` изменяет [FOV](https://wiki.rage.mp/wiki/Camera%3A%3AsetFov) в безопасном диапазоне 25–65 с проверкой сферы; `rotate(0..359)` изменяет только [heading локальной модели](https://wiki.rage.mp/wiki/GameEntity%3A%3AsetHeading), фиксированная camera position. Значения не передаются серверу.
 
 `tick` проверяет context/health/dimension/near/ownership/camera, отменяет stale loads, никакого auto retry; `stop` очищает только own camera/vehicle, release model, cleanup до трёх попыток с 200мс interval. При чужом/неопределённом handle или неудачной очистке блокирует новый preview вместо удаления чужой машины. `status()` после tick сообщает idle/loading/active/cleanup/blocked только native; CEF пока не получает этот статус. `node --test test/dealer-preview.test.cjs` — native doubles, не GTA. Требуются integration с current-generation CEF selection и реальная приёмка совместимости native APIs, геометрии, кадров и cleanup; флаг false.
+
+## Текущая закрытая игровая приёмка (PR106)
+
+Preview controller уже включён в bundle/entry/browser owner, CEF selection и
+native-active zoom/rotate соединены. Предшествующие разделы описывают
+исторические срезы. Флаг false, реальные GTA-данные не приняты. [Матрица
+приёмки и конфигурационный preflight](../../../docs/DEALER_ACCEPTANCE.md).

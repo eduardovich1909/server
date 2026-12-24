@@ -102,6 +102,35 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_license_fixture'
           docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
           node --test --test-name-pattern 'real PostgreSQL construction' test/construction-domain.test.cjs
+      - name: Check real PostgreSQL core account, character and inventory transactions
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          REGAL_CORE_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Each suite requires a fresh regal_test on this disposable CI service.
+          # Preserve the previous fixture by renaming it; never drop/truncate it.
+          previous=construction
+          while read -r name variable file; do
+            docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c "ALTER DATABASE regal_test RENAME TO regal_core_${previous}_fixture"
+            docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
+            log="$(mktemp)"
+            env "$variable=$REGAL_CORE_PG_URL" node --test --test-reporter=tap "$file" | tee "$log"
+            grep -q '^# pass 1$' "$log"
+            grep -q '^# skipped 0$' "$log"
+            rm -f "$log"
+            previous="$name"
+          done <<'SUITES'
+          accounts REGAL_DISPOSABLE_AUTH_PG_URL test/accounts-postgres.test.cjs
+          characters REGAL_DISPOSABLE_PG_URL test/characters-postgres.test.cjs
+          appearance REGAL_DISPOSABLE_STYLE_PG_URL test/appearance-postgres.test.cjs
+          inventory REGAL_DISPOSABLE_INVENTORY_PG_URL test/inventory-postgres.test.cjs
+          grants REGAL_DISPOSABLE_GRANTS_PG_URL test/inventory-grants-postgres.test.cjs
+          backpack REGAL_DISPOSABLE_BACKPACK_PG_URL test/backpack-postgres.test.cjs
+          water REGAL_DISPOSABLE_WATER_PG_URL test/water-postgres.test.cjs
+          welcome REGAL_DISPOSABLE_WELCOME_PG_URL test/welcome-postgres.test.cjs
+          SUITES
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0

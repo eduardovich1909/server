@@ -1,5 +1,11 @@
 # Regal RP: дорожная карта
 
+## Суточный защитный аудит 25.12.2026 06:00 (Кирилл UTC+7)
+
+- Main PR106 d2acddf, push CI 51675925868 зелёный. pg 8.16.3/PGlite 0.3.16, `npm audit --omit=dev`: реестр сообщил 0 известных уязвимостей, не полная проверка безопасности. PR/issues открытых нет. Node 14 EOL остаётся, compatibility менять только отдельно.
+- Boot: selectedContext после spawn, storage lazy, закрытые adapters при explicit config; все новые dealer/профессии false, trial true, welcome false. Атомарные owner+character SQL locks для покупки и квитанции, один durable ledger debit+owned vehicle, protected parcel/shift constraints и unique active construction task; реальные тесты CI не равны GTA.
+- Выявлены 8 отсутствующих real-PG opt-in suites в CI; добавлено выполнение каждой на новой disposable runner DB с pass/skip guard и regression inventory, без рабочей БД. [Приёмка автосалона](docs/DEALER_ACCEPTANCE.md) и read-only profile preflight. После native acceptance — согласованная активация. Пока PC недоступен, P2 authoritative cash HUD (не фейковая карта), затем P3 топливо/транспорт/Fleeca.
+
 ## Автосалон: контролы и закрытая приёмка
 
 Editable Figma, scoped active-only rotation/zoom, browser matrix и native-double/PGlite flow готовы. Следом сценарий ручной GTA-приёмки, подтверждённая конфигурация сцены/предложений и фактические проверки; до них обычный флаг false. При отсутствии PC далее независимый проверяемый приоритет.
