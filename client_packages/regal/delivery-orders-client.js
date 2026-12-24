@@ -42,7 +42,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   }
   function chooseBatch(id,line){
     const b=state?.batch,j=b?.jobs.find(x=>x.jobId===line);
-    if(!b||b.batchId!==id||!j||seconds(j)<=0||distance(j.destination)===null||!(mp.players?.local?.health>0))return false;
+    if(hasExpired()||!b||b.batchId!==id||!j||seconds(j)<=0||distance(j.destination)===null||!(mp.players?.local?.health>0))return false;
     change(batchDelivery(b,j));notice=null;clearBlip();blipRetry=-Infinity;updateBlip();return true;
   }
   function decode(raw){try{if(typeof raw==='string'&&raw.length<=4096){const d=JSON.parse(raw);if(d&&typeof d.code==='string')return d;}}catch(_){}return null;}
@@ -53,9 +53,9 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
   function reset(){close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
-  function recover(){close();change(null);notice=null;cancelLookup();nextSync=now()+2000;}
+  function recover(){close();change(null);if(notice?.kind!=='paid')notice=null;cancelLookup();nextSync=now()+2000;}
   function updateBlip(){
-    const p=state?.point;if(!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
+    const p=state?.point;if(hasExpired()||!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
     if(blip&&!same(p,blipPoint))clearBlip();
     if(!blip){
       if(now()-blipRetry<3000)return;blipRetry=now();
@@ -138,7 +138,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
       callback(null);
     }
     if(!d){recover();return;}nextSync=now()+15000;
-    if(d.code==='offShift'){close();change(null);notice=null;return;}
+    if(d.code==='offShift'){close();change(null);if(notice?.kind!=='paid')notice=null;return;}
     if(d.code==='transportRequired'){close();change(null);if(notice?.kind!=='paid')notice=null;if(req.action!=='sync')nextSync=now()+1200;return;}
     if(req.action==='sync'||req.action==='open'){
       if(d.code==='ready'&&point(d.pickup)){change(readyState(d.pickup));if(notice?.kind==='restored')notice=null;return;}
@@ -146,7 +146,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
         if(first&&!req.lookup&&d.job.remainingSeconds>0)notice={kind:'restored',jobId:d.job.jobId,until:now()+8000};
         else if(notice?.kind==='restored'&&notice.jobId!==d.job.jobId)notice=null;
         return;}
-      if(d.code==='batch'&&validBatch(d.batch)){applyBatch(d.batch);close();if(first&&!req.lookup)notice={kind:'batchRestored',until:now()+8000};else if(notice?.kind!=='batchRestored')notice=null;return;}
+      if(d.code==='batch'&&validBatch(d.batch)){applyBatch(d.batch);close();if(first&&!req.lookup)notice={kind:'batchRestored',until:now()+8000};else if(notice?.kind!=='batchRestored'&&notice?.kind!=='paid')notice=null;return;}
       if(req.action==='open'&&d.code==='offers'&&point(d.pickup)&&offerList(d.offers)){change(readyState(d.pickup));open(d);return;}
       if(d.code==='position')return;recover();return;
     }
@@ -165,7 +165,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
         let progress={...counts(b),paid:b.paid+(d.code==='paid'||d.code==='replayed'?1:0)};
         if(d.batch){progress=counts(d.batch);change(batchSelection(unpackBatch(d.batch)));}
         else{change(point(d.pickup)?readyState(d.pickup):null);if(!state)nextSync=now();}
-        if(d.code==='paid'){notice={kind:'paid',jobId:req.line,reward:j.reward,xp:j.xp,...progress,nextBatch:state?.kind==='batchSelect',nextWarehouse:state?.kind==='warehouse',until:now()+3500};clearBlip();}
+        if(d.code==='paid'){notice={kind:'paid',jobId:req.line,reward:j.reward,xp:j.xp,batchId:b.batchId,...progress,until:now()+3500};clearBlip();}
         return;
       }
       if(d.code==='tooSoon'){notice={kind:'early',until:now()+2200};return;}
@@ -184,7 +184,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
         if(d.code!=='expired'&&(!d.receipt||d.receipt.jobId!==req.arg||!dollars(d.receipt.reward)||!xp(d.receipt.xp)||d.receipt.reward!==state?.job?.reward||d.receipt.xp!==state?.job?.xp)){recover();return;}
         const n=validJob(d.job)?jobState(d.job):point(d.pickup)?readyState(d.pickup):null;
         change(n);if(!n)nextSync=now();
-        if(d.code==='paid'){notice={kind:'paid',jobId:req.arg,reward:d.receipt.reward,xp:d.receipt.xp,nextWarehouse:n?.kind==='warehouse',until:now()+3500};clearBlip();}
+        if(d.code==='paid'){notice={kind:'paid',jobId:req.arg,reward:d.receipt.reward,xp:d.receipt.xp,until:now()+3500};clearBlip();}
         return;
       }
       if(d.code==='tooSoon'&&state?.kind==='delivery'){notice={kind:'early',until:now()+2200};return;}
@@ -220,22 +220,32 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(pending&&now()>=pending.deadline)recover();
     if(browser&&((browserMode==='batch'?!onFoot():!at(state?.point))||loadDeadline&&now()>=loadDeadline))close();
     if(notice&&now()>=notice.until)notice=null;
+    // Rendering is independent of HUD sampling (e.g. CEF hidden or failed).
+    // Remove presentation immediately, but retain the matching in-flight
+    // mutation and saved terms until its correlated server result/timeout.
+    if(hasExpired()){
+      close();clearBlip();mapPending=null;
+      if(notice?.kind!=='paid')notice=null;
+      nextSync=Math.min(nextSync,now());
+    }
   }
   mp.events.add('render',tick);
   const seconds=j=>Math.max(0,j.remainingSeconds-Math.floor(Math.max(0,now()-j.confirmedAt)/1000));
+  const hasExpired=()=>!!(state?.batch?.jobs.some(j=>seconds(j)<=0)||state?.kind==='delivery'&&seconds(state.job)<=0);
   const resumeAvailable=()=>notice?.kind==='restored'&&state?.kind==='delivery'&&notice.jobId===state.job.jobId&&seconds(state.job)>0&&!pending&&!browser&&free()&&distance(state.point)!==null&&mp.players?.local?.health>0;
   const canChoose=()=>!!state?.batch&&(!notice||notice.kind==='batchRestored')&&!pending&&!browser&&free()&&onFoot()&&(state.kind==='batchSelect'||!at(state.point));
-  const near=()=>canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point);
+  const near=()=>!hasExpired()&&(canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point));
   function sample(){
     if(!enabled||!selected)return undefined;tick();
-    if(state?.batch?.jobs.some(j=>seconds(j)<=0)||state?.kind==='delivery'&&seconds(state.job)<=0){
-      close();clearBlip();notice=null;nextSync=Math.min(nextSync,now());
-      if(!pending&&!browser&&!isMenuOpen())request('sync');return undefined;
-    }
+    const expired=hasExpired();
     if(!pending&&!browser&&!isMenuOpen()&&now()>=nextSync)request('sync');
-    updateBlip();tryOpenMap();
+    if(!expired){updateBlip();tryOpenMap();}
+    // A verified payment is independent of remaining route availability.
+    // The next action is projected from the current, unexpired server state,
+    // never from the optimistic local expiry estimate.
+    if(expired&&notice?.kind!=='paid')return undefined;
     if(notice?.kind==='damaged')return {kind:'damaged',jobId:notice.jobId,near:false};
-    if(notice?.kind==='paid')return {kind:'paid',jobId:notice.jobId,reward:notice.reward,xp:notice.xp,nextWarehouse:notice.nextWarehouse,...(notice.total?{total:notice.total,paid:notice.paid,expired:notice.expired,nextBatch:notice.nextBatch}:{}),near:false};
+    if(notice?.kind==='paid')return {kind:'paid',jobId:notice.jobId,reward:notice.reward,xp:notice.xp,nextWarehouse:!expired&&state?.kind==='warehouse',...(notice.total?{total:notice.total,paid:notice.paid,expired:notice.expired,nextBatch:!expired&&state?.kind==='batchSelect'&&state.batch.batchId===notice.batchId}:{}),near:false};
     if(!state)return undefined;
     if(state.kind==='warehouse')return {kind:'warehouse',near:near(),route:routeSet};
     if(state.kind==='batchSelect')return {kind:notice?.kind==='batchRestored'?'batchRestored':'batchSelect',...counts(state.batch),...(notice?.kind==='batchRestored'?{remainingSeconds:Math.min(...state.batch.jobs.map(seconds))}:{}),near:canChoose(),route:false};

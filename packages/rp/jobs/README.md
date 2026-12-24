@@ -341,3 +341,7 @@ renderer. PR85 checked the actual bundle ↔ server ↔ disposable PGlite
 flow with native/CEF doubles. Keep flags false until real native GTA
 acceptance and balance measurement. The read-only checker validates the
 full standalone or mixed acceptance configuration, never the game itself.
+
+### Сроки и квитанции клиента
+
+Render native adapter очищает собственный GPS/отложенную карту и закрывает устаревший пакетный CEF даже без вызова HUD sample. Любой истёкший локальный адрес блокирует E и отложенный выбор из инвентаря до нового sync, не означает серверное истечение или выплату. Незавершённый запрос и frozen terms сохраняются до коррелированного результата либо timeout, поэтому подтверждённый paid, полученный после локального отсчёта, остаётся квитанцией. Сверка готового пакета/offShift/transportRequired и срок соседнего адреса не стирают подтверждённую квитанцию за 3,5 с; следующий шаг показывается только из свежего неистёкшего состояния. Auth/character reset удаляет квитанцию/маршрут. Вёрстка утверждённых экранов, серверные события и SQL не изменены.
