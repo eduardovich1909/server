@@ -1,5 +1,10 @@
 # Regal RP: дизайн-система
 
+## REGAL CONSTRUCTION: рабочий HUD и E
+
+Figma [2:67/2:84/2:101/2:121](https://www.figma.com/design/dgq3YFXNjpXlJ1aFEIwKdW?node-id=2-67): задачи справа 336×134, чек 336×180, подсказка E ниже, прогресс 404×82. Родной мир, Inter #D6293E, реальные этапы, количество из DB; общая HUD identity сохраняется. [Сравнение браузерных кадров](docs/design/comparisons/construction-hud/README.md).
+
+
 ## REGAL CONSTRUCTION: прораб и отчёт
 
 Утверждённые Figma [2:41/3:2/2:132](https://www.figma.com/design/dgq3YFXNjpXlJ1aFEIwKdW?node-id=2-41): 564×466/474, Inter, #D6293E и прозрачный мир. Вместо условного стажёр/100 XP — реальный накопленный XP, порог ещё не определён. [Сравнение браузерных кадров](docs/design/comparisons/construction-office/README.md).

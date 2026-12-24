@@ -193,3 +193,33 @@ html, body { margin:0;width:100%;height:100%;overflow:hidden;background:transpar
 
 #delivery-notice-shade{position:absolute;inset:0;pointer-events:none;background:#090a101f}
 #delivery-notice-shade[data-kind=restored]{background:#090a1059}
+
+/* REGAL CONSTRUCTION approved Figma 2:67/2:84/2:101/2:121 at 1440×810.
+   Same reference scaling as the established professional HUD. Native world. */
+.construction-task,.construction-paid,.construction-action,.construction-progress{
+ position:absolute;border:1px solid #ffffff2e;border-radius:7px;line-height:1.25;color:#fff;pointer-events:none;
+}
+.construction-task,.construction-paid{
+ right:calc(32px * var(--delivery-hud-scale,1));top:calc(132px * var(--delivery-hud-scale,1));width:336px;
+ transform:scale(var(--delivery-hud-scale,1));transform-origin:top right;padding:15px;display:flex;flex-direction:column;
+}
+.construction-task{height:134px;gap:9px;background:#0a0c0f59;}
+.construction-heading{height:22px;display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:600;color:#d6293e;}
+.construction-heading b{font-weight:600;color:#b8bdc5;}
+#construction-title{font-size:24px;font-weight:600;}.construction-task[data-kind=error] #construction-title{font-size:19px;}#construction-detail,.construction-paid small{font-size:14px;color:#b8bdc5;font-weight:400;}
+.construction-action,.construction-progress{
+ left:50%;transform:translateX(-50%) scale(var(--delivery-hud-scale,1));transform-origin:bottom center;
+}
+.construction-action{bottom:calc(54px * var(--delivery-hud-scale,1));width:420px;height:46px;background:#0a0c0fa6;display:flex;gap:12px;align-items:center;justify-content:center;padding:8px;font-size:15px;font-weight:500;}
+.construction-action kbd{width:28px;height:28px;background:#ffffff1f;border:1px solid #ffffff2e;border-radius:4px;display:grid;place-items:center;font:700 14px RegalInter,Inter,sans-serif;}
+.construction-progress{bottom:calc(18px * var(--delivery-hud-scale,1));width:404px;height:82px;background:#0a0c0f8c;padding:13px;display:flex;flex-direction:column;gap:10px;}
+.construction-progress-heading{height:22px;display:flex;justify-content:space-between;font-size:16px;font-weight:500;}
+.construction-progress-heading b{font-size:15px;font-weight:700;}
+.construction-track{height:5px;border-radius:3px;background:#ffffff21;overflow:hidden;flex-shrink:0;}
+.construction-track span{height:100%;display:block;background:#d6293e;border-radius:3px;width:0;}
+.construction-progress small{font-size:11px;font-weight:600;color:#b8bdc5;}
+.construction-paid{height:180px;background:#0a0c0f7a;gap:12px;}
+.construction-paid>span{color:#80d7a5;font-size:12px;font-weight:600;}
+#construction-paid-money{font-size:34px;font-weight:700;}
+.construction-paid-values{height:24px;display:flex;justify-content:space-between;align-items:flex-start;font-size:15px;}
+#construction-paid-xp{color:#80d7a5;font-weight:600;}#construction-paid-total{color:#b8bdc5;font-weight:500;}

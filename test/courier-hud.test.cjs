@@ -64,3 +64,23 @@ test('recovery HUD renders only confirmed remaining duration and offers E only w
  context({deliveryOffice:true,delivery:restore});assert.equal(n('delivery-restored-action').hidden,true);
  context({delivery:{...restore,remainingSeconds:-1}});assert.equal(n('delivery-restored').hidden,true);
 });
+test('construction HUD uses confirmed phase, distance, progress and receipt; only one contextual action',()=>{
+ const nodes=new Map(),events=new Map(),html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+ for(const [,id] of html.matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,style:{},dataset:{},setAttribute(){},removeAttribute(){}});
+ vm.runInNewContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),{document:{getElementById:id=>nodes.get(id)},mp:{events:{add:(name,fn)=>events.set(name,fn)}}});
+ const n=id=>nodes.get(id),ctx=v=>events.get('regal:hud:context')(JSON.stringify(v));
+ events.get('regal:hud:draw')('{"v":1,"sessionId":1}');
+ ctx({construction:{kind:'pickup',distance:0,action:'pickup'}});assert.equal(n('construction-task').hidden,false);assert.equal(n('construction-action-text').textContent,'Взять стройматериалы');
+ ctx({construction:{kind:'carrying',distance:28}});assert.equal(n('construction-step').textContent,'02/03');assert.equal(n('construction-action').hidden,true);
+ ctx({construction:{kind:'carrying',distance:0,action:'build'}});assert.equal(n('construction-action-text').textContent,'Передать материал на точке');
+ ctx({construction:{kind:'building',distance:0,progress:.65,action:'build'}});assert.equal(n('construction-progress').hidden,false);assert.equal(n('construction-progress-fill').style.width,'65%');assert.equal(n('construction-action').hidden,true);assert.equal(n('construction-paid').hidden,true);
+ ctx({construction:{kind:'building',progress:1}});assert.equal(n('construction-paid').hidden,true);
+ ctx({construction:{kind:'paid',reward:'150',xp:10,completed:3,nextPickup:true}});assert.equal(n('construction-paid-money').textContent,'+$150');assert.equal(n('construction-paid-total').textContent,'Сделано: 3');assert.equal(n('construction-action').hidden,true);
+ ctx({construction:{kind:'paid',reward:'150',xp:10}});assert.equal(n('construction-paid-total').hidden,true);
+ ctx({construction:{kind:'paid',reward:'wrong',xp:10}});assert.equal(n('construction-paid').hidden,true);
+ ctx({construction:{kind:'offShift',action:'officeOpen'},courier:{kind:'pickup',reward:'250',near:true}});assert.equal(n('construction-action-text').textContent,'Поговорить с прорабом');assert.equal(n('courier-action').hidden,true);
+ ctx({welcome:true,construction:{kind:'pickup',action:'pickup'}});assert.equal(n('construction-action').hidden,true);assert.equal(n('welcome-prompt').hidden,false);
+ ctx({delivery:{kind:'warehouse',near:true},construction:{kind:'offShift',action:'officeOpen'}});assert.equal(n('construction-action').hidden,true);assert.equal(n('delivery-action').hidden,false);
+ ctx({construction:{kind:'building',progress:-1}});assert.equal(n('construction-progress').hidden,true);
+ ctx({});assert.equal(n('construction-task').hidden,true);
+});

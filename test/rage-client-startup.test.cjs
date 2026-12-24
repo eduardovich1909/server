@@ -84,6 +84,43 @@ test('packaged opt-in native material handler is passive and installs without ex
  assert.equal(timers.filter(t=>t.ms===100).length,1);
  data.get('regal:construction:material')(local);
  timers.find(t=>t.ms===100).fn();
- assert.ok(!handlers.has('regal:construction:result'));
+ assert.ok(handlers.has('regal:construction:result')); // gated by actual availability and selection
  assert.ok(!remote.some(a=>a[0].startsWith('regal:construction:')));
+});
+
+test('packaged entry exposes one E only for current rendered builder action and keeps prior input priorities',()=>{
+ const handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[];
+ let time=100000;
+ class Clock extends Date{static now(){return time}}
+ const office={x:0,y:0,z:0,dimension:0},pickup={...office,x:20},site={...office,x:40};
+ const local={health:100,position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const mp={events:{add(k,f){handlers.set(k,[...(handlers.get(k)||[]),f]);},callRemote(...a){remote.push(a)}},players:{local},
+  keys:{bind(k,up,f){keys.set(k,[...(keys.get(k)||[]),f]);}},gui:{cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}},
+  game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},blips:{new(){return {handle:1,setRoute(){},destroy(){}}}},
+  browsers:{new(url){const b={url,calls:[],destroyed:false,call(...a){this.calls.push(a)},destroy(){this.destroyed=true}};browsers.push(b);return b}}
+ };
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../client_packages/index.js'),'utf8'),{mp,Date:Clock,setTimeout:()=>1,clearTimeout(){},setInterval(fn){intervals.push(fn);return intervals.length},clearInterval(){}});
+ const emit=(k,...a)=>{for(const f of handlers.get(k)||[])f(...a);};const tick=(ms=100)=>{time+=ms;emit('render');intervals.forEach(f=>f());};
+ const press=()=>keys.get(0x45).forEach(f=>f());
+ const last=()=>remote.filter(a=>a[0].startsWith('regal:construction:')).at(-1);
+ const reply=data=>emit('regal:construction:result',last()[1],JSON.stringify(data));
+ const context=h=>JSON.parse(h.calls.filter(a=>a[0]==='regal:hud:context').at(-1)[1]);
+ assert.equal(keys.get(0x45).length,1);press();assert.equal(last(),undefined);
+ emit('regal:characters:state','{"status":"selected"}');emit('regal:construction:available',JSON.stringify({office}));
+ emit('regal:hud:identity','{"v":1,"sessionId":42}');const hud=browsers.at(-1);
+ press();assert.equal(last(),undefined);emit('browserDomReady',hud);assert.equal(last()[0],'regal:construction:sync');
+ reply({code:'offShift',xp:'0'});press();assert.equal(last()[0],'regal:construction:sync');tick();
+ assert.equal(context(hud).construction.action,'officeOpen');press();assert.equal(last()[0],'regal:construction:officeOpen');
+ reply({code:'ready',xp:'0'});tick();const dialog=browsers.at(-1);assert.match(dialog.url,/construction-office/);assert.equal(mp.gui.cursor.visible,true);
+ emit('regal:constructionOfficeUI:ready');emit('regal:constructionOfficeUI:start');assert.equal(last()[0],'regal:construction:start');
+ const shift={shiftId:'a'.repeat(32),office,state:'active',startedAt:'2026-12-24T00:00:00.000Z',endedAt:null};
+ reply({code:'started',shift,pickup});tick(1200);tick(1200);assert.equal(last()[0],'regal:construction:sync');assert.equal(dialog.destroyed,true);
+ reply({code:'ready',shift,task:null,pickup,xp:'0',completed:0});local.position=pickup;tick();
+ assert.equal(context(hud).construction.action,'pickup');assert.equal(context(hud).construction.shift,undefined);
+ local.position=office;press();assert.equal(last()[0],'regal:construction:sync'); // stale pickup prompt may not open the office
+ local.position=pickup;tick();press();assert.equal(last()[0],'regal:construction:pickup');
+ const task={taskId:'b'.repeat(32),shiftId:shift.shiftId,routeId:'wood',material:'Доски',pickup,site,reward:'150',xp:10,buildSeconds:3,remainingSeconds:60};
+ reply({code:'started',task});local.position=site;tick(1200);assert.equal(context(hud).construction.action,'build');
+ // If the confirmed HUD fails, no hidden E mutation is possible.
+ emit('browserLoadingFailed',hud);press();assert.equal(last()[0],'regal:construction:pickup');
 });

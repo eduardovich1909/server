@@ -44,7 +44,7 @@ test('native foreman shift, material, reconnect, construction and exact payment/
  const recovered=await act(q,'sync');assert.equal(recovered.task.taskId,task);
  assert.equal((await act(q,'end',shift)).code,'busy');
  q.position=point(80);assert.equal((await act(q,'build',shift,task)).code,'tooSoon');
- await f.age(task);const paid=await act(q,'build',shift,task);assert.equal(paid.code,'paid');assert.equal(paid.receipt.reward,'150');
+ await f.age(task);const paid=await act(q,'build',shift,task);assert.equal(paid.code,'paid');assert.equal(paid.receipt.reward,'150');assert.equal(paid.next.completed,1);
  assert.deepEqual(f.scenario,['WORLD_HUMAN_HAMMERING','stop']);
  assert.equal((await act(q,'build',shift,task)).code,'replayed');assert.equal(f.scenario.length,2);
  assert.equal(await readCash(c,'alice',id),'150');

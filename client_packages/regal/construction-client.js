@@ -1,6 +1,5 @@
 'use strict';
-// Internal session bridge. The upcoming CEF owns the foreman modal; no key
-// binding or visible action is installed until that UI can show its result.
+// Session bridge: the foreman modal and passive HUD consume confirmed state.
 module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now){
  const NS='regal:construction:',hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
  const numberText=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,20})$/.test(v);
@@ -37,13 +36,14 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   if(d.code==='offShift'&&!officeOpen||officeOpen&&d.code==='ready'&&d.shift===undefined&&d.task===undefined&&d.pickup===undefined)
     return {kind:'offShift',...(numberText(d.xp)?{xp:d.xp}:{}),...statuses(d)};
   if(officeOpen?d.code!=='ready':!['ready','carrying'].includes(d.code))return null;
-  const shift=shiftOf(d.shift);if(!shift||!numberText(d.xp))return null;
+  const shift=shiftOf(d.shift);if(!shift||!numberText(d.xp)||d.completed!==undefined&&!integer(d.completed,0,2147483647))return null;
+  const completed=integer(d.completed,0,2147483647)?{completed:d.completed}:{};
   if(d.task){
    const task=taskOf(d.task,shift,confirmedAt);
-   return task&&(officeOpen||d.code==='carrying')&&d.pickup===null?{kind:'carrying',shift,task,xp:d.xp,...statuses(d)}:null;
+   return task&&(officeOpen||d.code==='carrying')&&d.pickup===null?{kind:'carrying',shift,task,xp:d.xp,...completed,...statuses(d)}:null;
   }
   const pickup=point(d.pickup);
-  return d.task===null&&d.code==='ready'&&pickup?.dimension===office.dimension&&separation(pickup,office)>6&&separation(pickup,office)<=100?{kind:'pickup',shift,pickup,xp:d.xp,...statuses(d)}:null;
+  return d.task===null&&d.code==='ready'&&pickup?.dimension===office.dimension&&separation(pickup,office)>6&&separation(pickup,office)<=100?{kind:'pickup',shift,pickup,xp:d.xp,...completed,...statuses(d)}:null;
  }
  function clearRoute(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute(false);}catch(_){}try{old?.destroy();}catch(_){}}
  function change(next){const old=state?.task?.site||state?.pickup,target=next?.task?.site||next?.pickup;if(!same(old,target)){clearRoute();retry=-Infinity;}state=next;}
@@ -115,16 +115,16 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   }
   if(req.action==='pickup'&&['started','active'].includes(d.code)&&state?.kind==='pickup'){
    const t=taskOf(d.task,state.shift,req.at);
-   if(t&&same(t.pickup,state.pickup)&&state.shift.shiftId===req.args[0]){change({kind:'carrying',shift:state.shift,task:t,xp:state.xp,...statuses(d)});return;}
+   if(t&&same(t.pickup,state.pickup)&&state.shift.shiftId===req.args[0]){change({kind:'carrying',shift:state.shift,task:t,xp:state.xp,...(integer(state.completed,0,2147483647)?{completed:state.completed}:{}),...statuses(d)});return;}
   }
   if(req.action==='build'&&['paid','replayed','expired'].includes(d.code)&&state?.task?.taskId===req.args[1]&&state.shift.shiftId===req.args[0]){
    const t=state.task,r=d.receipt;
    if(d.code!=='expired'&&(!r||r.taskId!==t.taskId||r.reward!==t.reward||r.xp!==t.xp||!numberText(r.balanceAfter))){recover();return;}
    const next=snapshot(d.next,false,req.at);
    // Never accept the just-completed material as a new active task.
-   if(next?.task?.taskId===t.taskId){recover();return;}
+   if(next?.task?.taskId===t.taskId||next?.shift&&next.shift.shiftId!==req.args[0]){recover();return;}
    change(next);if(!next)nextSync=now();
-   if(d.code==='paid'){notice={kind:'paid',reward:r.reward,xp:r.xp,until:now()+3500};clearRoute();}
+   if(d.code==='paid'){notice={kind:'paid',reward:r.reward,xp:r.xp,...(next?.shift?.shiftId===req.args[0]&&integer(next.completed,1,2147483647)?{completed:next.completed}:{}),nextPickup:next?.kind==='pickup',until:now()+3500};clearRoute();}
    return;
   }
   if(req.action==='end'&&['ended','replayed'].includes(d.code)){
@@ -137,10 +137,14 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   recover();
  });
  function target(){return state?.kind==='carrying'&&seconds(state.task)>0?state.task.site:state?.kind==='pickup'?state.pickup:null;}
- function near(){return alive()&&state&&!pending&&!offer&&!notice&&!report&&free()&&(at(office)||at(target()));}
- function interact(){
-  if(!tick()||!near())return false;
-  if(at(office))return request('officeOpen');
+ function interaction(){
+  if(!alive()||!state||pending||offer||notice||report||!free())return null;
+  return at(office)?'officeOpen':at(target())?(state.kind==='pickup'?'pickup':'build'):null;
+ }
+ const near=()=>!!interaction();
+ function interact(expected){
+  if(!tick())return false;const action=interaction();if(!action||expected!==undefined&&expected!==action)return false;
+  if(action==='officeOpen')return request('officeOpen');
   return state.kind==='pickup'?request('pickup',state.shift.shiftId):request('build',state.shift.shiftId,state.task.taskId);
  }
  function choose(action){
@@ -154,16 +158,16 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  function sample(){
   if(!tick())return undefined;
   if(report)return {kind:'report',report:{...report},near:false};
-  if(notice?.kind==='paid')return {kind:'paid',reward:notice.reward,xp:notice.xp,near:false};
+  if(notice?.kind==='paid')return {kind:'paid',reward:notice.reward,xp:notice.xp,...(notice.completed!==undefined?{completed:notice.completed}:{}),nextPickup:notice.nextPickup===true,near:false};
   if(notice?.kind==='error')return {kind:'error',code:notice.code,near:false};
   if(!state)return {kind:'syncing',near:false};
   const meters=distance(target()),build=pending?.build;
-  return {kind:build?'building':state.kind,near:!!near(),officeNear:at(office),officeOpen:!!offer,route:routeSet,pending:pending?.action,
+  return {kind:build?'building':state.kind,near:!!near(),action:interaction()??undefined,officeNear:at(office),officeOpen:!!offer,route:routeSet,pending:pending?.action,
    ...(state.shift?{shift:{...state.shift,office:{...state.shift.office}}}:{}),...(numberText(state.xp)?{xp:state.xp}:{}),
    ...(state.task?{task:{...state.task,pickup:{...state.task.pickup},site:{...state.task.site},remainingSeconds:seconds(state.task)}}:{}),
    ...(Number.isFinite(meters)?{distance:Math.round(meters)}:{}),
    ...(build?{progress:Math.min(1,Math.max(0,(now()-build.at)/build.durationMs))}:{}),
    ...statuses(state)};
  }
- return Object.freeze({sample,near,interact,choose,atOffice:()=>at(office),closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
+ return Object.freeze({sample,near,interaction,interact,choose,atOffice:()=>at(office),closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
 };

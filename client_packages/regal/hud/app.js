@@ -181,6 +181,38 @@
     text(node('delivery-action-text'),near?(warehouse?'Выбрать заказ':hasBatch&&value.chooseAddress?'Выбрать адрес':'Передать посылку'):'');
     return true;
   }
+  function renderConstruction(v,otherPrompt,otherTask){
+    const task=node('construction-task'),action=node('construction-action'),progress=node('construction-progress'),paid=node('construction-paid');
+    if(!task||!action||!progress||!paid)return {task:false,action:false};
+    task.hidden=action.hidden=progress.hidden=paid.hidden=true;
+    const kind=v?.kind;
+    const p=kind==='pickup',c=kind==='carrying',b=kind==='building'&&Number.isFinite(v.progress)&&v.progress>=0&&v.progress<=1;
+    const errors={tooSoon:'Сначала донеси материал',interrupted:'Работа прервана',animationUnavailable:'Анимация недоступна',activityBusy:'Другая работа активна',busy:'Сначала сдай материал',position:'Вернись к рабочей точке',unavailable:'Не удалось подтвердить действие'};
+    const err=kind==='error'&&Object.prototype.hasOwnProperty.call(errors,v.code);
+    const receipt=kind==='paid'&&typeof v.reward==='string'&&/^[1-9][0-9]{0,6}$/.test(v.reward)&&Number(v.reward)<=1000000&&integer(v.xp,100000,1);
+    if(!otherTask&&(p||c||b||err)){
+      task.hidden=false;task.dataset.kind=kind;text(node('construction-step'),p?'01/03':c?'02/03':b?'03/03':'');
+      text(node('construction-title'),p?'Забери материалы':c?'Перенеси материал':b?'Выполни работу':errors[v.code]);
+      const distance=integer(v.distance,1000000)?'  •  '+v.distance+' м':'';
+      text(node('construction-detail'),p?'Склад стройматериалов'+distance:c?'Точка строительства'+distance:b?'Строительная зона'+distance:'Попробуй снова после восстановления');
+      if(b&&!otherPrompt){
+        const pct=Math.min(100,Math.floor(v.progress*100));progress.hidden=false;
+        text(node('construction-percent'),pct+'%');node('construction-progress-fill').style.width=pct+'%';
+        node('construction-track').setAttribute?.('aria-valuenow',String(pct));
+      }
+    }
+    if(!otherTask&&receipt){
+      paid.hidden=false;text(node('construction-paid-money'),'+$'+new Intl.NumberFormat('ru-RU').format(Number(v.reward)));
+      text(node('construction-paid-xp'),'+'+v.xp+' XP');
+      text(node('construction-paid-total'),integer(v.completed,2147483647,1)?'Сделано: '+v.completed:'');
+      text(node('construction-paid-next'),v.nextPickup===true?'Вернись на склад за материалом.':'Уточняем следующую задачу.');
+    }
+    const label=!otherPrompt&&(p||c||kind==='offShift')&&v.action==='officeOpen'?'Поговорить с прорабом':
+      !otherPrompt&&!otherTask&&p&&v.action==='pickup'?'Взять стройматериалы':
+      !otherPrompt&&!otherTask&&c&&v.action==='build'?'Передать материал на точке':'';
+    action.hidden=!label;text(node('construction-action-text'),label);
+    return {task:!task.hidden||!paid.hidden,action:!!label};
+  }
   const decode=raw=>typeof raw==='string'&&raw.length<=2048?JSON.parse(raw):null;
   if (typeof mp==='undefined' || !mp.events) return;
   mp.events.add('regal:hud:draw',raw=>{
@@ -191,7 +223,7 @@
         (value.name!==undefined && (typeof value.name!=='string' || !value.name.length || value.name.length>49))) throw Error();
     } catch (_) {
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
-      renderVitals({});renderCar();renderLocation({});renderCourier();renderProfession();groundVisibility();show();return;
+      renderVitals({});renderCar();renderLocation({});renderCourier();renderProfession();renderConstruction();groundVisibility();show();return;
     }
     id.textContent=String(value.sessionId);
     text(label,value.name);
@@ -212,8 +244,10 @@
       const k=node('near-key'),title=node('near-title'),action=node('near-action');
       if(k&&title&&action){k.textContent=arrival||!garage?'E':'G';title.textContent=arrival?'Пункт прибытия':garage?'Гараж':office?'REGAL DELIVERY':'Автошкола';action.textContent=arrival?'Получить воду':garage?'Открыть гараж':office?'Поговорить с диспетчером':'Выбрать категорию';}
     }
-    const professional=renderProfession(value.delivery,arrival||garage||office||school);
-    renderCourier(professional?null:value.courier,arrival||garage||office||school);
+    const common=arrival||garage||office||school;
+    const professional=renderProfession(value.delivery,common);
+    const builder=renderConstruction(value.construction,common||value.delivery?.near===true,professional);
+    renderCourier(professional||builder.task?null:value.courier,common||builder.action);
     renderLocation(value);
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });

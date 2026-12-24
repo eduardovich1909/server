@@ -118,3 +118,16 @@
 - Test real adapter event exchange and browser four resolutions. Archive
   comparison frames. Next HUD 2:67/2:84/2:101/2:121 + single native E and
   common HUD sampling, then closed scenario acceptance. No live flags.
+
+### HUD and entry integration
+- Figma 2:67/2:84/2:101/2:121: existing HUD, right compact phase task,
+  bottom contextual E, building progress, durable receipt. No new browser
+  for passive HUD, no fake world, no static values/time or quotas.
+- Aggregate paid count in trusted shift snapshot; hide missing count and
+  do not infer payment from animation percentage. Projection without raw IDs.
+- Real bundled office/session with explicit factory; one E, exact fresh
+  rendered action and live proximity, suppress with higher-priority
+  interactions, clear on focus/HUD loss. Existing delivery style unchanged.
+- Verify bundle VM and all four browser states at four sizes; document
+  absence of actual GTA. Next: unified closed client/server/DB integration
+  and configuration preflight, manual acceptance/balance.

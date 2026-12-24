@@ -87,6 +87,21 @@
     <p id="delivery-restored-status"></p>
   </section>
   <div class="delivery-action" id="delivery-action" hidden><kbd>E</kbd><span id="delivery-action-text"></span></div>
+  <section class="construction-task" id="construction-task" hidden aria-live="polite">
+    <div class="construction-heading"><span>СТРОИТЕЛЬ</span><b id="construction-step"></b></div>
+    <strong id="construction-title"></strong><small id="construction-detail"></small>
+  </section>
+  <div class="construction-action" id="construction-action" hidden><kbd>E</kbd><span id="construction-action-text"></span></div>
+  <section class="construction-progress" id="construction-progress" hidden>
+    <div class="construction-progress-heading"><span>Строительство…</span><b id="construction-percent"></b></div>
+    <div class="construction-track" id="construction-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Строительство"><span id="construction-progress-fill"></span></div>
+    <small>Не отходи от места работ</small>
+  </section>
+  <section class="construction-paid" id="construction-paid" hidden aria-live="polite">
+    <span>РАБОТА ВЫПОЛНЕНА</span><strong id="construction-paid-money"></strong>
+    <div class="construction-paid-values"><b id="construction-paid-xp"></b><span id="construction-paid-total"></span></div>
+    <small id="construction-paid-next"></small>
+  </section>
   <div class="welcome-prompt" id="welcome-prompt" hidden>
     <kbd id="near-key">E</kbd>
     <div><strong id="near-title">Пункт прибытия</strong><span id="near-action">Получить воду</span></div>

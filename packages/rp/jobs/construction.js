@@ -149,11 +149,12 @@ async function finish(c,i,current,proof){
   return {code:'paid',receipt:receipt(updated)};
  });
 }
-async function experience(c,owner,id){
- if(!identity(owner,id))return null;
- const r=(await c.query("SELECT COALESCE(SUM(t.xp::numeric),0)::text AS xp FROM regal_characters ch LEFT JOIN regal_construction_tasks t ON t.character_id=ch.id AND t.state='paid' WHERE ch.owner_id=$1 AND ch.id=$2 GROUP BY ch.id",[owner,id])).rows[0];
- return r?.xp??null;
+async function progress(c,owner,id,shiftId=null){
+ if(!identity(owner,id)||shiftId!==null&&!hex(shiftId))return null;
+ const r=(await c.query("SELECT COALESCE(SUM(t.xp::numeric),0)::text AS xp, COUNT(t.task_id) FILTER (WHERE t.shift_id=$3::text)::int AS completed FROM regal_characters ch LEFT JOIN regal_construction_tasks t ON t.character_id=ch.id AND t.state='paid' WHERE ch.owner_id=$1 AND ch.id=$2 GROUP BY ch.id",[owner,id,shiftId])).rows[0];
+ return r?{xp:r.xp,completed:r.completed}:null;
 }
+async function experience(c,owner,id){return (await progress(c,owner,id))?.xp??null;}
 async function endShift(c,i,current){
  if(!valid(i)||typeof current!=='function')return {code:'invalid'};
  return transaction(c,async t=>{
@@ -171,4 +172,4 @@ async function endShift(c,i,current){
   return {code:'ended',shift:shiftRecord(ended),report:report(ended)};
  });
 }
-module.exports={prepare,options,validRoute,startShift,activeShift,pickup,activeTask,prepareBuild,finish,experience,endShift};
+module.exports={prepare,options,validRoute,startShift,activeShift,pickup,activeTask,prepareBuild,finish,experience,progress,endShift};

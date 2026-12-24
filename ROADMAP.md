@@ -1,5 +1,10 @@
 # Regal RP: дорожная карта
 
+## REGAL CONSTRUCTION: рабочий HUD и E
+
+HUD 4 состояния + единый E, интеграция real packaged client. Полный закрытый профиль строителя всё ещё требует комплексной проверки (client entry ↔ server ↔ DB) и нативной GTA-приёмки/баланса; после этого согласованная активация.
+
+
 ## REGAL CONSTRUCTION: прораб и отчёт
 
 CEF прораба (начало/активная/отчёт), native adapter на единой client session и 4 разрешения готовы. Следом HUD и общая E, затем полный closed loop и GTA.

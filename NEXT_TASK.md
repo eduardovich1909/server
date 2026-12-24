@@ -1,5 +1,10 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: рабочий HUD и E
+
+Все 8 утверждённых экранов строителя реализованы, actual entry подключает один office/session bridge + HUD и одну E. E только из свежего (≤500 мс) отправленного HUD action, повторная сверка action/position/controls, при закрытом HUD/модали/конфликте не выполняется. Real count paid by current shift in snapshot, progress ≠ оплата, receipt only server. Браузер 4 размера, actual bundled handler test. Следом единый closed end-to-end entry + server/PGlite/native doubles, reconnect, complete report, no duplicate reward and profile preflight/acceptance guide. Флаги false, GTA не проверена.
+
+
 ## REGAL CONSTRUCTION: прораб и отчёт
 
 Три approved CEF кадра 2:41/3:2/2:132 и native office adapter готовы в bundle; actual XP вне смены из DB, формы только по status, без вымышленного rank/порогов. Start/end/close без CEF ID, ожидание/ошибки/expire/close, отчёт от сервера. Проверены 4 разрешения. Следом approved HUD 2:67/2:84/2:101/2:121, собрать entry с единым E/CEF/HUD, передать factory require explicitly в installOffice(mp, focusMenu, isMenuOpen, Date.now, require('./regal/construction-client.js')). Только после совместных тестов и нативной GTA-приёмки активировать. Release flags false.

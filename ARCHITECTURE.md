@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL CONSTRUCTION: рабочий HUD и E
+
+Одна native E dispatch сохраняет welcome/garage/delivery office/school/delivery priority, builder только если fresh rendered HUD action ≤500 ms и текущий session interaction exact match. После focus loss/HUD reset action invalid. construction-office-client установлен с injected bundled factory; projection only phase/distance/progress/receipt/error/action from session, no IDs/coords in HUD. Server progress() aggregates confirmed paid count for shift + career XP, receipt checked independently.
+
+
 ## REGAL CONSTRUCTION: прораб и отчёт
 
 construction-office-client.js wraps one construction-client session; projects only mode/xp/uniform/canEnd/pending/report/error to CEF, zero-arg actions mapped to trusted current offer. No IDs, amount, coordinates from CEF. Modal sample ≤10Hz while active, close on context loss, expiry or browser failure; no forced report after user closes. Server snapshot reads total profession XP even off shift. Adapter bundled but not installed until HUD/E integration.
