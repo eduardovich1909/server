@@ -15,7 +15,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  const point=p=>p&&p.dimension===0&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)?{x:p.x,y:p.y,z:p.z,dimension:0}:null;
  const distance=(a,b)=>a&&b&&a.dimension===b.dimension?Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z):Infinity;
  const denials=new Set(['position','denied','invalid','priceChanged','insufficient','conflict','busy']);
- const unresolved=new Map();let selected=null,locations=[],generation=null,lastClosed=null,offer=null,pending=null,receipt=null,error=null,seq=0,lastRemote=-Infinity,hadFocus=false;
+ const unresolved=new Map();let selected=null,locations=[],generation=null,lastClosed=null,offer=null,pending=null,receipt=null,receiptToken=null,recovery=null,error=null,seq=0,lastRemote=-Infinity,hadFocus=false;
  const intent=()=>selected?unresolved.get(selected):null;
  function near(target){try{const p=mp.players.local,v=p.position;return !!selected&&!!target&&!p.vehicle&&Number.isFinite(p.health)&&p.health>0&&p.dimension===target.point.dimension&&[v.x,v.y,v.z].every(Number.isFinite)&&distance({x:v.x,y:v.y,z:v.z,dimension:p.dimension},target.point)<=4;}catch(_){return false;}}
  function controls(){try{const p=mp.players.local,t=p.isTypingInTextChat;return (typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}}
@@ -33,20 +33,34 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   // conservative lower bound on server creation; never extend its 30 s TTL.
   return {target:r.target,sessionId:d.sessionId,until:r.at+TTL,balance:d.balance,rows};
  }
- function receiptOf(d,s){const v=d?.receipt?.vehicle;return v&&vehicle(v.id)&&v.model===s.model&&label(v.label)&&d.receipt.price===s.price&&amount(d.receipt.balanceAfter)?{vehicle:{id:v.id,model:v.model,label:v.label},price:s.price,balanceAfter:d.receipt.balanceAfter}:null;}
+ function receiptOf(d,s){const r=d?.receipt,v=r?.vehicle;return v&&vehicle(v.id)&&model(v.model)&&label(v.label)&&price(r.price)&&amount(r.balanceAfter)&&(!s||v.model===s.model&&r.price===s.price)?{vehicle:{id:v.id,model:v.model,label:v.label},price:r.price,balanceAfter:r.balanceAfter}:null;}
+ function showReceipt(r,token){receipt=r;receiptToken=token;error=null;recovery=null;}
+ function clearReceipt(){receipt=null;receiptToken=null;}
+ function beginRecovery(){recovery={attempts:0,nextAt:now()};error=null;}
+ const receiptView=()=>receipt?{receipt:{...receipt,vehicle:{...receipt.vehicle}}}:{};
  function sendClose(key){if(key)try{mp.events.callRemote(NS+'close',key);}catch(_){}}
  function close(){
   if(generation){lastClosed=generation;sendClose(generation);}generation=null;offer=null;hadFocus=false;
-  if(pending&&pending.action!=='settle')pending=null;
+  if(pending&&['open','buy'].includes(pending.action))pending=null;
  }
- function reset(){close();pending=null;selected=null;locations=[];receipt=null;error=null;lastClosed=null;lastRemote=-Infinity;}
+ function reset(){close();pending=null;selected=null;locations=[];clearReceipt();recovery=null;error=null;lastClosed=null;lastRemote=-Infinity;}
  function send(action,args,extra={}){
   const t=now();if(!selected||pending||t-lastRemote<INTERVAL)return false;
   const key='dealer_'+t.toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
   const req={key,action,character:selected,at:t,deadline:t+WAIT,...extra};pending=req;lastRemote=t;
   if(action==='open')generation=key;
-  try{mp.events.callRemote(NS+action,key,...args);}catch(_){if(pending===req){pending=null;if(action!=='settle'){close();if(action==='open')error='unavailable';}else if(intent())intent().nextAt=t+INTERVAL;}}
+  try{mp.events.callRemote(NS+action,key,...args);}catch(_){if(pending===req){pending=null;uncertain(action);}}
   return true; // Transport failure is not proof that the server did not commit.
+ }
+ function uncertain(action){
+  if(action==='ack'){beginRecovery();return;}
+  if(action==='recover'){if(recovery)recovery.nextAt=now()+INTERVAL;return;}
+  if(action==='settle'){if(intent())intent().nextAt=now()+INTERVAL;return;}
+  close();if(action==='open')error='unavailable';
+ }
+ function recover(){
+  if(!recovery||pending||recovery.attempts>=MAX_READS||now()<recovery.nextAt||now()-lastRemote<INTERVAL)return false;
+  recovery.attempts++;recovery.nextAt=now()+INTERVAL;return send('recover',[]);
  }
  function settle(){
   const s=intent();if(!s||pending||s.attempts>=MAX_READS||now()<s.nextAt||now()-lastRemote<INTERVAL)return false;
@@ -54,20 +68,26 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  }
  function tick(){
   if(!selected)return;
-  const t=now();if(pending&&t>=pending.deadline){const action=pending.action;pending=null;if(action!=='settle'){close();if(action==='open')error='unavailable';}}
+  const t=now();if(pending&&t>=pending.deadline){const action=pending.action;pending=null;uncertain(action);}
   if(generation){const target=offer?.target||pending?.target,owned=focused();
    if(!target||!near(target)||!present()||hadFocus&&!owned||offer&&t>=offer.until)close();else if(owned)hadFocus=true;}
-  if(intent()&&!pending)settle();
+  if(recovery&&!pending)recover();else if(intent()&&!pending)settle();
  }
- function interaction(){tick();if(!selected||pending||generation||intent()||receipt||!free()||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return null;return locations.find(near)?.id??null;}
+ function interaction(){tick();if(!selected||pending||generation||intent()||receipt||recovery||!free()||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return null;return locations.find(near)?.id??null;}
  function interact(expected){const target=interaction();if(!target||expected!==undefined&&expected!==target)return false;const d=locations.find(x=>x.id===target);error=null;if(lastClosed)sendClose(lastClosed);return send('open',[d.id],{target:d});}
  function choose(value,...extra){
-  tick();const row=offer?.rows.get(value);if(extra.length||!row||pending||intent()||!focused()||!near(offer.target)||now()>=offer.until||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return false;
+  tick();const row=offer?.rows.get(value);if(extra.length||!row||pending||intent()||receipt||recovery||!focused()||!near(offer.target)||now()>=offer.until||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return false;
   if(Number(row.price)>Number(offer.balance))return false;
   const frozen={quoteId:row.quoteId,model:row.model,price:row.price,attempts:0,nextAt:now()+INTERVAL};unresolved.set(selected,frozen);
   return send('buy',[offer.sessionId,row.quoteId],{target:offer.target});
  }
  function retrySettlement(){tick();const s=intent();if(!s||pending||s.attempts<MAX_READS||now()-lastRemote<INTERVAL)return false;s.attempts=0;s.nextAt=now();return settle();}
+ function retryRecovery(){tick();if(!recovery||pending||recovery.attempts<MAX_READS||now()-lastRemote<INTERVAL)return false;recovery.attempts=0;recovery.nextAt=now();return recover();}
+ function acknowledge(...args){
+  tick();if(args.length||!receipt||!hex(receiptToken)||pending||recovery||intent()||!focused()||now()-lastRemote<INTERVAL)return false;
+  try{if(!(mp.players.local.health>0))return false;}catch(_){return false;}
+  return send('ack',[receiptToken],{token:receiptToken});
+ }
  mp.events.add(NS+'points',raw=>{if(!selected)return;const next=pointsOf(parse(raw));if(JSON.stringify(next)!==JSON.stringify(locations)){close();locations=next;}});
  mp.events.add('regal:characters:state',raw=>{const d=parse(raw);if(d?.status!=='selected')return;if(!char(d.characterId)){reset();return;}if(selected!==d.characterId){reset();selected=d.characterId;}});
  for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
@@ -75,26 +95,40 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  mp.events.add(NS+'result',(key,raw)=>{
   if(!pending||pending.key!==key||pending.character!==selected||now()>=pending.deadline)return;
   const req=pending,d=parse(raw);pending=null;
+  if(req.action==='ack'){
+   if(req.token===receiptToken&&d?.code==='acknowledged'){clearReceipt();error=null;return;}
+   beginRecovery();return;
+  }
+  if(req.action==='recover'){
+   if(!recovery)return;
+   if(d?.code==='none'){clearReceipt();recovery=null;error=null;return;}
+   const r=d?.code==='pendingReceipt'&&hex(d.quoteId)?receiptOf(d):null;
+   if(r&&(d.quoteId!==receiptToken||JSON.stringify(r)===JSON.stringify(receipt))){showReceipt(r,d.quoteId);return;}
+   recovery.nextAt=now()+INTERVAL;return;
+  }
   if(req.action==='open'){
+   if(d?.code==='recoveryRequired'){close();beginRecovery();return;}
    const n=offerOf(d,req);if(!generation||!near(req.target)||!present()||!n||now()>=n.until){close();error='unavailable';return;}offer=n;return;
   }
   const s=intent();if(!s)return;
   const expected=req.action==='buy'?['purchased','replayed']:['settled'];
   const confirmed=expected.includes(d?.code)?receiptOf(d,s):null;
-  if(confirmed){unresolved.delete(selected);close();receipt=confirmed;error=null;return;}
+  if(confirmed){unresolved.delete(selected);close();showReceipt(confirmed,s.quoteId);return;}
   if(req.action==='buy'){
-   close();if(denials.has(d?.code)){unresolved.delete(selected);error=d.code;return;}
+   close();if(d?.code==='recoveryRequired'){unresolved.delete(selected);beginRecovery();return;}if(denials.has(d?.code)){unresolved.delete(selected);error=d.code;return;}
   }
   // No valid matching receipt is NOT proof of failure; retain exact token.
   s.nextAt=now()+INTERVAL;
  });
  function sample(){
   tick();if(!selected)return undefined;
-  if(receipt)return {kind:'purchased',receipt:{...receipt,vehicle:{...receipt.vehicle}},near:false};
+  if(pending?.action==='ack')return {kind:'acknowledging',...receiptView(),near:false};
+  if(recovery)return {kind:pending?.action==='recover'||recovery.attempts<MAX_READS?'recovering':'recoveryUnknown',...receiptView(),near:false};
+  if(receipt)return {kind:'purchased',...receiptView(),near:false};
   const s=intent();if(s)return {kind:pending?.action==='buy'?'buying':pending?.action==='settle'||s.attempts<MAX_READS?'settling':'unknown',near:false};
   if(offer)return {kind:'offers',dealerId:offer.target.id,balance:offer.balance,remainingMs:Math.max(0,offer.until-now()),offers:[...offer.rows.values()].map(({model,label,price})=>({model,label,price})),near:false};
   if(pending?.action==='open')return {kind:'opening',near:false};
   const action=interaction();return error?{kind:'error',code:error,near:!!action,...(action?{action}:{})}:{kind:'idle',near:!!action,...(action?{action}:{})};
  }
- return Object.freeze({sample,interaction,interact,choose,close,retrySettlement,dismiss:()=>{receipt=null;error=null;}});
+ return Object.freeze({sample,interaction,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
 };

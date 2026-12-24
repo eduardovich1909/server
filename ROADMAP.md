@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## Автосалон: восстановление на native клиенте
+
+Пройдены native doubles и сквозной adapter/PGlite: полный restart без quoteId, одна покупка, потерянный ответ ack, открытие нового предложения лишь после явного действия. Следом approved showroom, cash-only CEF с recovery/error/empty states, trusted focus, E, bundle/entry. Реальные цены/координаты и GTA-приёмка остаются отдельно; flag false.
+
 ## Автосалон: долговременная серверная recovery
 
 Проверены additive миграция, SELECT без потерянного токена и запрет новой покупки до явного подтверждения старой квитанции. Далее закрытый native client discover/ack и полный restart e2e; затем approved showroom CEF. Флаги false, фактические данные и GTA-приёмка отдельно.
