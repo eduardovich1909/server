@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## Автосалон: редактируемый Figma и закрытый CEF
+
+15 полноэкранных editable состояний и проверенный Chromium CEF на четырёх разрешениях; новый экран не содержит fake характеристик/оплаты, world native. Следом native browser owner, current generation/ready, E/focus, безопасная сверка/закрытие; после изолированных регрессий — проверенный профиль нативной сцены, камера, фактические данные и GTA. Флаг false.
+
 ## Автосалон: восстановление на native клиенте
 
 Пройдены native doubles и сквозной adapter/PGlite: полный restart без quoteId, одна покупка, потерянный ответ ack, открытие нового предложения лишь после явного действия. Следом approved showroom, cash-only CEF с recovery/error/empty states, trusted focus, E, bundle/entry. Реальные цены/координаты и GTA-приёмка остаются отдельно; flag false.
