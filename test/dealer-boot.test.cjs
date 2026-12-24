@@ -38,18 +38,18 @@ test('real server boot and generated client E to CEF purchase/receipt/ack, only 
  const f=boot({...env,REGAL_DEALER_SCENES:JSON.stringify([scene])},config,store),handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[];
  const emit=(n,...a)=>{for(const cb of handlers.get(n)||[])cb(...a);};class Clock extends Date{static now(){return f.clock();}}
  const gui={cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}};
- const entities=new Map(),cameras=new Map(),creations=[],loads=[];let rendering=0,handle=30;
+ const entities=new Map(),cameras=new Map(),creations=[],loads=[],headings=[],fovs=[];let rendering=0,handle=30;
  const previewGame={
   joaat:m=>m==='blista'?101:102,
   streaming:{isModelInCdimage:()=>true,isModelAVehicle:()=>true,requestModel:h=>loads.push(h),hasModelLoaded:()=>true,setModelAsNoLongerNeeded(){}},
   gameplay:{getModelDimensions:()=>({min:{x:-1,y:-2,z:-.5},max:{x:1,y:2,z:1.2}})},
   vehicle:{create(...a){creations.push(a);entities.set(++handle,a[0]);return handle;},delete:h=>entities.delete(h),setDoorsLocked(){}},
-  entity:{doesExist:h=>entities.has(h),doesBelongToThisScript:h=>entities.has(h),getModel:h=>entities.get(h),freezePosition(){},setCollision(){}},
+  entity:{doesExist:h=>entities.has(h),doesBelongToThisScript:h=>entities.has(h),getModel:h=>entities.get(h),freezePosition(){},setCollision(){},setHeading(h,v){headings.push([h,v]);}},
   cam:{isGameplayRendering:()=>rendering===0,getRendering:()=>rendering,renderScriptCams(on){rendering=on?[...cameras.values()].find(c=>c.active).handle:0;}}
  };
- const native={Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},cameras:{new(){const c={handle:++handle,pointAtCoord(){},setActive(v){this.active=v;},destroy(){cameras.delete(this.handle);}};cameras.set(c.handle,c);return c;}},players:{local:f.p},gui,game:{...previewGame,ui:{isPauseMenuActive:()=>false}},events:{add(n,fn){handlers.set(n,[...(handlers.get(n)||[]),fn]);},callRemote(...a){remote.push(a);}},keys:{bind(n,up,fn){keys.set(n,[...(keys.get(n)||[]),fn]);}},
+ const native={Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},cameras:{new(){const c={handle:++handle,pointAtCoord(){},setFov(v){fovs.push(v);},setActive(v){this.active=v;},destroy(){cameras.delete(this.handle);}};cameras.set(c.handle,c);return c;}},players:{local:f.p},gui,game:{...previewGame,ui:{isPauseMenuActive:()=>false}},events:{add(n,fn){handlers.set(n,[...(handlers.get(n)||[]),fn]);},callRemote(...a){remote.push(a);}},keys:{bind(n,up,fn){keys.set(n,[...(keys.get(n)||[]),fn]);}},
   browsers:{new(url){let generation;const view=require('../client_packages/regal/dealer/view').createDealerView({now:()=>f.clock(),emit:(name,...args)=>emit(UI+name,generation,...args)});
-   const b={url,calls:[],view,destroy(){this.destroyed=true;},call(name,...args){this.calls.push([name,...args]);if(name===UI+'bind'){generation=args[0];emit(UI+'ready',generation);}else if(name===UI+'state'){view.update(args[1]);view.present();}else if(name===UI+'rejected')view.rejected(args[1]);}};browsers.push(b);return b;}}};
+   const b={url,calls:[],view,destroy(){this.destroyed=true;},call(name,...args){this.calls.push([name,...args]);if(name===UI+'bind'){generation=args[0];emit(UI+'ready',generation);}else if(name===UI+'state'){view.update(args[1]);view.present();}else if(name===UI+'previewStatus')view.previewStatus(args[1]);else if(name===UI+'rejected')view.rejected(args[1]);}};browsers.push(b);return b;}}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../client_packages/index.js'),'utf8'),{mp:native,Date:Clock,setTimeout:()=>1,clearTimeout(){},setInterval(fn){intervals.push(fn);return intervals.length},clearInterval(){}});
  f.connect({emit});const drain=async()=>{while(remote.length){const [n,...a]=remote.shift();await f.fire(n,...a);}};
  const tick=async(ms=100)=>{f.advance(ms);emit('render');intervals.forEach(fn=>fn());await drain();};
@@ -57,12 +57,20 @@ test('real server boot and generated client E to CEF purchase/receipt/ack, only 
  await f.fire(NS+'open','before','premium');assert.equal(f.access(),0);await f.select(id);assert.ok(f.out.some(a=>a[0]===NS+'points'));const hud=browsers.find(b=>b.url.includes('/hud/'));assert.ok(hud);emit('browserDomReady',hud);await tick();
  assert.equal(JSON.parse(hud.calls.findLast(a=>a[0]==='regal:hud:context')[1]).dealer,true);await press();const dealer=browsers.find(b=>b.url.includes('/dealer/'));assert.ok(dealer);assert.equal(hud.active,false);
  emit('browserDomReady',dealer);await tick(1150);assert.equal(dealer.view.sample().kind,'offer');
- assert.ok(f.out.some(a=>a[0]===NS+'result'&&JSON.parse(a[2]).scene?.id==='premium'));assert.ok(!JSON.stringify(dealer.calls).includes('preview'));assert.ok(!JSON.stringify(dealer.calls).includes('camera'));
+ assert.ok(f.out.some(a=>a[0]===NS+'result'&&JSON.parse(a[2]).scene?.id==='premium'));assert.ok(!JSON.stringify(dealer.calls.filter(a=>a[0]===UI+'state')).includes('preview'));assert.ok(!JSON.stringify(dealer.calls).includes('camera'));
  await tick(200);assert.equal(entities.size,1);assert.equal(cameras.size,1);assert.deepEqual(loads,[101]);assert.deepEqual(creations[0].slice(-3),[false,false,false]);
- const g=dealer.calls.find(a=>a[0]===UI+'bind')[1];emit(UI+'preview','f'.repeat(32),'2','futo');emit(UI+'preview',g,'2','unlisted');emit(UI+'preview',g,'3','futo');assert.deepEqual(loads,[101]);
- assert.ok(dealer.view.move(1));assert.ok(dealer.view.present());await tick(200);assert.deepEqual(loads,[101,102]);assert.deepEqual([...entities.values()],[102]);
+ const g=dealer.calls.find(a=>a[0]===UI+'bind')[1];
+ assert.equal(dealer.view.controls().model,'blista');const initial=dealer.view.controls().zoom;
+ emit(UI+'control','f'.repeat(32),'1','1','blista','right');emit(UI+'control',g,'1','1','blista','teleport');emit(UI+'control',g,'1','2','blista','right');assert.equal(headings.length,0);
+ assert.ok(dealer.view.control('right'));assert.equal(headings.at(-1)[1],120);assert.ok(dealer.view.control('in'));assert.equal(fovs.length,0); // throttled and consumed
+ await tick(200);assert.ok(dealer.view.control('in'));assert.equal(fovs.length,1);assert.equal(dealer.view.controls().zoom,Math.min(100,initial+10));assert.equal(remote.length,0);
+ emit(UI+'control',g,'3','1','blista','in');assert.equal(fovs.length,1);
+ emit(UI+'preview','f'.repeat(32),'2','futo');emit(UI+'preview',g,'2','unlisted');emit(UI+'preview',g,'3','futo');assert.deepEqual(loads,[101]);
+ assert.ok(dealer.view.move(1));assert.ok(dealer.view.present());await tick(200);assert.deepEqual(loads,[101,102]);assert.deepEqual([...entities.values()],[102]);assert.equal(dealer.view.controls().model,'futo');
+ emit(UI+'control',g,'4','1','blista','left');assert.equal(headings.length,1);
+ assert.ok(dealer.view.control('left'));assert.equal(headings.at(-1)[1],60);assert.equal(remote.length,0);
  assert.ok(dealer.view.move(-1));assert.ok(dealer.view.present());await tick(200);assert.deepEqual(loads,[101,102,101]);assert.deepEqual([...entities.values()],[101]);
- dealer.view.begin();dealer.view.confirm();assert.equal(entities.size,0);assert.equal(cameras.size,0);await drain();await tick(1150);assert.equal(dealer.view.sample().kind,'purchased');assert.equal(dealer.view.sample().receipt.balanceAfter,'900');
+ dealer.view.begin();assert.equal(dealer.view.controls(),null);assert.equal(dealer.view.control('right'),false);dealer.view.confirm();assert.equal(dealer.view.controls(),null);assert.equal(entities.size,0);assert.equal(cameras.size,0);await drain();await tick(1150);assert.equal(dealer.view.sample().kind,'purchased');assert.equal(dealer.view.sample().receipt.balanceAfter,'900');
  dealer.view.acknowledge();await drain();await tick(250);await tick();assert.equal(dealer.destroyed,true);assert.equal(hud.active,true);assert.equal(gui.cursor.visible,false);
  assert.equal(await readCash(c,'fixture',id),'900');assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
 });
