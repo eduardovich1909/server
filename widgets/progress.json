@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "REGAL CONSTRUCTION: прораб и отчёт",
-  "detail": "PR №83 в main: 401 тест и CI PostgreSQL/Node 14. Три экрана Figma проверены в 4 разрешениях; далее HUD и одна E. GTA-приёмка ожидается.",
-  "updatedAt": "2026-12-23T23:08:30.138Z"
+  "phase": "testing",
+  "task": "REGAL CONSTRUCTION: HUD и E",
+  "detail": "Четыре HUD состояния и одна E в клиентском entry; проверяю полную регрессию. Нативная GTA ещё не проверена.",
+  "updatedAt": "2026-12-24T00:05:43.618Z"
 }
