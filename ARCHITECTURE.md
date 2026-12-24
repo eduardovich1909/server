@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Защитный аудит и готовность закрытого профиля
+
+25.12: отдельный CI шаг запускает 8 opt-in real PostgreSQL core suites, ранее пропускавшиеся. Runner-only свежая БД `regal_test` для каждой проверки; предыдущая переименована, не удалена. TAP pass=1/skip=0, coverage inventory regression. Проверка Node14 и существующие PostgreSQL stages сохранены. Dealer config preflight переиспользует `testConfig/resolveProfile`, не выполняет DDL/read DB и не раскрывает исходные значения. [Матрица приёмки](docs/DEALER_ACCEPTANCE.md), release flags unchanged.
+
 ## Автосалон: native-active control bridge
 
 Контроллер хранит фактический применённый heading offset и нормализованный FOV только при active own vehicle/camera (проверяет ownership снова). `previewStatus(gen, JSON)` передаёт лишь selectionId/model/zoom или null после tick; CEF показывает 4 кнопки только при живой строке, отдельно от command. `control(gen,id,selectionId,model,action)` strict current generation, per-selection seq, current visible terms/focus/near, own active native handle; rate guard 100ms, fixed ±30° heading и ±10 normalized FOV, limit clamp. Никаких remote mutations/geometry/handles/player changes. Нативно неприменимый/потерянный контекст скрывает controles. PGlite + generated client + native doubles, Chromium; actual GTA не проверена.
