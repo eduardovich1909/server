@@ -124,7 +124,8 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
     }
     const batch=await activeBatch(db,identity.owner,identity.characterId,shift.shiftId);
     if(batch?.missing)return {code:'missing'};
-    if(batch)return warehouse.batchEnabled?{code:'batch',batch:decorateBatch(batch)}:{code:'batchUnavailable'};
+    // Issuance flags control offers, not settlement of already-issued parcels.
+    if(batch)return {code:'batch',batch:decorateBatch(batch)};
     const again=await activeShift(db,identity.owner,identity.characterId);
     return again?.shiftId===shift.shiftId?(assigned()?{code:'ready',pickup:warehouse.pickup}:{code:'transportRequired'}):{code:'offShift'};
   };
@@ -151,8 +152,8 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
     return result;
   }
   async function handle(action,p,args){
-    const batchAction=action==='batchStart'||action==='batchFinish',issuing=action==='start'||action==='batchStart',atWarehouse=action==='open'||issuing;
-    if(batchAction&&!warehouse.batchEnabled||args.length!==(action==='batchFinish'?3:issuing||action==='finish'?2:1))return;
+    const issuing=action==='start'||action==='batchStart',atWarehouse=action==='open'||issuing;
+    if(action==='batchStart'&&!warehouse.batchEnabled||args.length!==(action==='batchFinish'?3:issuing||action==='finish'?2:1))return;
     const [key,arg,line]=args;
     if(typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||issuing&&!routeId(arg)||(action==='finish'||action==='batchFinish')&&!hex(arg)||action==='batchFinish'&&!hex(line))return;
     if(atWarehouse&&!near(p))return;
@@ -169,8 +170,11 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
       const shift=await activeShift(db,identity.owner,identity.characterId);
       if(!current())return;
       const service=getService();
-      if(!shift||shift.transport!=='walk'&&!service){result={code:'offShift'};return;}
-      const assigned=()=>shift.transport==='walk'||service?.hasAssignment(p,shift.shiftId,shift.transport)===true;
+      if(!shift){result={code:'offShift'};return;}
+      // For new issuance an exact service assignment is mandatory. Ordinary
+      // parcels already in inventory can be handed over on foot; fragile cargo
+      // still needs its separate observed integrity proof.
+      const assigned=()=>shift.transport==='walk'||service?.hasAssignment?.(p,shift.shiftId,shift.transport)===true;
       if(action==='sync'||action==='open'){
         if(action==='open'&&!near(current())){result={code:'position'};return;}
         result=await state(db,identity,shift,assigned,p,current);
@@ -242,7 +246,7 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
     }
   }
   function announce(p){if(context(p))try{p.call(NS+'available',configured.embeddedMap===true?(roadLayer?[true,JSON.stringify(roadLayer)]:[true]):[]);}catch(_){};}
-  for(const action of ['sync','open','start','finish',...(warehouse.batchEnabled?['batchStart','batchFinish']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  for(const action of ['sync','open','start','finish','batchFinish',...(warehouse.batchEnabled?['batchStart']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',p=>requests.delete(p));
   return {announce};
 }

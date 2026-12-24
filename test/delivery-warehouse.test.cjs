@@ -33,7 +33,7 @@ async function fixture(t,settings=options(env,config,office),getService=()=>null
  return {id,p,out,api,activate,invoke,logIn,setContext,begin,connection,animations,events,onStep:fn=>{step=fn;},stores:()=>stores};
 }
 test('real warehouse flow: no shift no order, server offer, protected parcel, reconnect, single paid receipt',async t=>{
- const f=await fixture(t);assert.equal(f.events.has('regal:delivery:batchStart'),false);assert.equal(f.events.has('regal:delivery:batchFinish'),false);f.api.announce(f.p);await f.invoke('sync','anon');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
+ const f=await fixture(t);assert.equal(f.events.has('regal:delivery:batchStart'),false);assert.equal(f.events.has('regal:delivery:batchFinish'),true);f.api.announce(f.p);await f.invoke('sync','anon');assert.equal(f.out.length,0);assert.equal(f.stores(),0);
  f.logIn();f.api.announce(f.p);assert.equal(f.out.at(-1).name,'regal:delivery:available');
  await f.invoke('sync','before');assert.equal(f.out.at(-1).value.code,'offShift');
  await f.invoke('start','fake','documents_local');assert.equal(f.out.at(-1).value.code,'offShift');
