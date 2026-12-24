@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
-  "task": "Автосалон: 15 состояний Figma и CEF",
-  "detail": "PR №100, 484 локальных теста и Chromium пройдены. Выполняется CI PostgreSQL и Node 14.",
-  "updatedAt": "2026-12-24T16:15:35.642Z"
+  "phase": "done",
+  "task": "Автосалон: Figma и закрытый CEF",
+  "detail": "PR №100 в main: 484 теста, CI PostgreSQL/Node 14, Chromium 4 разрешения. 15 макетов состояний; далее native browser/focus. Магазин закрыт.",
+  "updatedAt": "2026-12-24T16:18:49.339Z"
 }
