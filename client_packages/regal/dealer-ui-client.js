@@ -1,16 +1,24 @@
 'use strict';
 // Closed browser owner. Entry must provide the shared E arbitration and modal
 // lock; this module never installs another E binding or opens on a response.
-module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true,ownsFocus=()=>false,now=Date.now,nextGeneration,createSession=require('./dealer-client')}={}){
+module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true,ownsFocus=()=>false,now=Date.now,nextGeneration,createSession=require('./dealer-client'),createPreview=require('./dealer-preview')}={}){
  const UI='regal:dealerUI:',MENU='dealer',WAIT=10000;
  let serial=0;
  const newGeneration=nextGeneration||(()=> (++serial).toString(16).padStart(16,'0')+Array.from({length:16},()=>Math.floor(Math.random()*16).toString(16)).join(''));
- let browser=null,claimed=false,cursor=false,point=null,generation=null,previous=null,dom=false,ready=false,deadline=0,seq=0,lastFrame=-Infinity,shown='',selected=null;
+ let browser=null,claimed=false,cursor=false,point=null,generation=null,previous=null,dom=false,ready=false,deadline=0,seq=0,previewSeq=0,presented=null,lastFrame=-Infinity,shown='',selected=null;
  const own=()=>{try{return claimed&&ownsFocus()===true&&isMenuOpen()===true;}catch(_){return false;}};
  const session=createSession(mp,{isMenuOpen,ownsFocus:own,now});
+ // Keep one controller across browser generations so bounded cleanup and
+ // quarantine cannot be bypassed by reopening. No scene crosses into CEF.
+ const preview=createPreview(mp,{now,getContext:()=>{
+  const displayed=currentOffer();if(!displayed||!presented)return null;
+  const context=session.previewContext();
+  if(!context||context.dealerId!==displayed.dealerId||JSON.stringify(context.models)!==JSON.stringify(displayed.offers.map(o=>o.model)))return null;
+  return {...context,generation};
+ }});
  function close(){
   if(!claimed&&!browser)return;
-  const old=browser,release=cursor&&own();browser=null;generation=null;point=null;dom=false;ready=false;shown='';seq=0;deadline=0;
+  preview.stop();const old=browser,release=cursor&&own();browser=null;generation=null;point=null;dom=false;ready=false;shown='';seq=0;previewSeq=0;presented=null;deadline=0;
   session.close();
   try{old?.destroy();}catch(_){}
   if(claimed){claimed=false;try{focusMenu(MENU,false);}catch(_){}}
@@ -32,10 +40,21 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
   if(!valid()||!ready&&now()>=deadline){close();return;}
   const d=project(s);if(!d){close();return;}
   if(!ready)return;
-  const raw=JSON.stringify(d);if(shown===raw)return;shown=raw;call('state',raw);
+  const raw=JSON.stringify(d);if(shown===raw)return;
+  if(shown&&terms(s)!==displayedTerms()){preview.stop();}
+  shown=raw;call('state',raw);
  }
  // Compare the last displayed terms, excluding only the shrinking local TTL.
  function terms(s){const d=project(s);if(d?.kind==='offers')delete d.remainingMs;return JSON.stringify(d);}
+ function displayedTerms(){
+  if(!shown)return null;const d=JSON.parse(shown);if(d.kind==='offers')delete d.remainingMs;return JSON.stringify(d);
+ }
+ function currentOffer(){
+  if(!browser||!dom||!ready||!valid()||!shown)return null;
+  const s=session.sample();
+  if(s?.kind!=='offers'||s.remainingMs<=0||!valid()||terms(s)!==displayedTerms())return null;
+  return s;
+ }
  function sample(){const s=session.sample();draw(s);return s;}
  function interaction(){if(browser||claimed)return null;return session.resumeInteraction()||session.interaction();}
  function interact(expected){
@@ -65,14 +84,22 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
   if(!browser||!dom||ready||g!==generation||extra.length)return;
   if(!valid()||now()>=deadline){close();return;}ready=true;sample();
  });
+ // Presentation never consumes a purchase ID or sends a mutation.
+ mp.events.add(UI+'preview',(g,id,model,...extra)=>{
+  if(g!==generation||extra.length||typeof id!=='string'||!/^([1-9][0-9]{0,8})$/.test(id)||Number(id)!==previewSeq+1||
+   typeof model!=='string'||!/^[a-z][a-z0-9_]{0,31}$/.test(model))return;
+  const s=currentOffer();if(!s||!s.offers.some(o=>o.model===model))return;
+  previewSeq++;
+  if(model===presented)return;
+  presented=model;preview.select(model);
+ });
  mp.events.add(UI+'command',(g,id,action,...args)=>{
   if(!browser||!ready||!dom||g!==generation)return;
   if(!valid()){close();return;}
   if(typeof id!=='string'||!/^([1-9][0-9]{0,8})$/.test(id)||Number(id)!==seq+1)return;
   const s=session.sample();
   if(!valid()||!shown){close();return;}
-  const displayed=JSON.parse(shown);if(displayed.kind==='offers')delete displayed.remainingMs;
-  if(terms(s)!==JSON.stringify(displayed)){close();return;}
+  if(terms(s)!==displayedTerms()){close();return;}
   let invoke;
   if(action==='choose'&&args.length===1&&typeof args[0]==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(args[0]))invoke=()=>session.choose(args[0]);
   else if(action==='acknowledge'&&!args.length&&s?.kind==='purchased')invoke=()=>session.acknowledge();
@@ -81,7 +108,7 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
   else {close();return;}
   if(action==='choose'&&s?.kind!=='offers'){close();return;}
   seq++;
-  try{const sent=invoke();if(sent===false&&browser)call('rejected',id);sample();}
+  try{const sent=invoke();if(sent!==false)preview.stop();if(sent===false&&browser)call('rejected',id);sample();}
   catch(_){close();} // Unknown send: never tell CEF that no mutation occurred.
  });
  mp.events.add(UI+'close',(g,...extra)=>{if(browser&&dom&&ready&&g===generation&&!extra.length)close();});
@@ -92,6 +119,6 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
  });
  // The session keeps bounded recovery reads even after the browser is closed;
  // no native modal or mutation is initiated by render.
- mp.events.add('render',()=>{if(now()-lastFrame>=200){lastFrame=now();sample();}});
+ mp.events.add('render',()=>{if(now()-lastFrame>=200){lastFrame=now();sample();preview.tick();}});
  return Object.freeze({sample,interaction,interact,close});
 };

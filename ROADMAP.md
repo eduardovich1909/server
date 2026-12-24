@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## Автосалон: CEF selection и локальное превью
+
+Связь current-generation CEF selection → модель/камера в bundle; сквозной isolated boot/PGlite/native doubles и Chromium проверены. Следом существующий Figma + доступные native-active controls зума и вращения, затем закрытая GTA-приёмка. Флаг false.
+
 ## Автосалон: локальное превью и камера
 
 Изолированный controller и 8 native-double сценариев: подтверждённая модель, streaming timeout, local handle, safe camera, bounded zoom/rotate и cleanup. Следом current-generation CEF selection / bundle / close lifecycle; потом доступные controls и натурная приёмка. Флаг false.

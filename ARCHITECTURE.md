@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: привязка текущей строки к native preview
+
+`view.present()` вызывается после paint, сообщает только первую/изменённую показанную модель (offer/insufficient), отдельный sequence. Native owner валидирует generation, DOM-ready/ready, exact sequential preview ID, focus, near, current offer и last displayed terms, совпадение native whitelist; `previewContext()` остаётся нативным. Один controller на клиент, injected shared scene validator в bundle. Close/accepted purchase/смена terms или loss of context снимают resources; 200ms tick продолжает bounded cleanup даже после close. No automatic retry, no remote mutation from preview; отсутствие сцены не блокирует покупку. Тесты actual boot/bundle/PGlite и native doubles + Chromium, не GTA.
+
 ## Автосалон: isolated local preview/camera
 
 `dealer-preview.js` принимает trusted focused native context, exact generation/scene/model rows; повторяет geometry and near guards. Explicit selection → bounded streaming → conservative model bounding sphere/clearance/FOV → local native create (network false), numeric handle checked script ownership/model → freeze/no collision/locked → single camera on gameplay rendering. Rotate local model and bounded lens zoom without moving player or camera. No remote mutation, no default scene, no automatic retry. Stop releases model and owned resources, preserves foreign camera, retries cleanup only up to three times, never deletes foreign/reused handle; blocks new preview on uncertain cleanup. Not bundled/installed, no GTA proof; flags unchanged.
