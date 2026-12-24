@@ -192,3 +192,17 @@ test('closed warehouse announces embedded map only from explicit server opt-in',
  install({events:{add:(n,f)=>events.set(n,f)}},{warehouse:settings,getStore:()=>null,getContext:()=>({owner:'fixture',characterId:'1'}),schedule:()=>{}}).announce(p);
  assert.deepEqual(output,[['regal:delivery:available',[true]]]);
 });
+
+test('settlement event reads paid history after a dropped result and ended shift; no animation, repeat issue or new reward',async t=>{
+ const f=await fixture(t);f.logIn();await f.begin();await f.invoke('start','issue',route.id);
+ const job=f.out.at(-1).value.job;await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ f.p.position=dropoff;await f.invoke('finish','lost-result',job.jobId);const paid=f.out.at(-1).value.receipt;
+ assert.equal((await require('../packages/rp/jobs/shifts').endShift(f.connection,{owner:'alice',characterId:f.id,shiftId:job.shiftId})).code,'ended');
+ f.p.position={x:1000,y:2,z:3};const animations=f.animations.length;
+ await f.invoke('settlement','lookup',job.shiftId,job.jobId);
+ assert.deepEqual(f.out.at(-1).value,{code:'settlement',status:'paid',shiftId:job.shiftId,jobId:job.jobId,batchId:null,receipt:paid});
+ await f.invoke('settlement','wrong-shift','f'.repeat(32),job.jobId);assert.equal(f.out.at(-1).value.code,'denied');
+ const n=f.out.length;await f.invoke('settlement','bad','malformed',job.jobId);assert.equal(f.out.length,n);
+ f.setContext({owner:'bob',characterId:f.id});await f.invoke('settlement','wrong-owner',job.shiftId,job.jobId);assert.equal(f.out.at(-1).value.code,'denied');
+ assert.equal(f.animations.length,animations);assert.equal(await readCash(f.connection,'alice',f.id),'150');
+});

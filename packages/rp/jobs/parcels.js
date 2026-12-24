@@ -271,9 +271,32 @@ async function startBatch(c,input,items,current,serviceAvailable,thresholds=DEFA
     return {code:'started',batch};
   });
 }
+// Read-only confirmation of the exact previously issued order. No native
+// position, inventory lock, expiry mutation, animation or cash application.
+// Persisted state is authoritative, even after the shift is closed.
+async function readSettlement(c,input){
+  if(!valid(input)||input.batchId!=null&&!hex(input.batchId))return {code:'invalid'};
+  const r=(await c.query(`SELECT j.job_id AS "jobId",j.delivery_shift_id AS "shiftId",j.batch_id AS "batchId",
+    j.state,j.reward::text AS reward,j.delivery_xp AS xp,j.balance_after::text AS "balanceAfter",
+    CASE WHEN j.batch_id IS NOT NULL THEN (
+      SELECT jsonb_build_object('total',j.batch_size,'paid',COUNT(*) FILTER (WHERE member.state='paid'),
+        'expired',COUNT(*) FILTER (WHERE member.state='expired'))
+      FROM regal_courier_jobs member WHERE member.batch_id=j.batch_id AND member.character_id=j.character_id
+        AND member.delivery_shift_id=j.delivery_shift_id
+      HAVING COUNT(*)=j.batch_size
+    ) END AS progress
+    FROM regal_courier_jobs j JOIN regal_characters ch ON ch.id=j.character_id
+    WHERE ch.owner_id=$1 AND ch.id=$2 AND j.delivery_shift_id=$3 AND j.job_id=$4
+      AND j.batch_id IS NOT DISTINCT FROM $5::text`,
+    [input.owner,input.characterId,input.shiftId,input.jobId,input.batchId??null])).rows[0];
+  if(!r)return {code:'denied'};
+  if(!['active','paid','expired','damaged'].includes(r.state)||r.state==='paid'&&(r.balanceAfter==null||r.xp==null))return {code:'unavailable'};
+  return {code:'settlement',status:r.state,shiftId:r.shiftId,jobId:r.jobId,batchId:r.batchId,
+    ...(r.state==='paid'?{receipt:receipt(r)}:{}),...(r.progress?{progress:r.progress}:{})};
+}
 async function professionXp(c,owner,id){
   if(!identity(owner,id))return null;
   const r=(await c.query("SELECT COALESCE(SUM(j.delivery_xp::numeric),0)::text AS xp FROM regal_characters ch LEFT JOIN regal_courier_jobs j ON j.character_id=ch.id AND j.delivery_shift_id IS NOT NULL AND j.state='paid' WHERE ch.owner_id=$1 AND ch.id=$2 GROUP BY ch.id",[owner,id])).rows[0];
   return r?r.xp:null;
 }
-module.exports={prepareParcels,startParcel,activeParcel,prepareHandoff,finishParcel,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel,markFragileDamaged,professionXp,expireAttachedLocked,ITEM};
+module.exports={prepareParcels,startParcel,activeParcel,prepareHandoff,finishParcel,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel,markFragileDamaged,readSettlement,professionXp,expireAttachedLocked,ITEM};

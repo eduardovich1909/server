@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL DELIVERY: неизвестный результат передачи
+
+Settlement — SELECT по точным owner/character/shift/job/batch, без позиций, анимации, блокировки/изменения инвентаря, начисления и локального expiry. Batch progress из persisted rows той же SQL snapshot. Warehouse использует selected context, общий read rate, корреляцию и повторную проверку identity. Клиент хранит один неизвестный finish до трёх чтений, подтверждает frozen amounts/identity, после завершения — обычный sync; auth reset очищает.
+
 ## REGAL DELIVERY: сроки, GPS и квитанции
 
 Client render обрабатывает локальную оценку срока даже без sample HUD; снимает собственный GPS и pending map, блокирует near/E и выбор из инвентаря при любом истёкшем адресе до серверной сверки. In-flight handoff и сохранённые условия не удаляются до коррелированного результата/timeout. Подтверждённый paid receipt независимо от текущего маршрута сохраняется 3,5 секунды, next action только из свежего неистёкшего состояния, reset очищает.
