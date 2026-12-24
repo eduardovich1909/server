@@ -1,5 +1,9 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: сквозная закрытая проверка
+
+Сквозной профиль construction проверен через actual packaged client + production server entry, production spawn callback, selected boundary/native/CEF doubles и PGlite. Новый клиент после quit восстанавливает тот же task, одна запись ledger, XP10/150 в synthetic fixture, подтверждённый report, возврат исходного комплекта свежей entity. Регрессия: потеря HUD удаляет GPS, восстановление HUD возвращает маршрут без повторной мутации. Следом read-only tools/check-construction-profile.cjs и docs/CONSTRUCTION_ACCEPTANCE.md: валидный standalone или mixed, форма+каска+материал, реальная проверка координат/модели/коллизий/анимации/баланса, no DB/network/launch. Флаги false, GTA не проверена.
+
 ## REGAL CONSTRUCTION: рабочий HUD и E
 
 Все 8 утверждённых экранов строителя реализованы, actual entry подключает один office/session bridge + HUD и одну E. E только из свежего (≤500 мс) отправленного HUD action, повторная сверка action/position/controls, при закрытом HUD/модали/конфликте не выполняется. Real count paid by current shift in snapshot, progress ≠ оплата, receipt only server. Браузер 4 размера, actual bundled handler test. Следом единый closed end-to-end entry + server/PGlite/native doubles, reconnect, complete report, no duplicate reward and profile preflight/acceptance guide. Флаги false, GTA не проверена.

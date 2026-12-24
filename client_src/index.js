@@ -66,6 +66,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
       const local=sampleLocal(),welcome=!!nearWelcome(),garage=!!nearGarage(),deliveryOffice=!!nearOffice(),schoolOffice=!!nearSchool();
+      construction.resumePresentation();
       const delivery=deliveryOrders(),builder=construction.sample();
       // A correlated office result may have opened a modal during sample().
       if(modals.size||!hud||!hudReady)return;
@@ -86,7 +87,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
 
   function resetHud() {
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;builderPrompt=null;
+    hud=null; hudReady=false; snapshot=null;builderPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);

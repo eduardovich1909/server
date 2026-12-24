@@ -830,7 +830,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  const xp=v=>integer(v,1,100000);
  const statuses=(d)=>({uniformStatus:['worn','available','unavailable'].includes(d.uniformStatus)?d.uniformStatus:undefined,materialStatus:['published','inactive','hidden','unavailable'].includes(d.materialStatus)?d.materialStatus:undefined});
  let office=null,selected=false,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
- let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false;
+ let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,presentation=true;
  const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
  const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
  const alive=()=>{try{return selected&&!!office&&Number.isFinite(mp.players.local.health)&&mp.players.local.health>0&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
@@ -869,7 +869,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  function reset(){office=null;selected=false;wasAlive=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
  function route(){
   const target=state?.task?.site||state?.pickup;
-  if(!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
+  if(!presentation||!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
   if(blip&&!same(blipPoint,target))clearRoute();
   if(!blip&&now()-retry>=3000){
    retry=now();try{blip=mp.blips.new(1,new mp.Vector3(target.x,target.y,target.z),{name:state.task?'Строительство • Участок':'Строительство • Материалы',color:1,shortRange:false,dimension:target.dimension});blipPoint=target;}catch(_){clearRoute();}
@@ -987,7 +987,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
    ...(build?{progress:Math.min(1,Math.max(0,(now()-build.at)/build.durationMs))}:{}),
    ...statuses(state)};
  }
- return Object.freeze({sample,near,interaction,interact,choose,atOffice:()=>at(office),closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
+ return Object.freeze({sample,near,interaction,interact,choose,suspendPresentation:()=>{presentation=false;clearRoute();retry=-Infinity;},resumePresentation:()=>{presentation=true;},atOffice:()=>at(office),closeOffice:()=>{offer=null;},closeReport:()=>{report=null;}});
 };
   };
   factories["./regal/construction-office-client.js"]=function(module,exports,require){
@@ -1058,7 +1058,7 @@ module.exports=function installOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
  // Native HUD sampling continues to be the caller's job. While this modal
  // owns focus, keep result/readiness/expiry live with a bounded 10Hz check.
  mp.events.add('render',()=>{if(browser&&now()-lastFrame>=100){lastFrame=now();sample();}});
- return Object.freeze({sample,near:()=>!browser&&session.near(),interaction:()=>browser?null:session.interaction(),interact:expected=>!browser&&session.interact(expected)});
+ return Object.freeze({sample,suspendPresentation:()=>session.suspendPresentation(),resumePresentation:()=>session.resumePresentation(),near:()=>!browser&&session.near(),interaction:()=>browser?null:session.interaction(),interact:expected=>!browser&&session.interact(expected)});
 };
   };
   factories["./regal/construction-material-client.js"]=function(module,exports,require){
@@ -1729,6 +1729,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
       const local=sampleLocal(),welcome=!!nearWelcome(),garage=!!nearGarage(),deliveryOffice=!!nearOffice(),schoolOffice=!!nearSchool();
+      construction.resumePresentation();
       const delivery=deliveryOrders(),builder=construction.sample();
       // A correlated office result may have opened a modal during sample().
       if(modals.size||!hud||!hudReady)return;
@@ -1749,7 +1750,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
 
   function resetHud() {
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;builderPrompt=null;
+    hud=null; hudReady=false; snapshot=null;builderPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);

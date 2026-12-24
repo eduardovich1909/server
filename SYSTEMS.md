@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## REGAL CONSTRUCTION: сквозная закрытая проверка
+
+REGAL CONSTRUCTION: сквозной тест реального bundle ↔ server ↔ disposable PGlite подтверждает F3, E, start, pickup, восстановление, progress, receipt, end и real XP/cash/report. GPS очищается при потере HUD, восстанавливается по той же задаче. CEF browser отдельно проверен; GTA-native и реальный доход ещё не приняты.
+
 ## REGAL CONSTRUCTION: рабочий HUD и E
 
 REGAL CONSTRUCTION: все 8 экранов + E/GPS в actual client boot; подтверждённые server snapshot, native 3-stage HUD/progress/receipt, реальные XP/счётчик смены, one context priority, отсутствие открытого HUD блокирует E. Closed profile flags false. Нативная приёмка и общий комплексный тест впереди.

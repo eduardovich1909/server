@@ -86,8 +86,8 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  f.routes[0].xp=400;f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes);for(const r of f.batches[0].routes)r.xp=200;f.env.REGAL_DELIVERY_BATCH_ROUTES=JSON.stringify(f.batches);
  assert.equal(inspect(f.env,f.config).configReady,true);
  const events=new Map(),commands=new Map(),peds=new Map(),vehicles=new Map(),pulses=[],out=[],warnings=[],clothing=new Map([3,4,6,8,11].map(k=>[k,{drawable:1,texture:0,palette:0}]));
- let seq=0,clock=1000,selected=false;const props=new Map([[0,{drawable:30,texture:1}]]),data=new Map();
- const p={id:1,model:101,health:100,dimension:0,position:f.office,vehicle:null,seat:0,call:(name,args)=>out.push({name,args}),outputChatBox(){},playAnimation(){return true;},playScenario(){return true;},stopAnimation(){return true;},getProp:k=>props.get(k),setProp:(k,drawable,texture)=>props.set(k,{drawable,texture}),getVariable:k=>data.get(k),setVariable:(k,v)=>data.set(k,v),getClothes:k=>clothing.get(k),setClothes:(k,drawable,texture,palette)=>clothing.set(k,{drawable,texture,palette})};
+ let seq=0,clock=1000,selected=false,client=null,spawnSelected,postSpawn;const props=new Map([[0,{drawable:30,texture:1}]]),data=new Map();
+ const p={id:1,model:101,health:100,dimension:0,position:f.office,vehicle:null,seat:0,call:(name,args)=>{out.push({name,args});client?.emit(name,...args);},spawn(position){this.position=position;},outputChatBox(){},playAnimation(){return true;},playScenario(){return true;},stopAnimation(){return true;},getProp:k=>props.get(k),setProp:(k,drawable,texture)=>props.set(k,{drawable,texture}),getVariable:k=>data.get(k),setVariable:(k,v)=>data.set(k,v),getClothes:k=>clothing.get(k),setClothes:(k,drawable,texture,palette)=>clothing.set(k,{drawable,texture,palette})};
  const getContext=q=>selected&&q===p?{owner:'fixture',characterId:id}:null;
  const range=items=>(pos,n,dim,cb)=>{for(const e of items)if(e.dimension===dim&&Math.hypot(pos.x-e.position.x,pos.y-e.position.y,pos.z-e.position.z)<=n)cb(e);};
  const create=(pool,model,position,opts)=>{const entity={id:++seq,model,position,dimension:opts.dimension,heading:opts.heading,bodyHealth:1000,engineHealth:1000,occupants:[],velocity:{x:0,y:0,z:0},getOccupant(n){return this.occupants[n]||null;},getOccupants(){return this.occupants;},destroy(){pool.delete(this.id);}};pool.set(entity.id,entity);return entity;};
@@ -97,11 +97,14 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  const schedule=(fn,ms)=>pulses.push({fn,ms});
  vm.runInNewContext(fs.readFileSync(path.join(base,'index.js'),'utf8'),{mp,process:{env:f.env},console:{warn:m=>warnings.push(m),error:m=>warnings.push(m)},require:k=>{
    if(k==='fs')return {readFileSync:()=>JSON.stringify(f.config)};if(k==='path')return path;
-   if(k==='./characters/session')return {install:()=>({ready(){},selectedContext:getContext})};
+   if(k==='./characters/session')return {install:(_mp,_store,spawn)=>{spawnSelected=spawn;return {ready(){},selectedContext:getContext};}};
    if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
    if(k==='./characters/database')return {connect:()=>({store:async()=>store})};
    const real=require(path.join(base,k));
-   if(['./vehicles/shared-activities','./jobs/directory','./jobs/warehouse','./jobs/transport-session','./driving-school/session','./jobs/construction-session','./inventory'].includes(k))return {...real,install:(m,o)=>real.install(m,{...o,now:()=>clock,schedule,pause:async ms=>{clock+=ms;}})};
+   if(['./vehicles/shared-activities','./jobs/directory','./jobs/warehouse','./jobs/transport-session','./driving-school/session','./jobs/construction-session','./inventory'].includes(k))return {...real,install:(m,o)=>{
+    const adapter=real.install(m,{...o,now:()=>clock,schedule,pause:async ms=>{clock+=ms;client?.render();}});
+    return k==='./jobs/construction-session'?{...adapter,refreshMaterial(p){postSpawn=adapter.refreshMaterial(p);return postSpawn;}}:adapter;
+   }};
    return real;
  }});
  assert.deepEqual(warnings,[]);assert.equal(events.get('playerEnterVehicle').length,1);assert.equal(peds.size,15);
@@ -113,14 +116,85 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  assert.equal(await office('request'),undefined);selected=true;
  const listing=await office('request');assert.equal(listing.jobs[0].id,'courier');assert.deepEqual(listing.jobs[1],{id:'construction',office:building.office&&{x:building.office.x,y:building.office.y,z:building.office.z,dimension:0},uniform:true});assert.equal(events.get('regal:jobs:request').length,1);assert.equal(listing.schools.length,2);assert.equal(listing.embeddedMap,true);
  assert.equal((await office('officeStart','scooter')).code,'licenseRequired');
- p.position=building.office;const work=await build('start');assert.equal(work.code,'started');assert.equal(work.uniformStatus,'worn');assert.equal(props.get(0).drawable,12);
+ // The actual packaged client talks to the actual registered server events.
+ // Only the RAGE native surface, selection boundary and CEF transport are doubles.
+ function connectClient(){
+   const handlers=new Map(),keys=new Map(),intervals=new Map(),browsers=[],remote=[],waypoints=[],blips=[];let timerId=0;
+   class Clock extends Date{static now(){return clock;}}
+   const local=p;local.isTypingInTextChat=false;
+   const gui={cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}};
+   const native={events:{add(k,fn){handlers.set(k,[...(handlers.get(k)||[]),fn]);},callRemote(...a){remote.push(a);}},
+     players:{local},keys:{bind(k,up,fn){keys.set(k,[...(keys.get(k)||[]),fn]);}},gui,
+     game:{ui:{isPauseMenuActive:()=>false,setNewWaypoint(x,y){waypoints.push([x,y]);},setPauseMenuActive(){}}},
+     Vector3:mp.Vector3,blips:{new(_type,position){const b={position,handle:1,route:false,destroyed:false,setRoute(v){this.route=v;},destroy(){this.destroyed=true;}};blips.push(b);return b;}},
+     browsers:{new(url){const b={url,calls:[],destroyed:false,call(...a){this.calls.push(a);},destroy(){this.destroyed=true;}};browsers.push(b);return b;}}
+   };
+   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../client_packages/index.js'),'utf8'),{mp:native,Date:Clock,setTimeout:()=>++timerId,clearTimeout(){},setInterval(fn){const id=++timerId;intervals.set(id,fn);return id;},clearInterval(id){intervals.delete(id);}});
+   function emit(name,...args){for(const fn of handlers.get(name)||[])fn(...args);}
+   async function drain(){let n=0;while(remote.length){assert.ok(++n<30,'bounded remote traffic');const [name,...args]=remote.shift();for(const fn of events.get(name)||[])await fn(p,...args);}}
+   const render=()=>{emit('render');for(const fn of intervals.values())fn();};
+   const tick=async(ms=100)=>{clock+=ms;render();await drain();};
+   const press=async(key=0x45)=>{assert.equal(keys.get(key).length,1);keys.get(key)[0]();await drain();};
+   const browser=name=>browsers.findLast(b=>!b.destroyed&&b.url.includes('/'+name+'/'));
+   const state=(name,event)=>JSON.parse(browser(name).calls.findLast(a=>a[0]===event)[1]);
+   return {emit,render,tick,press,drain,browser,state,waypoints,blips,gui};
+ }
+ async function enterClient(position){
+   client=connectClient();postSpawn=null;
+   // Invoke the real production spawn callback, then emit the selected
+   // notification at the same boundary as characters/session.js.
+   spawnSelected(p,{id,firstName:'Анна',lastName:'Север'},{owner:'fixture'});
+   selected=true;client.emit('regal:characters:state','{"status":"selected"}');
+   for(let n=0;!postSpawn&&n<100;n++)await new Promise(r=>setImmediate(r));
+   assert.ok(postSpawn,'real post-selection refresh');await postSpawn;
+   p.position=position;const hud=client.browser('hud');assert.ok(hud);
+   client.emit('browserDomReady',hud);await client.drain();await client.tick(1200);
+ }
+ const hud=()=>client.state('hud','regal:hud:context').construction;
+ const officeUI=()=>client.state('construction-office','regal:constructionOfficeUI:state');
+ const action=async(name)=>{assert.equal(hud().action,name);await client.press();await client.tick();};
+ clock+=1200;await enterClient(building.office);
+ await client.press(0x72);assert.ok(client.browser('jobs'));client.emit('regal:jobsUI:ready');
+ assert.equal(client.state('jobs','regal:jobsUI:state').construction.uniform,true);
+ client.emit('regal:jobsUI:mark','construction');assert.deepEqual(client.waypoints,[[building.office.x,building.office.y]]);await client.tick();
+ await action('officeOpen');assert.ok(client.browser('construction-office'));client.emit('regal:constructionOfficeUI:ready');
+ assert.equal(officeUI().mode,'start');assert.equal(officeUI().xp,'0');
+ client.emit('regal:constructionOfficeUI:start');client.emit('regal:constructionOfficeUI:start');await client.drain();
+ await client.tick(1200);await client.tick(1200);
+ const D=require('../packages/rp/jobs/construction'),work=await D.activeShift(c,'fixture',id);
+ assert.ok(work);assert.equal(props.get(0).drawable,12);assert.equal(client.browser('construction-office'),undefined);
  p.position=f.office;assert.notEqual((await office('officeStart','walk')).code,'started');
  p.position=f.school[0].bay.kiosk;await commands.get('school')(p,'A');assert.equal(vehicles.size,0);
- p.position=building.pickup;const material=await build('pickup',work.shift.shiftId);assert.equal(material.code,'started');assert.equal(material.materialStatus,'published');assert.equal(JSON.parse(data.get('regal:construction:material')).model,123456);
- p.position=building.site;await c.query("UPDATE regal_construction_tasks SET started_at=clock_timestamp()-interval '10 seconds' WHERE task_id=$1",[material.task.taskId]);
- assert.equal((await build('build',work.shift.shiftId,material.task.taskId)).code,'paid');assert.equal(data.get('regal:construction:material'),'');
- p.position=building.office;assert.equal((await build('end',work.shift.shiftId)).code,'ended');assert.equal(props.get(0).drawable,30);assert.equal(clothing.get(3).drawable,1);
- assert.equal(await readCash(c,'fixture',id),'150');p.position=f.office;
+ p.position=building.pickup;await client.tick(1200);await action('pickup');
+ const material=await D.activeTask(c,'fixture',id,work.shiftId);
+ assert.ok(material);assert.equal(JSON.parse(data.get('regal:construction:material')).model,123456);
+ assert.equal(hud().kind,'carrying');
+ // Recreate the client runtime and release native session resources. The
+ // same durable task must be returned by the real server sync, not a fixture.
+ client=null;for(const fn of events.get('playerQuit')||[])await fn(p);selected=false;
+ assert.equal(data.get('regal:construction:material'),'');
+ // A fresh native freemode entity starts with its base outfit; the
+ // previous temporary native outfit is not a persisted character outfit.
+ for(const k of [3,4,6,8,11])clothing.set(k,{drawable:1,texture:0,palette:0});
+ props.set(0,{drawable:30,texture:1});
+ clock+=1200;await enterClient(building.site);
+ assert.equal(hud().kind,'carrying');assert.equal(hud().action,'build');
+ assert.equal((await D.activeTask(c,'fixture',id,work.shiftId)).taskId,material.taskId);
+ assert.equal(JSON.parse(data.get('regal:construction:material')).model,123456);
+ await c.query("UPDATE regal_construction_tasks SET started_at=clock_timestamp()-interval '10 seconds' WHERE task_id=$1",[material.taskId]);
+ await action('build');assert.equal(hud().kind,'paid');assert.equal(hud().reward,'150');assert.equal(hud().completed,1);
+ assert.equal(data.get('regal:construction:material'),'');
+ const progress=client.browser('hud').calls.filter(a=>a[0]==='regal:hud:context').map(a=>JSON.parse(a[1]).construction);
+ assert.ok(progress.some(s=>s?.kind==='building'&&s.progress>0&&s.progress<1));
+ assert.equal((await build('build',work.shiftId,material.taskId)).code,'replayed');
+ assert.equal((await c.query("SELECT COUNT(*)::int AS n FROM regal_cash_ledger WHERE source='job:construction'")).rows[0].n,1);
+ p.position=building.office;await client.tick(4000);await action('officeOpen');client.emit('regal:constructionOfficeUI:ready');
+ assert.equal(officeUI().mode,'active');assert.equal(officeUI().xp,'10');assert.equal(officeUI().canEnd,true);
+ client.emit('regal:constructionOfficeUI:end');await client.drain();await client.tick();
+ assert.equal(officeUI().mode,'report');assert.equal(officeUI().report.earned,'150');assert.equal(officeUI().report.completed,1);assert.equal(officeUI().report.xp,'10');
+ assert.equal(props.get(0).drawable,30);assert.equal(clothing.get(3).drawable,1);
+ client.emit('regal:constructionOfficeUI:close');await client.tick();assert.equal(client.gui.cursor.visible,false);
+ assert.equal(await readCash(c,'fixture',id),'150');client=null;p.position=f.office;
  let shift=await office('officeStart','walk');assert.equal(shift.code,'started');assert.equal(shift.uniformStatus,'worn');
  p.position=building.office;assert.notEqual((await build('start')).code,'started');
  p.position=f.pickup;let offers=await delivery('open');assert.deepEqual(offers.offers.map(r=>r.type),['documents','food']);assert.deepEqual(offers.batches,[]);
