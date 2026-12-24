@@ -24,13 +24,18 @@ function rankForXp(xp,raw=DEFAULT_THRESHOLDS){
   let i=0;while(i<3&&n>=BigInt(limits[i+1]))i++;
   return {id:ids[i],label:labels[i],level:i+1,minXp:String(limits[i]),nextXp:i<3?String(limits[i+1]):null};
 }
-async function readProgression(c,owner,id,thresholds=DEFAULT_THRESHOLDS){
+async function readRank(c,owner,id,thresholds=DEFAULT_THRESHOLDS){
   const cfg=normalizeThresholds(thresholds);
   if(!cfg)return null;
   // One authoritative query already used for delivery payouts and reports.
   // Lazy import avoids a module initialization cycle with shifts.js.
   const xp=await require('./parcels').professionXp(c,owner,id),rank=rankForXp(xp,cfg);
-  if(!rank)return null;
+  return rank?{xp,rank}:null;
+}
+async function readProgression(c,owner,id,thresholds=DEFAULT_THRESHOLDS){
+  const progress=await readRank(c,owner,id,thresholds);
+  if(!progress)return null;
+  const {xp,rank}=progress;
   let categories=[];
   // Older/migration-50 only profiles still support walking. No implicit
   // migration or invented license; a partially applied schema fails closed.
@@ -57,4 +62,4 @@ function cityDenial(profile,transport){
   if(!profile?.city)return 'rankRequired';
   return transportDenial(profile,transport);
 }
-module.exports={routeScope,cityDenial,DEFAULT_THRESHOLDS,normalizeThresholds,rankOptions,rankForXp,readProgression,transportDenial};
+module.exports={routeScope,cityDenial,DEFAULT_THRESHOLDS,normalizeThresholds,rankOptions,rankForXp,readRank,readProgression,transportDenial};

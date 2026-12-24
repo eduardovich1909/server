@@ -1,6 +1,6 @@
 'use strict';
 const {testConfig}=require('../characters/domain');
-const {rankOptions}=require('./progression');
+const {rankOptions,readRank,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
 const {randomBytes}=require('crypto');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const {prepareShifts,activeShift,startShift,endShift}=require('./shifts');
@@ -28,8 +28,8 @@ function installListing(mp,{getContext,getJobs,getSchools=()=>[],embeddedMap=fal
   });
   mp.events.add('playerQuit',p=>requests.delete(p));
 }
-function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],getConstruction=()=>null,embeddedMap=false,roadLayer=null}){
-  const office=normalize(configured);if(!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
+function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],getConstruction=()=>null,embeddedMap=false,roadLayer=null,thresholds=DEFAULT_THRESHOLDS}){
+  const office=normalize(configured),cfg=normalizeThresholds(thresholds);if(!cfg||!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
   const npc=mp.peds.new(mp.joaat('s_m_m_postal_01'),new mp.Vector3(office.x,office.y,office.z),{dynamic:false,frozen:true,invincible:true,heading:office.heading,dimension:office.dimension});
@@ -78,9 +78,18 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
           if(!authorize())return;
           result=active?.shiftId===choice&&active.transport!=='walk'?await service.end(p,choice,lease):await endShift(db,{...identity,shiftId:choice},authorize);
         }
-        if(service&&authorize()){
-          const snapshot=await service.describe(p);
-          if(snapshot)result={...result,service:snapshot};
+        if(authorize()){
+          // Rank is durable even when native transport is disabled or fails.
+          // An optional snapshot failure must not undo the result of a shift
+          // mutation or grant a license/assignment on the rank-only fallback.
+          let snapshot=null;
+          try{snapshot=service?await service.describe(p):null;}catch(_){}
+          if(!authorize())return;
+          if(!snapshot)try{
+            const progress=await readRank(db,identity.owner,identity.characterId,cfg);
+            if(progress)snapshot={...progress,scooter:false,van:false,assigned:false,transportAvailable:false};
+          }catch(_){}
+          if(authorize()&&snapshot)result={...result,service:snapshot};
         }
         if(uniform&&(result.code==='ready'||result.shift)){
           // A replay of an old ended shift must not remove a newer active uniform.

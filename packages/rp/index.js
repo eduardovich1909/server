@@ -193,7 +193,7 @@ if(testUrl) {
         const office=directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
         const roadLayer=process.env.REGAL_DELIVERY_ROAD_LAYER_ENABLED==='1'&&process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'?require('./jobs/road-layer').options(process.env):null;
-        jobsView=directory.install(mp,{office,roadLayer,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],getConstruction:p=>constructionView?.directory(p)||null,
+        jobsView=directory.install(mp,{office,thresholds:require('./jobs/progression').rankOptions(process.env),roadLayer,getStore,getContext:selectedContext,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],getConstruction:p=>constructionView?.directory(p)||null,
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{

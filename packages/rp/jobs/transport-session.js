@@ -59,7 +59,7 @@ function install(mp,{settings,office,getStore,getContext,atOffice,now=Date.now,s
     const r=await run(p,async(service,owner,id)=>{
       const profile=await readProgression(db,owner,id,cfg),shift=await activeShift(db,owner,id),fresh=getContext(p);
       if(!profile||!fresh||fresh.owner!==owner||fresh.characterId!==id||!atOffice(p))return {code:'denied'};
-      return {code:'ready',service:{xp:profile.xp,rank:profile.rank,scooter:profile.scooter,van:profile.van,
+      return {code:'ready',service:{xp:profile.xp,rank:profile.rank,transportAvailable:true,scooter:profile.scooter,van:profile.van,
         assigned:!!shift&&service.hasAssignment(p,shift.shiftId,shift.transport)}};
     });
     return r.service||null;

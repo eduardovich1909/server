@@ -344,6 +344,39 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  assert.deepEqual(warnings,[]);
 });
 
+test('actual walking-only server boot reads configured professional rank without service fleet or license migration',async t=>{
+ const f=fixture(),base=path.join(__dirname,'../packages/rp'),vm=require('node:vm');
+ for(const k of Object.keys(f.env))if(/^REGAL_(DRIVING_SCHOOL|SHARED_ACTIVITIES|DELIVERY_(TRANSPORT|CITY|FRAGILE|BATCH|PRICING|RECIPIENT_NPC|EMBEDDED_MAP|UNIFORM|ROAD_LAYER))/.test(k))delete f.env[k];
+ f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes.slice(0,2));f.env.REGAL_DELIVERY_RANK_THRESHOLDS='{"courier":5,"senior":10,"forwarder":20}';
+ const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store'),db=new PGlite();t.after(()=>db.close());
+ const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+ await require('../packages/rp/jobs/courier').prepareCourier(c);const store=new Store(c),id=(await store.create('walk','walk-profile','Анна','Север')).id;
+ const events=new Map(),out=[],warnings=[],npc={};let clock=1000;
+ const p={health:100,dimension:0,position:f.office,call:(name,args)=>out.push({name,args}),playAnimation(){return true;},stopAnimation(){return true;}};
+ const mp={events:{add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),addCommand(){}},Vector3:class{},joaat:()=>102,peds:{new:()=>npc,exists:p=>p===npc}};
+ vm.runInNewContext(fs.readFileSync(path.join(base,'index.js'),'utf8'),{mp,process:{env:f.env},console:{warn:m=>warnings.push(m),error:m=>warnings.push(m)},require:k=>{
+   if(k==='fs')return {readFileSync:()=>JSON.stringify(f.config)};if(k==='path')return path;
+   if(k==='./characters/session')return {install:()=>({ready(){},selectedContext:q=>q===p?{owner:'walk',characterId:id}:null})};
+   if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
+   if(k==='./characters/database')return {connect:()=>({store:async()=>store})};
+   const real=require(path.join(base,k));
+   if(['./jobs/directory','./jobs/warehouse','./inventory'].includes(k))return {...real,install:(m,o)=>real.install(m,{...o,now:()=>clock,schedule:()=>{},pause:async ms=>{clock+=ms;}})};
+   return real;
+ }});
+ let sequence=0;
+ const invoke=async(ns,action,...args)=>{clock+=1200;const key='walk'+(++sequence);for(const cb of events.get(ns+action)||[])await cb(p,key,...args);const res=out.findLast(o=>o.args[0]===key&&o.name===ns+(ns==='regal:jobs:'?'officeResult':'result'));return res&&JSON.parse(res.args[1]);};
+ const office=(...a)=>invoke('regal:jobs:',...a),delivery=(...a)=>invoke('regal:delivery:',...a);
+ const before=await office('officeOpen');assert.equal(before.service.rank.nextXp,'5');assert.equal(before.service.transportAvailable,false);assert.equal(before.ordersReady,true);
+ assert.equal(events.has('playerEnterVehicle'),false);assert.equal((await office('officeStart','scooter')).code,'invalid');
+ const shift=await office('officeStart','walk');assert.equal(shift.code,'started');
+ p.position=f.pickup;const job=await delivery('start','docs');assert.equal(job.code,'started');
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.job.jobId]);
+ p.position=job.job.destination;assert.equal((await delivery('finish',job.job.jobId)).code,'paid');
+ p.position=f.office;const ended=await office('officeEnd',shift.shift.shiftId);
+ assert.equal(ended.code,'ended');assert.equal(ended.report.xp,'10');assert.equal(ended.service.rank.id,'senior');assert.equal(ended.service.xp,'10');assert.equal(ended.service.transportAvailable,false);
+ assert.equal((await c.query('SELECT version FROM regal_migrations WHERE version=52')).rows.length,0);assert.deepEqual(warnings,[]);
+});
+
 test('standalone boot registers builder only for an explicitly valid profile; disabled or incomplete never spawns foreman',()=>{
  const f=fixture();builder(f);
  const standalone=Object.fromEntries(Object.entries(f.env).filter(([k])=>!/^REGAL_(DELIVERY|DRIVING_SCHOOL|SHARED_ACTIVITIES)/.test(k)));

@@ -17,11 +17,14 @@ with sync_playwright() as p:
             page.evaluate("url=>{document.documentElement.style.backgroundImage='url('+url+')';document.documentElement.style.backgroundSize='cover';document.documentElement.style.backgroundPosition='center';}",Path(SCENE).resolve().as_uri())
         else: page.evaluate("document.documentElement.style.background='#6a7175'")
         assert not page.locator('#action').is_visible()
+        assert page.locator('#rank').inner_text()=='—'
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'notReady',shift:null}))")
         assert not page.locator('#action').is_visible() and page.locator('#title').inner_text()=='Диспетчер недоступен'
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'ready',shift:null}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#action').is_enabled()
+        assert page.locator('#rank').inner_text()=='—'
+        assert page.locator('#scooter span').inner_text()=='Недоступно' and page.locator('#van span').inner_text()=='Недоступно'
         page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'activityBusy',shift:null}))")
         assert page.locator('#action').is_enabled() and page.locator('#status').inner_text()=='Завершите экзамен или другую рабочую операцию.'
         assert page.locator('#description').inner_text()=='Униформа пока недоступна на стенде.'
@@ -35,7 +38,19 @@ with sync_playwright() as p:
         assert box['x']>=0 and box['y']>=0 and box['x']+box['width']<=w+1 and box['y']+box['height']<=h+1
         page.screenshot(path=str(OUT/f'dispatcher-{w}x{h}.png'))
         page.locator('#action').click();assert page.evaluate("window.sent.filter(x=>x[0]==='regal:deliveryOfficeUI:start').length")==1
-        profile={"xp":"100","rank":{"id":"courier","label":"Курьер","level":2,"minXp":"100","nextXp":"400"},"scooter":True,"van":False,"assigned":False}
+        walking={"xp":"10","rank":{"id":"senior","label":"Старший курьер","level":3,"minXp":"10","nextXp":"20"},"scooter":False,"van":False,"assigned":False,"transportAvailable":False}
+        page.evaluate("d=>window.events['regal:deliveryOfficeUI:state'](JSON.stringify(d))",{"code":"ready","shift":None,"service":walking,"ordersReady":True,"uniformStatus":"available"})
+        assert page.locator('#rank').inner_text()=='СТАРШИЙ КУРЬЕР'
+        assert page.locator('#walk').is_enabled() and page.locator('#scooter').is_disabled() and page.locator('#van').is_disabled()
+        assert page.locator('#scooter span').inner_text()=='Недоступно' and page.locator('#van span').inner_text()=='Недоступно'
+        page.screenshot(path=str(OUT/f'walking-only-{w}x{h}.png'))
+        page.evaluate("d=>window.events['regal:deliveryOfficeUI:state'](JSON.stringify(d))",{"code":"ready","shift":{"state":"active","transport":"van"},"service":walking,"ordersReady":True})
+        assert page.locator('#action').is_hidden() and page.locator('#van').is_disabled()
+        assert 'недоступен' in page.locator('#status').inner_text()
+        page.evaluate("window.events['regal:deliveryOfficeUI:state'](JSON.stringify({code:'notReady',shift:null}))")
+        assert page.locator('#rank').inner_text()=='—' and page.locator('#action').is_hidden()
+        page.screenshot(path=str(OUT/f'unknown-{w}x{h}.png'))
+        profile={"xp":"100","rank":{"id":"courier","label":"Курьер","level":2,"minXp":"100","nextXp":"400"},"scooter":True,"van":False,"assigned":False,"transportAvailable":True}
         page.evaluate("d=>window.events['regal:deliveryOfficeUI:state'](JSON.stringify(d))",{"code":"ready","shift":None,"service":profile,"ordersReady":True,"uniformStatus":"available"})
         assert page.locator('.rank').inner_text()=='КУРЬЕР'
         assert page.locator('.option.scooter').is_enabled() and page.locator('.option.van').is_disabled()
