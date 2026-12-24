@@ -9,7 +9,7 @@ const config={bind:'127.0.0.1',announce:false,port:22005};
 const env={REGAL_DEALER_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://test@127.0.0.1/regal_test',REGAL_DEALER_LOCATIONS:JSON.stringify(locations)};
 const load=()=>require('../packages/rp/vehicles/dealer-adapter');
 const ns='regal:dealer:';
-test('closed dealer adapter requires separate DB, auth and explicit separated points; no mixed profile yet',()=>{
+test('closed dealer adapter requires separate DB, auth and explicit separated points; no incomplete profile',()=>{
  const {options,install}=load();assert.deepEqual(options(env,config),locations);
  assert.equal(options({...env,REGAL_COURIER_ENABLED:'1'},config).length,1);
  const garage={kiosk:point(40),slot:point(60),dimension:0,heading:90};

@@ -1,32 +1,9 @@
 'use strict';
 // Closed adapter contract, deliberately not installed by production boot until
 // the native client, focus, mixed topology and in-game acceptance are ready.
-const {testConfig}=require('../characters/domain');
-const {normalizeLocations,createDealerSession}=require('./dealer-session');
-const {isWithin}=require('../inventory/world-proximity');
-const spawns=require('../characters/spawns');
+const {createDealerSession}=require('./dealer-session');
+const {options}=require('./dealer-profile');
 const NS='regal:dealer:',INTERVAL=1000;
-const incompatible=['REGAL_DELIVERY_OFFICE_ENABLED','REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED','REGAL_CONSTRUCTION_ENABLED'];
-function options(env,config){
-  const raw=env?.REGAL_DEALER_LOCATIONS;
-  if(env?.REGAL_DEALER_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL||env.REGAL_QA_DIAGNOSTICS_ENABLED==='1'||
-    incompatible.some(k=>env[k]==='1')||typeof raw!=='string'||raw.length===0||raw.length>16384)return null;
-  try{
-    testConfig(env.REGAL_TEST_DATABASE_URL,config);
-    const locations=normalizeLocations(JSON.parse(raw));if(!locations)return null;
-    const points=spawns.publicPoints().map(p=>({...spawns.position(p.id),dimension:0})),slots=[];
-    if(env.REGAL_GARAGE_ENABLED==='1'){
-      const bay=require('./session').options(env,config);if(!bay)return null;
-      points.push({...bay.kiosk,dimension:bay.dimension});slots.push({...bay.slot,dimension:bay.dimension});
-    }
-    if(env.REGAL_COURIER_ENABLED==='1'){
-      const route=require('../jobs/session').options(env,config);if(!route)return null;
-      points.push(route.pickup,route.dropoff);
-    }
-    if(locations.some(d=>points.some(p=>isWithin(p,d.point,8))||slots.some(p=>isWithin(p,d.point,10))))return null;
-    return locations;
-  }catch(_){return null;}
-}
 const requestId=v=>typeof v==='string'&&/^[a-zA-Z0-9_.:-]{1,64}$/.test(v);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
 const dealerId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
