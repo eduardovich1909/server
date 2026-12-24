@@ -204,7 +204,7 @@ if(testUrl) {
             if(process.env.REGAL_DELIVERY_TRANSPORT_ENABLED==='1')try{
               const transport=require('./jobs/transport-session'),bays=sharedActivities?.settings.service||transport.options(process.env,config,office);
               if(!bays)throw new Error('Service transport not configured');
-              serviceView=transport.install(mp,{settings:bays,office,getStore,getContext:selectedContext,atOffice:jobsView.isNear,shared:sharedActivities});
+              serviceView=transport.install(mp,{settings:bays,thresholds:settings.thresholds,office,getStore,getContext:selectedContext,atOffice:jobsView.isNear,shared:sharedActivities});
             }catch(_){console.warn('[Regal] Служебный транспорт выключен: нужен закрытый профиль и проверенные площадки.');}
           }catch(_){console.warn('[Regal] Склад доставки выключен: нужен закрытый профиль и настроенные короткие маршруты.');}
         }

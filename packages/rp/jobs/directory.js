@@ -1,5 +1,6 @@
 'use strict';
 const {testConfig}=require('../characters/domain');
+const {rankOptions}=require('./progression');
 const {randomBytes}=require('crypto');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const {prepareShifts,activeShift,startShift,endShift}=require('./shifts');
@@ -7,7 +8,7 @@ const ns='regal:jobs:';
 function position(p){if(!p||![p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||!Number.isSafeInteger(p.dimension)||p.dimension<0)return null;return {x:p.x,y:p.y,z:p.z,dimension:p.dimension};}
 function normalize(raw){const p=position(raw);return p&&Number.isFinite(raw.heading)&&raw.heading>=0&&raw.heading<360?Object.freeze({...p,heading:raw.heading}):null;}
 function options(env,config){
-  if(env?.REGAL_DELIVERY_OFFICE_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL)return null;
+  if(env?.REGAL_DELIVERY_OFFICE_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL||!rankOptions(env))return null;
   const raw=env.REGAL_DELIVERY_OFFICE_POINT;if(typeof raw!=='string'||raw.length===0||raw.length>512)return null;
   try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return normalize(JSON.parse(raw));}catch(_){return null;}
 }

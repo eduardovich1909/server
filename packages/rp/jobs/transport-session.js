@@ -5,7 +5,7 @@ const {isWithin}=require('../inventory/world-proximity');
 const {createTemporaryFleet}=require('../vehicles/temporary');
 const {prepareParcels}=require('./parcels');
 const {prepareLicenses}=require('../driving-school/licenses');
-const {readProgression}=require('./progression');
+const {readProgression,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
 const {activeShift}=require('./shifts');
 const {createServiceTransport}=require('./service-transport');
 const models={'delivery-scooter':'faggio','delivery-van':'speedo'};
@@ -30,16 +30,16 @@ function options(env,config,office,shared=false){
   if(typeof raw!=='string'||raw.length===0||raw.length>4096)return null;
   try{return normalize(JSON.parse(raw),office);}catch(_){return null;}
 }
-function install(mp,{settings,office,getStore,getContext,atOffice,now=Date.now,schedule=setInterval,shared=null}){
-  const catalog=normalize(settings,office);
-  if(!catalog||shared&&(!shared.fleet||!shared.coordinator)||typeof getStore!=='function'||typeof getContext!=='function'||typeof atOffice!=='function'||typeof schedule!=='function'||typeof mp?.events?.add!=='function')throw new Error('Invalid delivery transport profile');
+function install(mp,{settings,office,getStore,getContext,atOffice,now=Date.now,schedule=setInterval,shared=null,thresholds=DEFAULT_THRESHOLDS}){
+  const catalog=normalize(settings,office),cfg=normalizeThresholds(thresholds);
+  if(!cfg||!catalog||shared&&(!shared.fleet||!shared.coordinator)||typeof getStore!=='function'||typeof getContext!=='function'||typeof atOffice!=='function'||typeof schedule!=='function'||typeof mp?.events?.add!=='function')throw new Error('Invalid delivery transport profile');
   const fleet=shared?.fleet||createTemporaryFleet(mp,{catalog,getContext,now});
   let initialization,controller,db;
   const generations=new WeakMap();
   function ready(){
     if(!initialization)initialization=Promise.resolve().then(getStore).then(async s=>{
       await prepareParcels(s.connection);await prepareLicenses(s.connection);
-      controller=createServiceTransport(s.connection,{fleet,getContext,atOffice});db=s.connection;return controller;
+      controller=createServiceTransport(s.connection,{fleet,getContext,atOffice,thresholds:cfg});db=s.connection;return controller;
     }).catch(e=>{initialization=null;throw e;});
     return initialization;
   }
@@ -57,7 +57,7 @@ function install(mp,{settings,office,getStore,getContext,atOffice,now=Date.now,s
   }
   async function describe(p){
     const r=await run(p,async(service,owner,id)=>{
-      const profile=await readProgression(db,owner,id),shift=await activeShift(db,owner,id),fresh=getContext(p);
+      const profile=await readProgression(db,owner,id,cfg),shift=await activeShift(db,owner,id),fresh=getContext(p);
       if(!profile||!fresh||fresh.owner!==owner||fresh.characterId!==id||!atOffice(p))return {code:'denied'};
       return {code:'ready',service:{xp:profile.xp,rank:profile.rank,scooter:profile.scooter,van:profile.van,
         assigned:!!shift&&service.hasAssignment(p,shift.shiftId,shift.transport)}};

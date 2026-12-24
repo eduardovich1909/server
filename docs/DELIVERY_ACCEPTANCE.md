@@ -24,6 +24,7 @@
 | REGAL_DELIVERY_TRANSPORT_BAYS | Две точки faggio/speedo, kiosk совпадает с офисом; свободные слоты в 7–50 м от офиса, между слотами >10 м. |
 | REGAL_DRIVING_SCHOOL_ROUTES | A/faggio и B/blista; два слота вдали от служебных, kiosk, heading и реальные цепочки 3–20 дорожных точек; первая ≤5 м от слота. |
 | REGAL_DELIVERY_UNIFORM_COMPONENTS | Проверенная в GTA комбинация мужской freemode-модели, 5 слотов 3, 4, 6, 8, 11 (drawable/texture/palette). Не затрагивать лицо, рюкзак и броню. |
+| REGAL_DELIVERY_RANK_THRESHOLDS | Необязательный JSON ровно {courier,senior,forwarder}; без него 100/400/1000 XP. Проверить фактические границы доступности, не менять при активных сменах. |
 | REGAL_DELIVERY_RATES | Пять предварительных ставок, см. [DELIVERY_BALANCE.md](DELIVERY_BALANCE.md). В игре окончательные тарифы определяются после замера. |
 | REGAL_DELIVERY_ROAD_LAYER_PROFILE | Необязателен для проверки работы: схема+родная карта GTA работают без PNG. Для принятия встроенных улиц — разрешённый оператором локальный PNG с 4–8 реальными ориентирами и SHA256, см. [контракт](../packages/rp/jobs/README.md#локальный-дорожный-слой-f31-6-не-активирован). |
 
@@ -68,6 +69,7 @@ node tools/check-delivery-profile.cjs /path/to/isolated/conf.json
 - closed-config, qa-disabled, trial-disabled, welcome-disabled: режим
   не соответствует закрытой приёмке; не запускать.
 - flag:…: необходимая функция не включена именно в выделенном профиле.
+- rank-thresholds: явный некорректный набор XP-порогов; не подменять его default.
 - office, warehouse, shared-activities, uniform: сверить формат и права
   по существующим контрактам; не обходить проверку.
 - route-coverage, batch-coverage: неполный набор для прохождения ТЗ.

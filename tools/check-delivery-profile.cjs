@@ -7,6 +7,7 @@ const directory=require('../packages/rp/jobs/directory');
 const warehouse=require('../packages/rp/jobs/warehouse');
 const shared=require('../packages/rp/vehicles/shared-activities');
 const uniform=require('../packages/rp/jobs/uniform');
+const {rankOptions}=require('../packages/rp/jobs/progression');
 const road=require('../packages/rp/jobs/road-layer');
 const G=require('../client_packages/regal/map/geometry');
 const required=['AUTH','INVENTORY','INVENTORY_MOVE','DELIVERY_OFFICE','DELIVERY_ORDERS','DELIVERY_TRANSPORT','DELIVERY_CITY','DELIVERY_FRAGILE','DELIVERY_BATCH','DELIVERY_PRICING','DELIVERY_RECIPIENT_NPC','DELIVERY_EMBEDDED_MAP','DELIVERY_UNIFORM','DRIVING_SCHOOL','DRIVING_SCHOOL_NPC','SHARED_ACTIVITIES'].map(k=>'REGAL_'+k+'_ENABLED');
@@ -23,6 +24,7 @@ function inspect(env,config){
  if(env.REGAL_WELCOME_SUPPLY_ENABLED==='1')add('welcome-disabled');
  for(const flag of required)if(env[flag]!=='1')add('flag:'+flag);
  const office=directory.options(env,config),orders=office?warehouse.options(env,config,office):null,combined=shared.options(env,config);
+ if(!rankOptions(env))add('rank-thresholds');
  if(!office)add('office');
  if(!orders)add('warehouse');
  if(!combined)add('shared-activities');
