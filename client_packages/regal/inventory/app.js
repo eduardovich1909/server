@@ -19,11 +19,11 @@
   function parcelResult(raw){let result;try{result=JSON.parse(raw);}catch(_){return;}
     if(!openParcel||result?.jobId!==openParcel||!parcelWaiting)return;
     parcelWaiting=false;
-    if(result.status==='busy'&&parcelConfirmed){parcelStatus.textContent='Подождите немного и повторите.';parcelRoute.disabled=false;return;}
+    if(result.status==='busy'&&parcelConfirmed){parcelStatus.textContent='Подождите немного и повторите.';parcelRoute.disabled=pending;return;}
     const ok=result.status==='ready'&&typeof result.address==='string'&&result.address.length>=1&&result.address.length<=64;
     parcelConfirmed=ok;parcelAddress.textContent=ok?result.address:'Адрес не подтверждён';
     parcelStatus.textContent=ok?'':'Не удалось проверить заказ. Закройте карточку и попробуйте снова.';
-    parcelRoute.disabled=!ok;
+    parcelRoute.disabled=pending||!ok;
   }
   const drinkButton=get('drink'),drinkReason=get('drink-reason');
   const panel=get('backpack-panel'),bagGrid=get('bag-slots'),bagCount=get('bag-count');
@@ -334,6 +334,7 @@
       canDrink:m.canDrink===true && versioned && thirst!==null,thirst};
     drinkFocus=false;
     pending=false;clearSource();drag=null;
+    if(openParcel)parcelRoute.disabled=parcelWaiting||!parcelConfirmed;
     cells=updateGrid(grid,cells,personal,size);
     bagCells=updateGrid(bagGrid,bagCells,bag,current.equipped?bagSize:0);
     groundCells=updateGrid(groundGrid,groundCells,ground,groundRows?groundSize:0);
@@ -368,6 +369,11 @@
       if(!drinkButton.disabled)drinkButton.focus();
       else cells[(previousDrinkSlot??focusSlot)-1]?.focus();
     }
+  }
+  function refreshing(){
+    if(!current||pending)return;
+    clearSource();drag=null;pending=true;parcelButton.disabled=true;parcelRoute.disabled=true;renderDrink();renderBag();renderGround();
+    grid.setAttribute('aria-busy','true');if(current.equipped)bagGrid.setAttribute('aria-busy','true');
   }
   function submit(action,args,button=null,slot=null){
     if(!bridge || !current || pending)return;
@@ -414,7 +420,7 @@
   });
   parcelButton.addEventListener('click',showParcel);
   parcelClose.addEventListener('click',()=>hideParcel(true));
-  parcelRoute.addEventListener('click',()=>{if(!bridge||!openParcel||parcelWaiting||parcelRoute.disabled)return;parcelWaiting=true;parcelRoute.disabled=true;parcelStatus.textContent='Проверяем маршрут…';try{bridge.trigger(ui+'parcelRoute',openParcel);}catch(_){parcelResult(JSON.stringify({jobId:openParcel,status:'unavailable'}));}});
+  parcelRoute.addEventListener('click',()=>{if(!bridge||!openParcel||pending||parcelWaiting||parcelRoute.disabled)return;parcelWaiting=true;parcelRoute.disabled=true;parcelStatus.textContent='Проверяем маршрут…';try{bridge.trigger(ui+'parcelRoute',openParcel);}catch(_){parcelResult(JSON.stringify({jobId:openParcel,status:'unavailable'}));}});
   hideParcel();
   close.addEventListener('click',()=>{if(bridge)bridge.trigger(ui+'close');});
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();if(openParcel){hideParcel(true);return;}if(bridge)bridge.trigger(ui+'close');}});
@@ -426,6 +432,7 @@
   detail(null);close.focus();
   if(bridge && bridge.events && typeof bridge.trigger==='function'){
     bridge.events.add(ui+'state',state);
+    bridge.events.add(ui+'refreshing',refreshing);
     bridge.events.add(ui+'thirst',updateThirst);
     bridge.events.add(ui+'parcelResult',parcelResult);
     bridge.trigger(ui+'ready');

@@ -26,6 +26,10 @@ with sync_playwright() as p:
         page.evaluate("window.events['regal:inventoryUI:parcelResult'](JSON.stringify({jobId:'a'.repeat(32),status:'ready',address:'Хавик-авеню, 42'}))")
         assert page.locator('#parcel-title').inner_text()=='Посылка #AAAAAA'
         assert page.locator('#parcel-route').is_enabled()
+        page.evaluate("window.events['regal:inventoryUI:refreshing']()")
+        assert page.locator('#parcel-route').is_disabled()
+        page.evaluate("window.events['regal:inventoryUI:state'](JSON.stringify({status:'ready',items:[{slot:1,item:'delivery_parcel',quantity:1,label:'Запечатанная посылка',parcelJobId:'a'.repeat(32)}],version:'2',canMove:true}))")
+        assert page.locator('#parcel-route').is_enabled()
         scale=min(w/1440,h/810);box=page.locator('.parcel-card').bounding_box()
         assert abs(box['width']-524*scale)<2 and abs(box['height']-444*scale)<2,box
         page.evaluate('document.fonts.ready')
@@ -37,7 +41,7 @@ with sync_playwright() as p:
         assert page.locator('#inventory-shell').is_visible() and not page.locator('#parcel-overlay').is_visible()
         page.locator('#slots .slot').first.click();page.locator('#parcel-info').click()
         assert page.locator('#parcel-overlay').is_visible()
-        page.evaluate("window.events['regal:inventoryUI:state'](JSON.stringify({status:'ready',items:[],version:'2',canMove:true}))")
+        page.evaluate("window.events['regal:inventoryUI:state'](JSON.stringify({status:'ready',items:[],version:'3',canMove:true}))")
         assert page.locator('#inventory-shell').is_visible() and not page.locator('#parcel-overlay').is_visible()
         assert page.locator('#slots .slot').first.evaluate('(el)=>el===document.activeElement')
         assert page.locator('#count').inner_text()=='0 / 100'

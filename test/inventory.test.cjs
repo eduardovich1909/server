@@ -80,3 +80,15 @@ test('inventory read starts while CEF loads, buffers only its correlated respons
   event('state',readyState(sent[2][1]));assert.equal(seen.length,2);
   ui('close');
 });
+
+test('new selected identity opens its own inventory while an old read is still pending',async()=>{
+ const ev={},out=[],release=[];let ctx={owner:'owner',characterId:'1'},now=1000;
+ const player={call:(...args)=>out.push(args)};
+ backend().install({events:{add:(name,fn)=>ev[name]=fn,addCommand(){}}},{getContext:()=>ctx,getInventory:async()=>({list:(_owner,id)=>new Promise(resolve=>release.push({id,resolve}))}),now:()=>now});
+ ev['regal:inventory:requestOpen'](player);const old=ev['regal:inventory:read'](player,'old');await Promise.resolve();
+ ctx={owner:'owner',characterId:'2'};now+=100;ev['regal:inventory:requestOpen'](player);
+ assert.equal(out.filter(a=>a[0]==='regal:inventory:open').length,2);
+ const newer=ev['regal:inventory:read'](player,'new');await Promise.resolve();assert.deepEqual(release.map(x=>x.id),['1','2']);
+ release[1].resolve([{slot:2,item:'water',label:'Вода',quantity:2}]);await newer;release[0].resolve([]);await old;
+ assert.equal(out.filter(a=>a[0]==='regal:inventory:state').length,1);assert.equal(JSON.parse(out.at(-1)[1][0]).requestId,'new');
+});
