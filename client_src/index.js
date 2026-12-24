@@ -2,10 +2,10 @@
 // RAGE resolves client requires from the client_packages root.
 // One lock per modal. Defer release until render so consecutive screens share focus.
 const modals=new Set();
-let locked=false, hudVisibility=()=>{};
+let locked=false, hudVisibility=()=>{},builderPrompt=null;
 function focusMenu(name,open) {
   if(!open){modals.delete(name);return;}
-  modals.add(name);
+  modals.add(name);builderPrompt=null;
   if(locked)return;
   locked=true;
   mp.gui.chat.activate?.(false);
@@ -32,6 +32,7 @@ const styleController=require('./regal/appearance-client.js')(mp,
 const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
+const construction=require('./regal/construction-office-client.js')(mp,focusMenu,()=>locked,Date.now,require('./regal/construction-client.js'));
 require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
 // Optional passive visualization; never grants material or pays for it.
 if(typeof mp.events.addDataHandler==='function')require('./regal/construction-material-client.js')(mp);
@@ -39,10 +40,12 @@ const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
-// The two proximity actions share one native E binding; arrival takes priority.
+// One native E binding: preserve arrival/office/school/delivery priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   if(locked)return;
-  if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&nearSchool())nearSchool.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();else sampleCourier.interact();
+  if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&nearSchool())nearSchool.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();
+  else if(!nearGarage()&&builderPrompt&&Date.now()-builderPrompt.at<=500&&construction.interaction()===builderPrompt.action){const action=builderPrompt.action;builderPrompt=null;construction.interact(action);}
+  else sampleCourier.interact();
 });
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
 (function () {
@@ -59,25 +62,31 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   };
   let contextTimer=null, lastContext=null;
   function drawContext() {
+    builderPrompt=null;
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     try {
-      const current=JSON.stringify({...sampleLocal(),
-        welcome:typeof nearWelcome==='function' && nearWelcome() || undefined,
-        garage:typeof nearGarage==='function' && nearGarage() || undefined,
-        deliveryOffice:nearOffice()||undefined,
-        schoolOffice:nearSchool()||undefined,
-        delivery:deliveryOrders(),
-        courier:sampleCourier()});
+      const local=sampleLocal(),welcome=!!nearWelcome(),garage=!!nearGarage(),deliveryOffice=!!nearOffice(),schoolOffice=!!nearSchool();
+      const delivery=deliveryOrders(),builder=construction.sample();
+      // A correlated office result may have opened a modal during sample().
+      if(modals.size||!hud||!hudReady)return;
+      const action=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&
+        (!delivery||builder?.action==='officeOpen')?builder?.action:undefined;
+      const publicBuilder=builder&&['pickup','carrying','building','paid','error','offShift'].includes(builder.kind)?
+        {kind:builder.kind,distance:builder.distance,progress:builder.progress,reward:builder.reward,xp:builder.kind==='paid'?builder.xp:undefined,
+         completed:builder.completed,nextPickup:builder.nextPickup,code:builder.code,action}:undefined;
+      const current=JSON.stringify({...local,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
+        delivery,courier:sampleCourier(),construction:publicBuilder});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
         lastContext=current;
       }
+      if(publicBuilder&&['officeOpen','pickup','build'].includes(action))builderPrompt={action,at:Date.now()};
     } catch (_) { resetHud(); }
   }
 
   function resetHud() {
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;
+    hud=null; hudReady=false; snapshot=null;builderPrompt=null;
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);

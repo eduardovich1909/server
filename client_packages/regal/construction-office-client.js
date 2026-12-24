@@ -1,6 +1,6 @@
 'use strict';
 // CEF adapter over the single construction session. No coordinates, IDs or
-// payment values cross back from the browser. Shared E/HUD boot comes next.
+// payment values cross back from the browser. One shared E/HUD boot.
 module.exports=function installOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,createSession=require('./construction-client')){
  const UI='regal:constructionOfficeUI:',session=createSession(mp,isMenuOpen,now);
  let browser=null,ready=false,owned=false,loadDeadline=0,lastFrame=-Infinity,shown='',mode=null;
@@ -65,5 +65,5 @@ module.exports=function installOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
  // Native HUD sampling continues to be the caller's job. While this modal
  // owns focus, keep result/readiness/expiry live with a bounded 10Hz check.
  mp.events.add('render',()=>{if(browser&&now()-lastFrame>=100){lastFrame=now();sample();}});
- return Object.freeze({sample,near:()=>!browser&&session.near(),interact:()=>!browser&&session.interact()});
+ return Object.freeze({sample,near:()=>!browser&&session.near(),interaction:()=>browser?null:session.interaction(),interact:expected=>!browser&&session.interact(expected)});
 };

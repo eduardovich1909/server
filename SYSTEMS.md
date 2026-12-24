@@ -1,5 +1,10 @@
 # Regal RP: реестр игровых систем
 
+## REGAL CONSTRUCTION: рабочий HUD и E
+
+REGAL CONSTRUCTION: все 8 экранов + E/GPS в actual client boot; подтверждённые server snapshot, native 3-stage HUD/progress/receipt, реальные XP/счётчик смены, one context priority, отсутствие открытого HUD блокирует E. Closed profile flags false. Нативная приёмка и общий комплексный тест впереди.
+
+
 ## REGAL CONSTRUCTION: прораб и отчёт
 
 CEF прораба и отчёт по Figma; показ totals XP из DB даже вне смены, uniform status, start/end только из открытого валидного оффера, активный материал блокирует finish, выход снимает собственный focus. Bundle содержит adapter, entry ждёт HUD и единую E. Флаги false, GTA не проверена.
