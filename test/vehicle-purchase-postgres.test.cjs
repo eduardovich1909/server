@@ -63,6 +63,22 @@ test('real PostgreSQL: competing purchases commit at most one debit per funded o
     assert.equal(committed.code,'purchased');assert.equal(await readCash(c,'carol',carol),'40');
     assert.deepEqual(await purchaseAt(c,input,target,()=>player),{code:'replayed',receipt:committed.receipt});
 
+    // Closed dealer quote over actual PostgreSQL; simulate transport loss
+    // after a durable commit, then recover with a separate SELECT-only pool.
+    const {createDealerSession}=require('../packages/rp/vehicles/dealer-session');
+    const david=(await a.create('david','dealer-session-d','Давид','Север')).id;
+    await grant(c,david,'david');const native={position:{...target},dimension:0,health:100};
+    const opts={locations:[{id:'fixture',point:target,models:['blista','futo']}],getContext:p=>p===native?{owner:'david',characterId:david}:null};
+    let lose=false;const unreliable={query:(...args)=>c.query(...args),tx:async fn=>{const result=await c.tx(fn);if(lose){lose=false;throw Error('fixture lost acknowledgement');}return result;}};
+    const dealer=createDealerSession({...opts,getStore:async()=>({connection:unreliable})}),offer=await dealer.open(native,'fixture');
+    assert.deepEqual(offer.offers.map(o=>[o.model,o.price]),[['blista','60']]);const quote=offer.offers[0].quoteId;lose=true;
+    assert.equal((await dealer.buy(native,offer.sessionId,quote)).code,'unknown');assert.equal(await readCash(d,'david',david),'40');
+    const separate=createDealerSession({...opts,getStore:async()=>({connection:{query:(sql,...args)=>{assert.match(sql,/^SELECT /);return d.query(sql,...args);},tx:()=>{throw Error('unexpected settlement write');}}})});
+    assert.equal((await separate.settle(native,quote)).code,'settled');
+    assert.equal((await d.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases WHERE order_key=$1',['purchase:dealer:'+quote])).rows[0].n,1);
+    assert.equal((await d.query('SELECT count(*)::int AS n FROM regal_cash_ledger WHERE operation_key=$1',['purchase:dealer:'+quote])).rows[0].n,1);
+    assert.equal((await listOwned(d,'david',david)).vehicles.length,1);
+
   }finally{await Promise.all([x.close(),y.close()]);}
   const restart=connect(url,config);
   try{

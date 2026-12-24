@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: внутреннее предложение и квитанция
+
+dealer-session.js — внутренний объект без remote events/boot. Явный frozen каталог точек/моделей, SQL listOffers с whitelist, отдельный 30-секундный sessionId и случайные quoteId. Одна мутация под process-local lease выбранного character; purchaseAt защищает все контрольные точки SQL, orderKey purchase:dealer:quoteId. Повтор exact token использует только readDealerReceipt (owner/character join, historical receipt), отсутствие доказательства = unknown. Close или смена контекста лишает авторизации; после commit разрешено только подтверждённое чтение. Никаких миграций, флагов, дефолтных предложений, CEF или выдачи нативного транспорта в этом срезе.
+
 ## Инвентарь: восстановление потерянного ответа
 
 Одна pending операция, при timeout/error/throw инвалидация snapshotReady и до двух чтений с новым ID (1/2 с backoff). Ни одна мутация не переотправляется, поздний результат не проходит корреляцию, close уничтожает retry state. Native refreshing временно блокирует действия на CEF перед пассивным read; обновлённый снимок единственный источник ревизии и доступности. Серверный open rate/busy относится к той же паре owner+character, новая подтверждённая identity заменяет сессию, old current() fail-closed.
