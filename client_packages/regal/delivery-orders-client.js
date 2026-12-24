@@ -19,6 +19,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
   let initialSync=false,enabled=false,embeddedMap=false,roadLayer=null,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
   let unknownFinish=null; // one bounded, session-local read-only reconciliation
+  let inventoryWatch=null; // native inventory only, never a CEF request or authoritative slot list
   let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
   let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],displayBatches=[],displayRank=null,uiError='',browserMode=null;
   function clearBlip(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute?.(false);}catch(_){}try{old?.destroy();}catch(_){}}
@@ -53,7 +54,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function reset(){inventoryWatch=null;close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(req=pending){
     if(req?.settlement&&unknownFinish){
       if(unknownFinish.attempts>=3)unknownFinish=null;else unknownFinish.nextAt=now()+2000;
@@ -121,7 +122,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!enabled||!selected||state?.kind!=='delivery'||state.job.type!=='fragile'||state.job.jobId!==id)return false;
     cancelLookup();close();change(null);notice={kind:'damaged',jobId:id,until:now()+3500};nextSync=now()+3500;return true;
   }
-  mp.events.add(NS+'damaged',id=>{if(hex(id))showDamage(id);});
+  mp.events.add(NS+'damaged',id=>{if(hex(id)&&showDamage(id))inventoryWatch?.(null);});
   mp.events.add(NS+'result',(key,raw)=>{
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
@@ -141,6 +142,13 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
       unknownFinish=null;nextSync=now();return;
     }
     if(req.finishTerms&&(!d||d.code==='unavailable')){recover(req);return;}
+    // Only confirmed sync results can request an inventory reread. Never infer
+    // slots from a timeout, local deadline, missing result or delivery error.
+    if(req.action==='sync'&&inventoryWatch&&d){
+      if(d.code==='active'&&validJob(d.job))inventoryWatch([d.job.jobId]);
+      else if(d.code==='batch'&&validBatch(d.batch))inventoryWatch(d.batch.jobs.map(j=>j.jobId));
+      else if(['offShift','transportRequired'].includes(d.code)||d.code==='ready'&&point(d.pickup))inventoryWatch([]);
+    }
     const first=req.action==='sync'&&initialSync;
     if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)||d.code==='batch'&&validBatch(d.batch)))initialSync=false;
     if(req.lookup){
@@ -257,6 +265,12 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
       if(notice?.kind!=='paid')notice=null;
       nextSync=Math.min(nextSync,now());
     }
+    // The inventory is a modal and can hide HUD sampling. Only a native
+    // inventory watcher permits these bounded reads while it is open.
+    if(inventoryWatch&&enabled&&selected&&!pending&&!browser){
+      if(unknownFinish&&now()>=unknownFinish.nextAt)request('settlement',unknownFinish.shiftId,unknownFinish.jobId,unknownFinish.batchId);
+      else if(!unknownFinish&&now()>=nextSync)request('sync');
+    }
   }
   mp.events.add('render',tick);
   const seconds=j=>Math.max(0,j.remainingSeconds-Math.floor(Math.max(0,now()-j.confirmedAt)/1000));
@@ -292,6 +306,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!hex(id)||typeof callback!=='function'||!request('sync'))return false;
     pending.lookup={id,callback};return true;
   };
+  sample.watchInventory=fn=>{inventoryWatch=typeof fn==='function'?fn:null;};
   sample.near=near;
   sample.interact=()=>{if(resumeAvailable()){clearBlip();blipRetry=-Infinity;updateBlip();notice=null;return;}if(canChoose()){if(notice?.kind==='batchRestored')notice=null;openBatch();return;}if(near()){if(state.batch)request('batchFinish',state.batch.batchId,state.job.jobId);else request(state.kind==='warehouse'?'open':'finish',state.job?.jobId);}};
   return sample;

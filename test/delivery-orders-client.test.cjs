@@ -282,3 +282,11 @@ test('settlement retries are bounded, do not issue payment, and login reset disc
  assert.equal(f.requests.filter(x=>x[0]===NS+'settlement').length,3);assert.equal(f.requests.filter(x=>x[0]===NS+'finish').length,1);
  f.fire('regal:auth:open');f.ready();f.reply({code:'offShift'});assert.equal(f.sample(),undefined);
 });
+
+test('inventory watch reconciles expired parcels during modal focus even without HUD sampling',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job:{...job,remainingSeconds:2}});f.lock(true);
+ const changes=[];f.sample.watchInventory?.(ids=>changes.push(ids));
+ f.advance(2100);f.fire('render');assert.equal(f.requests.length,2);assert.equal(f.requests.at(-1)[0],NS+'sync');
+ f.reply({code:'ready',pickup});assert.deepEqual(changes,[[]]);
+ f.sample.watchInventory(null);f.advance(16000);f.fire('render');assert.equal(f.requests.length,2);
+});

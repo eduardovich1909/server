@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL DELIVERY: ревизии защищённых посылок
+
+Нативный watcher существует только пока открыт инвентарь; delivery render разрешает bounded sync/settlement при модальном фокусе, сообщает подтверждённый набор active IDs или подтверждённое повреждение. Native inventory сравнивает набор с последним коррелированным снимком, откладывает read до окончания pending операции/lookup и 150 мс после предыдущего read (серверный лимит 120 мс), повторно использует прежний authenticated inventory read. Ни событие UI, ни таймаут, ни локальный срок не изменяют слот. Триггер 41 уже продвигает ревизию при INSERT/DELETE parcel (51/54). При новом снимке CEF закрывает исчезнувшую карточку и возвращает фокус.
+
 ## REGAL DELIVERY: неизвестный результат передачи
 
 Settlement — SELECT по точным owner/character/shift/job/batch, без позиций, анимации, блокировки/изменения инвентаря, начисления и локального expiry. Batch progress из persisted rows той же SQL snapshot. Warehouse использует selected context, общий read rate, корреляцию и повторную проверку identity. Клиент хранит один неизвестный finish до трёх чтений, подтверждает frozen amounts/identity, после завершения — обычный sync; auth reset очищает.
