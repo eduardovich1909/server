@@ -1,5 +1,9 @@
 # Regal RP: точка продолжения
 
+## REGAL CONSTRUCTION: готовность профиля к приёмке
+
+Подготовлены tools/check-construction-profile.cjs и [матрица GTA](docs/CONSTRUCTION_ACCEPTANCE.md); read-only готовность полной standalone/mixed, комплект и материал, локальная regal_test, trial/QA/water off, все 11 сценариев и баланс. Нативная приёмка курьера и строителя ожидает доступной GTA и проверенной отдельной копии. До этого брать незавершённые проверяемые задачи из существующего roadmap: в первую очередь операторский конфиг порогов опыта курьера (сейчас defaults 100/400/1000 в progression.js; проверить всю связку transport/warehouse/shift/eligibility, обеспечить единый серверный источник, no live flags). Не придумывать новую профессию или глобальный редизайн.
+
 ## REGAL CONSTRUCTION: сквозная закрытая проверка
 
 Сквозной профиль construction проверен через actual packaged client + production server entry, production spawn callback, selected boundary/native/CEF doubles и PGlite. Новый клиент после quit восстанавливает тот же task, одна запись ledger, XP10/150 в synthetic fixture, подтверждённый report, возврат исходного комплекта свежей entity. Регрессия: потеря HUD удаляет GPS, восстановление HUD возвращает маршрут без повторной мутации. Следом read-only tools/check-construction-profile.cjs и docs/CONSTRUCTION_ACCEPTANCE.md: валидный standalone или mixed, форма+каска+материал, реальная проверка координат/модели/коллизий/анимации/баланса, no DB/network/launch. Флаги false, GTA не проверена.

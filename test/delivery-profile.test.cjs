@@ -41,6 +41,66 @@ test('construction profile standalone or explicit validated shared mode, never p
  routes[0].site={...b.site,dimension:1};c.env.REGAL_CONSTRUCTION_ROUTES=JSON.stringify(routes);
  assert.equal(constructionProfile.options(c.env,c.config,shared.options(c.env,c.config)),null);
 });
+const inspectBuilder=(...args)=>require('../tools/check-construction-profile.cjs').inspect(...args);
+function completeBuilder(f){
+ const b=builder(f);
+ Object.assign(f.env,{REGAL_CONSTRUCTION_UNIFORM_ENABLED:'1',REGAL_CONSTRUCTION_UNIFORM_COMPONENTS:JSON.stringify([3,4,6,8,11].map(k=>[k,2,0,0])),REGAL_CONSTRUCTION_HELMET:'[12,1]',REGAL_CONSTRUCTION_MATERIAL_ENABLED:'1',REGAL_CONSTRUCTION_MATERIAL_MODELS:JSON.stringify([{routeId:'bricks',model:123456,offset:[0.2,0,-0.1],rotation:[0,80,0]}])});
+ return b;
+}
+const standaloneEnv=env=>Object.fromEntries(Object.entries(env).filter(([k])=>!/^REGAL_(DELIVERY|DRIVING_SCHOOL|SHARED_ACTIVITIES)/.test(k)));
+test('construction acceptance preflight validates full standalone and mixed profiles, never native acceptance',()=>{
+ const f=fixture();completeBuilder(f);const g=standaloneEnv(f.env);
+ // Inventory not necessary for a server-owned cosmetic material.
+ delete g.REGAL_INVENTORY_ENABLED;delete g.REGAL_INVENTORY_MOVE_ENABLED;
+ assert.deepEqual(inspectBuilder(g,f.config),{configReady:true,nativeAccepted:false,mode:'standalone',issues:[]});
+ assert.deepEqual(inspectBuilder(f.env,f.config),{configReady:true,nativeAccepted:false,mode:'mixed',issues:[]});
+ assert.ok(!JSON.stringify(inspectBuilder(f.env,f.config)).includes('fixture-secret'));
+});
+test('construction preflight fails closed for unsafe host/database/QA/trial/water and missing required flags',()=>{
+ const f=fixture();completeBuilder(f);const env=standaloneEnv(f.env);
+ for(const [e,c,expected] of [
+  [env,{...f.config,bind:'0.0.0.0'},'closed-config'],
+  [env,{...f.config,announce:true},'closed-config'],
+  [env,{...f.config,port:65535},'closed-config'],
+  [env,{...f.config,'enable-nodejs':false},'closed-config'],
+  [{...env,REGAL_TEST_DATABASE_URL:'postgresql://test:private-marker@127.0.0.1/live'},f.config,'closed-config'],
+  [{...env,REGAL_QA_DATABASE_URL:'private-marker'},f.config,'qa-disabled'],
+  [{...env,REGAL_QA_DIAGNOSTICS_ENABLED:'1'},f.config,'qa-disabled'],
+  [{...env,REGAL_COURIER_ENABLED:'1'},f.config,'trial-disabled'],
+  [{...env,REGAL_WELCOME_SUPPLY_ENABLED:'1'},f.config,'welcome-disabled'],
+  ...['AUTH','CONSTRUCTION','CONSTRUCTION_UNIFORM','CONSTRUCTION_MATERIAL'].map(k=>[{...env,['REGAL_'+k+'_ENABLED']:'0'},f.config,'flag:REGAL_'+k+'_ENABLED'])
+ ]){
+  const r=inspectBuilder(e,c);assert.equal(r.configReady,false,expected);assert.equal(r.nativeAccepted,false);assert.ok(r.issues.includes(expected),JSON.stringify(r));assert.ok(!JSON.stringify(r).includes('private-marker'));
+ }
+});
+test('construction preflight rejects incomplete cosmetics, unsafe topology and partial mixed flags',()=>{
+ const f=fixture(),b=completeBuilder(f),env=standaloneEnv(f.env);
+ for(const [e,expected] of [
+  [{...env,REGAL_CONSTRUCTION_UNIFORM_COMPONENTS:'[]'},'uniform-kit'],
+  [{...env,REGAL_CONSTRUCTION_HELMET:'[999999,0]'},'uniform-kit'],
+  [{...env,REGAL_CONSTRUCTION_MATERIAL_MODELS:'[]'},'material-models'],
+  [{...env,REGAL_CONSTRUCTION_MATERIAL_MODELS:JSON.stringify([{routeId:'bricks',model:123456,offset:[2,0,0],rotation:[0,0,0]}])},'material-models'],
+  [{...env,REGAL_CONSTRUCTION_ROUTES:JSON.stringify([{...b.route,site:{...b.site,dimension:1}}])},'construction-routes'],
+  [{...env,REGAL_GARAGE_ENABLED:'1',REGAL_GARAGE_BAY:JSON.stringify({kiosk:b.office,slot:{...b.office,x:b.office.x+12},dimension:0,heading:90})},'construction-profile'],
+  [{...env,REGAL_DELIVERY_CITY_ENABLED:'1'},'delivery:flag:REGAL_SHARED_ACTIVITIES_ENABLED'],
+  [{...f.env,REGAL_DELIVERY_BATCH_ROUTES:JSON.stringify([f.batches[0]])},'delivery:batch-coverage'],
+  [{...f.env,REGAL_CONSTRUCTION_FOREMAN:JSON.stringify(f.office)},'construction-routes'],
+  [{...env,REGAL_DELIVERY_ROAD_LAYER_ENABLED:'private-marker'},'flag-value:REGAL_DELIVERY_ROAD_LAYER_ENABLED']
+ ]){
+  const r=inspectBuilder(e,f.config);assert.equal(r.configReady,false,expected);assert.ok(r.issues.includes(expected),JSON.stringify(r));assert.ok(!JSON.stringify(r).includes('private-marker'));
+ }
+ // A geometrically valid builder layout that overlaps the delivery area:
+ const mixed=fixture();completeBuilder(mixed);builder(mixed,{...mixed.office});assert.equal(inspectBuilder(mixed.env,mixed.config).configReady,false);assert.ok(inspectBuilder(mixed.env,mixed.config).issues.includes('construction-profile'));
+});
+test('construction profile CLI is read-only and prints only fixed non-secret diagnostics',()=>{
+ const f=fixture();completeBuilder(f);const dir=fs.mkdtempSync(path.join(os.tmpdir(),'regal-build-profile-')),file=path.join(dir,'conf.json'),cli=path.resolve(__dirname,'../tools/check-construction-profile.cjs');
+ try{
+  const before='\uFEFF'+JSON.stringify(f.config);fs.writeFileSync(file,before);
+  const good=spawnSync(process.execPath,[cli,file],{env:standaloneEnv(f.env),encoding:'utf8'});assert.equal(good.status,0,good.stderr);assert.deepEqual(JSON.parse(good.stdout),{configReady:true,nativeAccepted:false,mode:'standalone',issues:[]});
+  const bad=spawnSync(process.execPath,[cli,file],{env:{...f.env,REGAL_TEST_DATABASE_URL:'postgresql://test:private-marker@127.0.0.1/live'},encoding:'utf8'});assert.equal(bad.status,1);assert.equal(JSON.parse(bad.stdout).configReady,false);assert.ok(!bad.stdout.includes('private-marker'));assert.equal(bad.stderr,'');assert.equal(fs.readFileSync(file,'utf8'),before);
+  fs.writeFileSync(file,'{private-marker');const malformed=spawnSync(process.execPath,[cli,file],{env:f.env,encoding:'utf8'});assert.equal(malformed.status,1);assert.deepEqual(JSON.parse(malformed.stdout),{configReady:false,nativeAccepted:false,mode:'unknown',issues:['config-file']});assert.ok(!malformed.stdout.includes('private-marker'));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('complete synthetic profile passes configuration only, not GTA or road acceptance',()=>{
  const {env,config}=fixture(),r=inspect(env,config);
  assert.equal(r.configReady,true);assert.equal(r.nativeAccepted,false);assert.equal(r.roadLayer,'not-configured');assert.deepEqual(r.issues,[]);

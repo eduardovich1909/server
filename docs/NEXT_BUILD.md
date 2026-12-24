@@ -68,4 +68,4 @@
 
 ## REGAL CONSTRUCTION
 
-`REGAL_CONSTRUCTION_ENABLED=0`, внутренняя явная миграция 55, boot и события ещё не подключены. [Контракт](../packages/rp/jobs/README.md#regal-construction--внутренняя-основа). Не включать на текущей сборке; курьерский trial сохраняется.
+`REGAL_CONSTRUCTION_ENABLED=0`, `REGAL_CONSTRUCTION_UNIFORM_ENABLED=0`, `REGAL_CONSTRUCTION_MATERIAL_ENABLED=0`. Миграция 55, server boot и полный клиентский сценарий подключены в закрытом профиле и проверены автоматически; нативная GTA-приёмка и баланс ещё нужны. [Контракт](../packages/rp/jobs/README.md#regal-construction--внутренняя-основа), [проверка профиля и игровая матрица](CONSTRUCTION_ACCEPTANCE.md). Не включать на текущей сборке; курьерский trial сохраняется.

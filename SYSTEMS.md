@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## REGAL CONSTRUCTION: готовность профиля к приёмке
+
+REGAL CONSTRUCTION: [preflight и 11 сценариев приёмки](docs/CONSTRUCTION_ACCEPTANCE.md). Полная программная связка проверена; нативная GTA, реальные координаты, модель, форма, каска/prop/анимация, реальные ставки пока не приняты. Три флага false.
+
 ## REGAL CONSTRUCTION: сквозная закрытая проверка
 
 REGAL CONSTRUCTION: сквозной тест реального bundle ↔ server ↔ disposable PGlite подтверждает F3, E, start, pickup, восстановление, progress, receipt, end и real XP/cash/report. GPS очищается при потере HUD, восстанавливается по той же задаче. CEF browser отдельно проверен; GTA-native и реальный доход ещё не приняты.

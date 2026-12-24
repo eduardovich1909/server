@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL CONSTRUCTION: готовность профиля к приёмке
+
+tools/check-construction-profile.cjs — только чтение: использует production domain/session/profile/combined options и существующий полный delivery preflight. Требует закрытый локальный regal_test, отключённые QA/trial/water, комплект и prop на каждый маршрут; фиксированные diagnostics без секретов, nativeAccepted всегда false.
+
 ## REGAL CONSTRUCTION: сквозная закрытая проверка
 
 Тест test/delivery-profile.test.cjs связывает фактические client_packages/index.js и packages/rp/index.js через зарегистрированные RPC, реальный production spawn callback, виртуальный native clock и изолированный PGlite. Selection boundary, нативные entity и CEF transport подменены; SQL и серверная авторизация профессии настоящие. Reconnect — новый client VM, очистка native session и восстановление того же durable task. HUD reset удаляет только собственный GPS строителя, не сбрасывает задание; при новом подтверждённом HUD маршрут создаётся заново.
