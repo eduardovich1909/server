@@ -79,3 +79,11 @@ test('discovery cannot equate missing schema or malformed token with no pending 
  assert.equal(f.s.sample().kind,'recoveryUnknown');assert.equal(f.s.interact(),false);assert.equal(f.s.acknowledge(),false);assert.equal(f.s.retryRecovery(),true);
  f.reply({code:'none'});assert.equal(f.s.sample().kind,'idle');assert.equal(f.requests.filter(r=>r[0]===NS+'open').length,1);assert.equal(f.requests.filter(r=>r[0]===NS+'ack').length,0);
 });
+test('native-only scene context is scoped to the current focused offer and confirmed model list',()=>{
+ const f=setup(),scene={id:'premium',preview:{x:10,y:0,z:30,dimension:0,heading:90},camera:{x:10,y:8,z:33,dimension:0,fov:40},target:{x:10,y:0,z:31,dimension:0}};
+ assert.equal(f.s.previewContext(),null);assert.ok(f.s.interact('premium'));f.reply({...offers,scene});assert.equal(f.s.previewContext(),null);
+ f.focus(true);f.advance(1150);const ctx=f.s.previewContext();assert.deepEqual(ctx,{dealerId:'premium',scene,models:['blista']});assert.ok(Object.isFrozen(ctx.scene));assert.equal(f.s.sample().scene,undefined);assert.equal(f.s.sample().sessionId,undefined);
+ assert.ok(f.s.choose('blista'));assert.equal(f.s.previewContext(),null);
+ const g=setup();g.s.interact('premium');g.reply({...offers,scene:{...scene,id:'other'}});g.focus(true);g.advance(1150);assert.equal(g.s.previewContext(),null);assert.equal(g.s.sample().kind,'offers');
+ const h=setup();h.s.interact('premium');h.reply({...offers,scene});h.focus(true);h.advance(1150);assert.ok(h.s.previewContext());h.p.position={...point,x:5};assert.equal(h.s.previewContext(),null);
+});
