@@ -77,7 +77,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  function resumeInteraction(){tick();return selected&&(receipt||intent()||recovery)&&free()?locations.find(near)?.id??null:null;}
  function previewContext(){
   tick();if(!offer?.scene||pending||intent()||receipt||recovery||!focused()||!near(offer.target))return null;
-  return Object.freeze({dealerId:offer.target.id,scene:offer.scene,models:Object.freeze([...offer.rows.keys()])});
+  return Object.freeze({dealerId:offer.target.id,point:Object.freeze({...offer.target.point}),scene:offer.scene,models:Object.freeze([...offer.rows.keys()])});
  }
  function atPoint(target){return near(locations.find(d=>d.id===target))&&focused();}
  function interact(expected){const target=interaction();if(!target||expected!==undefined&&expected!==target)return false;const d=locations.find(x=>x.id===target);error=null;if(lastClosed)sendClose(lastClosed);return send('open',[d.id],{target:d});}

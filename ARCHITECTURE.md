@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: isolated local preview/camera
+
+`dealer-preview.js` принимает trusted focused native context, exact generation/scene/model rows; повторяет geometry and near guards. Explicit selection → bounded streaming → conservative model bounding sphere/clearance/FOV → local native create (network false), numeric handle checked script ownership/model → freeze/no collision/locked → single camera on gameplay rendering. Rotate local model and bounded lens zoom without moving player or camera. No remote mutation, no default scene, no automatic retry. Stop releases model and owned resources, preserves foreign camera, retries cleanup only up to three times, never deletes foreign/reused handle; blocks new preview on uncertain cleanup. Not bundled/installed, no GTA proof; flags unchanged.
+
+
 ## Автосалон: closed scene profile
 
 Shared pure geometry validator принимает только explicit scene с id, local preview/heading, camera/FOV и target. Опциональный профиль должен полностью покрыть configured dealer IDs; проверяются конфигурационные границы и reservations. Server добавляет scene лишь к authenticated nonempty offer; client валидирует её снова и предоставляет `previewContext()` только при живом текущем focused offer. Ни сцена, ни tokens не пересекают CEF boundary. Нет local entities, native camera, world clearance или утверждённых GTA координат в этом срезе; cash-only режим и release flag без изменений.
