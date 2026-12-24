@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
+  "phase": "done",
   "task": "Автосалон: восстановление на клиенте",
-  "detail": "PR №99, 479 локальных тестов пройдено. Проверки CI с PostgreSQL и Node 14 выполняются.",
-  "updatedAt": "2026-12-24T15:05:39.778Z"
+  "detail": "PR №99 в main: 479 тестов, CI PostgreSQL/Node 14. Квитанция после рестарта и явное подтверждение; далее Figma/CEF, магазин закрыт.",
+  "updatedAt": "2026-12-24T15:08:56.693Z"
 }
