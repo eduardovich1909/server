@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
+  "phase": "done",
   "task": "Автосалон: управление камерой и вращением",
-  "detail": "PR №106: 512 локальных тестов, 4 размера Chromium, сравнение Figma. Ожидаю CI PostgreSQL/Node 14. Флаг закрыт.",
-  "updatedAt": "2026-12-24T22:07:49.815Z"
+  "detail": "PR №106 в main: 512 тестов, CI PostgreSQL/Node 14, Chromium 4 разрешения. Далее закрытая GTA-приёмка и аудит. Флаг закрыт.",
+  "updatedAt": "2026-12-24T22:10:33.351Z"
 }
