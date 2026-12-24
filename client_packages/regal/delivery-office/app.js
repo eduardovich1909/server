@@ -6,19 +6,19 @@
   let closed=false,pending=false,action=null,mode='walk',current=null;
   const modes=['walk','scooter','van'];
   function selectOptions(d){
-    const active=d.shift?.state==='active',service=d.service,assigned=service?.assigned===true;
+    const active=d.shift?.state==='active',service=d.service,assigned=service?.assigned===true,transportAvailable=service?.transportAvailable===true;
     if(active)mode=d.shift.transport||'walk';
     else if(mode!=='walk'&&service?.[mode]!==true)mode='walk';
     for(const key of modes){
-      const button=$(key),allowed=key==='walk'||service?.[key]===true;
+      const button=$(key),allowed=key==='walk'||transportAvailable&&service?.[key]===true;
       const restore=active&&key!=='walk'&&key===mode&&allowed&&!assigned&&d.code!=='returnPending';
       const enabled=!pending&&(!active&&allowed||restore);
       button.disabled=!enabled;button.setAttribute('aria-disabled',String(!enabled));button.setAttribute('aria-pressed',String(key===mode));button.classList.toggle('active',key===mode);
       const badge=button.querySelector('span'),detail=button.querySelector('small');
       if(key==='walk')badge.textContent=active?(key===mode?'На смене':'После смены'):'Доступно';
       else{
-        badge.textContent=restore?'Восстановить':active&&key===mode?(assigned?'На смене':'Нет ТС'):allowed?(active?'После смены':'Доступно'):key==='van'&&service?.rank?.level!==4?'Ур. 4':key==='scooter'?'Права A':'Права B';
-        detail.textContent=restore?'Получить служебный транспорт заново':allowed?'Короткие рейсы  •  Бесплатно':key==='scooter'?'Требуются права категории A':'Требуются права категории B';
+        badge.textContent=!transportAvailable?'Недоступно':restore?'Восстановить':active&&key===mode?(assigned?'На смене':'Нет ТС'):allowed?(active?'После смены':'Доступно'):key==='van'&&service?.rank?.level!==4?'Ур. 4':key==='scooter'?'Права A':'Права B';
+        detail.textContent=!transportAvailable?'Служебный транспорт недоступен':restore?'Получить служебный транспорт заново':allowed?'Короткие рейсы  •  Бесплатно':key==='scooter'?'Требуются права категории A':'Требуются права категории B';
       }
     }
   }
@@ -41,17 +41,18 @@
     }
     $('dispatcher').hidden=false;$('report').hidden=true;
     if(d.code==='notReady'){
-      action=null;$('title').textContent='Диспетчер недоступен';$('description').textContent='Подключение не подтверждено.';$('options').hidden=true;$('action').hidden=true;$('action').disabled=true;$('status').textContent='Закройте окно и обратитесь к диспетчеру снова.';return;
+      action=null;$('rank').textContent='—';$('title').textContent='Диспетчер недоступен';$('description').textContent='Подключение не подтверждено.';$('options').hidden=true;$('action').hidden=true;$('action').disabled=true;$('status').textContent='Закройте окно и обратитесь к диспетчеру снова.';return;
     }
     const active=s?.state==='active';
-    action=active?'end':d.code==='ready'||['activityBusy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','capacity','blocked','occupied','busy'].includes(d.code)?'start':null;
-    $('rank').textContent=(d.service?.rank?.label||'Стажёр').toUpperCase();selectOptions(d);
+    const motorBlocked=active&&['scooter','van'].includes(s.transport)&&d.service?.transportAvailable!==true;
+    action=active?(motorBlocked?null:'end'):d.code==='ready'||['activityBusy','invalid','denied','conflict','licenseRequired','rankRequired','capacity','blocked','occupied','busy'].includes(d.code)?'start':null;
+    $('rank').textContent=(d.service?.rank?.label||'—').toUpperCase();selectOptions(d);
     $('title').textContent=active?'Смена начата':'Начать смену';
     $('description').textContent=active?(d.uniformStatus==='worn'?'Служебная форма надета.':d.uniformStatus==='unavailable'?'Форму надеть не удалось.':s.transport==='scooter'?'Смена на скутере сохранена.':s.transport==='van'?'Смена на фургоне сохранена.':'Пешая смена сохранена.'):(d.uniformStatus==='available'?'Форма выдаётся бесплатно на смену.':'Униформа пока недоступна на стенде.');
     $('options').hidden=false;$('action').hidden=!action;$('action').disabled=!action;
     $('action').textContent=active?'Завершить смену':'Выйти на смену   →';
     const error={activityBusy:'Завершите экзамен или другую рабочую операцию.',busy:'Завершите активный заказ.',denied:'Действие недоступно.',invalid:'Транспорт недоступен.',unavailable:'Нет связи. Повторите попытку.',conflict:'Повторите попытку.',licenseRequired:'Нет необходимых водительских прав.',rankRequired:'Недостаточный ранг профессии.',capacity:'Все служебные места заняты.',blocked:'Площадка занята. Попробуйте позже.',occupied:'Освободите площадку.',returnRequired:'Верните пустой транспорт на служебное место.',transportRequired:'Восстановите транспорт у диспетчера.',returnPending:'Транспорт возвращён. Завершите смену.'}[d.code];
-    $('status').textContent=error||(active?(s.transport&&s.transport!=='walk'&&!d.service?.assigned?'Восстановите транспорт или завершите смену.':d.ordersReady===true?'Получите заказ на складе.':'Выдача заказов пока недоступна на стенде.'):'');
+    $('status').textContent=error||(motorBlocked?'Служебный транспорт недоступен. Обратитесь к диспетчеру позже.':active?(s.transport&&s.transport!=='walk'&&!d.service?.assigned?'Восстановите транспорт или завершите смену.':d.ordersReady===true?'Получите заказ на складе.':'Выдача заказов пока недоступна на стенде.'):'');
   }
   $('action').addEventListener('click',()=>{if(action&&!pending&&!closed){if(action==='start'&&mode!=='walk')emit(action,mode);else emit(action);}});
   for(const key of modes)$(key).addEventListener('click',()=>{

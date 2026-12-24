@@ -34,6 +34,7 @@ test('boot skips the directory without its flag and only announces a configured 
   if(k==='fs')return {readFileSync:()=>JSON.stringify(c)};if(k==='path')return path;
   if(k==='./characters/session')return {install:(_mp,_store,cb)=>{spawn=cb;return {ready(){},selectedContext:actor=>selected&&actor===p?{owner:'fixture',characterId:'1'}:null};}};
   if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
+  if(k==='./jobs/progression')return require('../packages/rp/jobs/progression');
   if(k==='./jobs/directory')return {options,install:(...args)=>{installed++;return install(...args);}};
   if(k==='./characters/spawns')return require('../packages/rp/characters/spawns');throw Error('unexpected '+k);
  }});

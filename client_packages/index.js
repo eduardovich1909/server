@@ -481,8 +481,11 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
   function serviceFields(d){
     const s=d?.service,r=s?.rank;
     if(!s||!digits(s.xp)||!r||!Object.prototype.hasOwnProperty.call(rankLabels,r.id)||r.label!==rankLabels[r.id]||r.level!==Object.keys(rankLabels).indexOf(r.id)+1||
-      !digits(r.minXp)||!(r.nextXp===null&&r.level===4||digits(r.nextXp)&&r.level<4)||typeof s.scooter!=='boolean'||typeof s.van!=='boolean'||typeof s.assigned!=='boolean')return {};
-    return {service:{xp:s.xp,rank:{id:r.id,label:r.label,level:r.level,minXp:r.minXp,nextXp:r.nextXp},scooter:s.scooter,van:s.van,assigned:s.assigned}};
+      !digits(r.minXp)||!(r.nextXp===null&&r.level===4||digits(r.nextXp)&&r.level<4)||typeof s.scooter!=='boolean'||typeof s.van!=='boolean'||typeof s.assigned!=='boolean'||typeof s.transportAvailable!=='boolean')return {};
+    const xp=BigInt(s.xp),min=BigInt(r.minXp),next=r.nextXp===null?null:BigInt(r.nextXp);
+    if((r.level===1?min!==0n:min<=0n)||xp<min||next!==null&&(next<=min||xp>=next)||
+      !s.transportAvailable&&(s.scooter||s.van||s.assigned)||s.van&&r.level!==4)return {};
+    return {service:{xp:s.xp,rank:{id:r.id,label:r.label,level:r.level,minXp:r.minXp,nextXp:r.nextXp},scooter:s.scooter,van:s.van,assigned:s.assigned,transportAvailable:s.transportAvailable}};
   }
   const validReport=r=>r&&Number.isSafeInteger(r.deliveries)&&r.deliveries>=0&&Number.isSafeInteger(r.seconds)&&r.seconds>=0&&[r.earned,r.xp].every(v=>typeof v==='string'&&/^[0-9]{1,30}$/.test(v));
   function near(){
@@ -535,15 +538,16 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
       catch(_){focusMenu('delivery-office',false);close();}return;
     }
     if(!browser||!ready)return;
+    if(d.code==='unavailable'){draw({code:'notReady',shift:null});return;}
     if((action==='officeStart'&&['started','active'].includes(d.code)||action==='officeRestore'&&['restored','ready'].includes(d.code))&&validShift(d.shift)&&d.shift.state==='active'){draw({code:d.code,shift:d.shift,...(d.ordersReady===true?{ordersReady:true}:{}),...uniformFields(d),...serviceFields(d)});return;}
     if(action==='officeEnd'&&['ended','replayed'].includes(d.code)&&validShift(d.shift)&&d.shift.state==='ended'&&validReport(d.report)){draw({code:d.code,shift:d.shift,report:d.report,...serviceFields(d)});return;}
-    if(['activityBusy','busy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','returnRequired','transportRequired','capacity','blocked','occupied','returnPending'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{}),...uniformFields(state),...serviceFields(d)});return;}
+    if(['activityBusy','busy','invalid','denied','conflict','licenseRequired','rankRequired','returnRequired','transportRequired','capacity','blocked','occupied','returnPending'].includes(d.code)){draw({code:d.code,shift:state?.shift??null,...(state?.ordersReady?{ordersReady:true}:{}),...uniformFields(state),...serviceFields(d)});return;}
     close();
   });
   mp.events.add(ui+'ready',()=>{if(!browser||ready||!state)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;draw(state);});
   mp.events.add(ui+'start',(...args)=>{
     const mode=args.length===0?'walk':args.length===1?args[0]:null;
-    if(!browser||!ready||state?.shift||!['ready','activityBusy','invalid','denied','unavailable','conflict','licenseRequired','rankRequired','capacity','blocked','busy','occupied'].includes(state?.code)||
+    if(!browser||!ready||state?.shift||!['ready','activityBusy','invalid','denied','conflict','licenseRequired','rankRequired','capacity','blocked','busy','occupied'].includes(state?.code)||
       !(mode==='walk'||['scooter','van'].includes(mode)&&state?.service?.[mode]===true))return;
     if(request('officeStart',mode))try{browser.call(ui+'pending');}catch(_){close();}
   });
@@ -551,7 +555,7 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
     if(args.length||!browser||!ready||state?.shift?.state!=='active'||state.shift.transport==='walk'||state?.service?.[state.shift.transport]!==true||state.service.assigned)return;
     if(request('officeRestore',state.shift.shiftId))try{browser.call(ui+'pending');}catch(_){close();}
   });
-  mp.events.add(ui+'end',(...args)=>{if(args.length||!browser||!ready||state?.shift?.state!=='active')return;if(request('officeEnd',state.shift.shiftId))try{browser.call(ui+'pending');}catch(_){close();}});
+  mp.events.add(ui+'end',(...args)=>{if(args.length||!browser||!ready||state?.shift?.state!=='active'||state.shift.transport!=='walk'&&state.service?.transportAvailable!==true)return;if(request('officeEnd',state.shift.shiftId))try{browser.call(ui+'pending');}catch(_){close();}});
   mp.events.add(ui+'close',()=>{if(browser)close();});
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
   const sample=()=>near()&&free();

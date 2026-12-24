@@ -46,7 +46,7 @@ test('office forwards only recognized, server-confirmed uniform states',()=>{
 });
 
 test('office selects only confirmed eligible motorized transport, restores exact shift and accepts motorized report',()=>{
- const f=fixture(),profile={xp:'100',rank:{id:'courier',label:'Курьер',level:2,minXp:'100',nextXp:'400'},scooter:true,van:false,assigned:false};
+ const f=fixture(),profile={xp:'100',rank:{id:'courier',label:'Курьер',level:2,minXp:'100',nextXp:'400'},scooter:true,van:false,assigned:false,transportAvailable:true};
  ready(f);f.office.interact();f.reply({code:'ready',shift:null,service:profile,ordersReady:true});f.fire(UI+'ready');
  assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).service.scooter,true);
  f.fire(UI+'start','van');assert.equal(f.requests.length,1);
@@ -65,4 +65,24 @@ test('shared activity rejection stays in dispatcher without inventing a shift',(
  const f=fixture();ready(f);f.office.interact();f.reply({code:'ready',shift:null});f.fire(UI+'ready');f.fire(UI+'start');
  f.reply({code:'activityBusy'});assert.equal(JSON.parse(f.views[0].calls.at(-1)[1]).code,'activityBusy');assert.equal(f.views[0].destroyed,false);
  f.advance(1200);f.fire(UI+'start');assert.equal(f.requests.at(-1)[0],NS+'officeStart');
+});
+
+test('walking-only rank displays real XP but never exposes unavailable or contradictory transport capabilities',()=>{
+ const f=fixture(),profile={xp:'10',rank:{id:'senior',label:'Старший курьер',level:3,minXp:'10',nextXp:'20'},scooter:false,van:false,assigned:false,transportAvailable:false};
+ ready(f);f.office.interact();f.reply({code:'ready',shift:null,service:profile,ordersReady:true});f.fire(UI+'ready');
+ assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]).service,profile);
+ f.fire(UI+'start','scooter');f.fire(UI+'start','van');assert.equal(f.requests.length,1);
+ const lost=fixture();ready(lost);lost.office.interact();lost.reply({code:'ready',shift:{...shift,transport:'van'},service:profile});lost.fire(UI+'ready');
+ lost.fire(UI+'end');lost.fire(UI+'restore');assert.equal(lost.requests.length,1);
+ for(const invalid of [{...profile,scooter:true},{...profile,xp:'9'},{...profile,transportAvailable:true,van:true}]){
+  const q=fixture();ready(q);q.office.interact();q.reply({code:'ready',shift:null,service:invalid});q.fire(UI+'ready');
+  assert.equal(JSON.parse(q.views[0].calls.at(-1)[1]).service,undefined);
+  q.fire(UI+'start','van');q.fire(UI+'start','scooter');assert.equal(q.requests.length,1);
+ }
+});
+test('unknown outcome of office mutation makes menu read-only until re-opened',()=>{
+ const f=fixture();ready(f);f.office.interact();f.reply({code:'ready',shift});f.fire(UI+'ready');
+ f.fire(UI+'end');f.reply({code:'unavailable'});
+ assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]),{code:'notReady',shift:null});
+ f.advance(1200);f.fire(UI+'end');f.fire(UI+'start');assert.equal(f.requests.length,2);
 });

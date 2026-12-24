@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## REGAL DELIVERY: достоверный диспетчер
+
+Диспетчер читает rank-only через progression.readRank (общий paid XP query, миграция 50 достаточна, без лицензий). При успешном transport.describe нет второго чтения, при недоступном адаптере/describe — подтверждённый ранг с transportAvailable:false и все права/assignment false. Частичная ошибка не отменяет подтверждённый report. Native CEF валидирует диапазон rank/XP, неизвестную мутацию переводит в notReady до нового E.
+
 ## REGAL DELIVERY: единые пороги рангов
 
 REGAL_DELIVERY_RANK_THRESHOLDS — один bounded JSON (3 строго возрастающих целых). Отсутствующий = прежний DEFAULT_THRESHOLDS; неверный explicit = отказ полного office/warehouse/shared profile. Boot передаёт warehouse.thresholds в transport-session, который использует тот же cfg для describe/service/restore/startVehicleShift; warehouse offers и transactional startParcel/startBatch используют этот cfg. Не доверяем CEF XP/рангу. Payout/active saved job не переписывается.
