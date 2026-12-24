@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: долговременная серверная recovery
+
+Миграция 56 добавляет nullable timestamp подтверждения и partial index существующих dealer receipt, старые записи остаются неизменными и требуют просмотра. `readPendingDealerReceipt` — owner-scoped SELECT oldest pending (или none для существующего выбранного character); no token/no purchase mutation. Под тем же lock `regal_characters` `purchaseWithGuard` после exact replay блокирует второй новый dealer order до явного `ack`. `acknowledgeDealerReceipt` проверяет exact order/owner/current до и после update; idempotent, не трогает ledger, ownership, price или historical settlement. Cross-pool сериализация, lost ack сверяется чтением. Remote recover/ack закрытого adapter; существующий client ещё не использует, boot off. Ошибка schemas/read не доказывает отсутствия покупки.
+
 ## Автосалон: закрытый native client bridge
 
 Не подключённый в bundle/entry `dealer-client.js`: строгие DTO, native selected character, explicit 4 м/health/dimension/on foot/chat/pause/focus, conservative TTL от отправки (часы клиента не обязаны совпадать с сервером). Один коррелированный pending, общий throttle 1150 мс, точное close generation, повтор close только перед следующим явным open. No automatic buy retry. Unknown quote остаётся в ограниченной памяти по character между auth reset без показа другим персонажам, до трёх exact settle с backoff, затем explicit Retry; при полном перезапуске токен не сохраняется. Модель/цена receipt сравниваются с frozen intent, balance только подтверждённый; отсутствие receipt не значит отказ. Перед реальным запуском требуется durable recovery, trusted focus/CEF/boot и GTA.

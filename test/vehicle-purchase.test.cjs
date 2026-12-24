@@ -79,3 +79,17 @@ test('dealer disconnect before transaction completion rolls back debit, ownershi
   assert.equal(paid.code,'purchased');
   assert.equal(await readCash(c,'alice',a),'35');
 });
+
+test('additive dealer receipt migration preserves historical purchase and restores unacknowledged visibility',async t=>{
+  const {c,a}=await fixture(t); await offer(c); await credit(c,a);
+  const key='purchase:dealer:'+'a'.repeat(32),paid=await purchase(c,order(a,key));assert.equal(paid.code,'purchased');
+  // Disposable PGlite only: recreate pre-56 schema while preserving rows,
+  // then exercise the actual additive forward migration twice.
+  await c.query('ALTER TABLE regal_vehicle_purchases DROP COLUMN dealer_acknowledged_at');
+  await c.query('DELETE FROM regal_migrations WHERE version=56');
+  await preparePurchase(c);await preparePurchase(c);
+  const {readPendingDealerReceipt,readDealerReceipt}=require('../packages/rp/vehicles/purchase');
+  assert.deepEqual(await readPendingDealerReceipt(c,'alice',a),{code:'pendingReceipt',quoteId:'a'.repeat(32),receipt:paid.receipt});
+  assert.deepEqual(await readDealerReceipt(c,'alice',a,'a'.repeat(32)),paid.receipt);assert.equal(await readCash(c,'alice',a),'35');
+  assert.equal((await listOwned(c,'alice',a)).vehicles.length,1);assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_migrations WHERE version=56')).rows[0].n,1);
+});

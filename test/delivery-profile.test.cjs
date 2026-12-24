@@ -449,7 +449,7 @@ test('closed mixed dealer install only registers contract and publishes confirme
  const env=dealerEnv(f.env,safe),handlers=new Map(),calls=[];
  const player={call:(...args)=>calls.push(args)},stranger={call(){throw Error('not authorized');}};
  const view=dealer.install({events:{add:(name,fn)=>handlers.set(name,fn)}},{env,config:f.config,getStore:()=>{reads++;throw Error('must not initialize');},getContext:p=>p===player?{owner:'fixture',characterId:'1'}:null});
- assert.ok(view);assert.deepEqual([...handlers.keys()],['regal:dealer:open','regal:dealer:buy','regal:dealer:settle','regal:dealer:close','playerQuit']);
+ assert.ok(view);assert.deepEqual([...handlers.keys()],['regal:dealer:open','regal:dealer:buy','regal:dealer:settle','regal:dealer:recover','regal:dealer:ack','regal:dealer:close','playerQuit']);
  view.announce(stranger);view.announce(player);assert.deepEqual(calls,[['regal:dealer:points',[JSON.stringify([{id:'premium',point:safe}])]]]);assert.equal(reads,0);
  assert.equal(dealer.options(dealerEnv(f.env,xyz(2708,1000)),f.config),null);
  assert.equal(dealer.options(dealerEnv(f.env,xyz(2730,1000)),f.config),null);

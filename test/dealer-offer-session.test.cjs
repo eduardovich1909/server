@@ -80,3 +80,22 @@ test('unknown outcome with no receipt never silently issues a second purchase or
  const s=f.make(wrapped),v=await s.open(f.player,'premium'),q=v.offers[0].quoteId;fail=true;
  assert.equal((await s.buy(f.player,v.sessionId,q)).code,'unknown');assert.equal((await s.buy(f.player,v.sessionId,q)).code,'unknown');f.advance(1200);assert.equal((await s.open(f.player,'premium')).code,'unknown');assert.equal(writes,1);assert.equal(await readCash(f.c,'alice',f.a),'1000');
 });
+test('lost client token recovers the unacknowledged committed receipt on a fresh process, SELECT-only',async t=>{
+ const f=await fixture(t),s=f.make(),v=await s.open(f.player,'premium'),q=v.offers[0].quoteId,paid=await s.buy(f.player,v.sessionId,q);assert.equal(paid.code,'purchased');
+ const readonly={query:(sql,...args)=>{assert.match(sql,/^SELECT /);return f.c.query(sql,...args);},tx:()=>{throw Error('recovery cannot write');}};
+ const fresh=f.make(readonly);f.player.position=point(500);assert.deepEqual(await fresh.recover(f.player),{code:'pendingReceipt',quoteId:q,receipt:paid.receipt});assert.deepEqual(await fresh.recover(f.other),{code:'none'});
+ assert.equal((await fresh.recover(f.player,'extra')).code,'invalid');f.setContext({owner:'alice',characterId:f.b});assert.equal((await fresh.recover(f.player)).code,'denied');
+ assert.equal(await readCash(f.c,'alice',f.a),'900');assert.equal((await listOwned(f.c,'alice',f.a)).vehicles.length,1);
+});
+test('unacknowledged receipt gates new dealer debits across sessions; exact explicit acknowledgement is idempotent',async t=>{
+ const f=await fixture(t),s=f.make(),other=f.make();const v=await s.open(f.player,'premium'),w=await other.open(f.duplicate,'premium');const q=v.offers[0].quoteId;
+ const paid=await s.buy(f.player,v.sessionId,q);assert.equal(paid.code,'purchased');assert.equal((await other.buy(f.duplicate,w.sessionId,w.offers[0].quoteId)).code,'recoveryRequired');assert.equal(await readCash(f.c,'alice',f.a),'900');
+ f.advance(1200);const fresh=f.make();assert.equal((await fresh.open(f.player,'premium')).code,'recoveryRequired');assert.equal((await fresh.ack(f.other,q)).code,'denied');assert.equal((await fresh.ack(f.player,'c'.repeat(32))).code,'denied');assert.equal((await fresh.recover(f.player)).quoteId,q);
+ assert.deepEqual(await fresh.ack(f.player,q),{code:'acknowledged'});assert.deepEqual(await fresh.ack(f.player,q),{code:'acknowledged'});assert.deepEqual(await fresh.recover(f.player),{code:'none'});assert.deepEqual(await fresh.settle(f.player,q),{code:'settled',receipt:paid.receipt});
+ f.advance(1200);const n=await fresh.open(f.player,'premium');assert.equal(n.code,'offers');assert.equal((await fresh.buy(f.player,n.sessionId,n.offers[0].quoteId)).code,'purchased');assert.equal(await readCash(f.c,'alice',f.a),'800');assert.equal((await listOwned(f.c,'alice',f.a)).vehicles.length,2);
+});
+test('acknowledgement rolls back on changed selected identity and never changes historical receipt or cash',async t=>{
+ const f=await fixture(t),s=f.make(),v=await s.open(f.player,'premium'),q=v.offers[0].quoteId,paid=await s.buy(f.player,v.sessionId,q);
+ const wrapped={query:f.c.query,tx:fn=>f.c.tx(transaction=>fn({query:async(sql,args)=>{const r=await transaction.query(sql,args);if(sql.startsWith('UPDATE regal_vehicle_purchases SET dealer_acknowledged_at'))f.setContext({owner:'bob',characterId:f.b});return r;}}))};
+ const fresh=f.make(wrapped);assert.equal((await fresh.ack(f.player,q)).code,'unknown');f.setContext({owner:'alice',characterId:f.a});assert.deepEqual(await fresh.recover(f.player),{code:'pendingReceipt',quoteId:q,receipt:paid.receipt});assert.equal(await readCash(f.c,'alice',f.a),'900');
+});
