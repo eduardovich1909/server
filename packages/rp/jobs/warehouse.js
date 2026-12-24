@@ -6,7 +6,7 @@ const {validRoute}=require('./courier');
 const {normalizeRates,quoteSingle,quoteBatch}=require('./pricing');
 const {activeShift}=require('./shifts');
 const {routeScope,cityDenial,readProgression,rankOptions,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
-const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel}=require('./parcels');
+const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel,readSettlement}=require('./parcels');
 const {createFragileMonitor}=require('./fragile-monitor');
 const {recipientPoints,createRecipients}=require('./recipients');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
@@ -153,19 +153,22 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
   }
   async function handle(action,p,args){
     const issuing=action==='start'||action==='batchStart',atWarehouse=action==='open'||issuing;
-    if(action==='batchStart'&&!warehouse.batchEnabled||args.length!==(action==='batchFinish'?3:issuing||action==='finish'?2:1))return;
-    const [key,arg,line]=args;
+    const settlement=action==='settlement';
+    if(action==='batchStart'&&!warehouse.batchEnabled||(!settlement?args.length!==(action==='batchFinish'?3:issuing||action==='finish'?2:1):args.length!==3&&args.length!==4))return;
+    const [key,arg,line,batchId]=args;
+    if(settlement&&(!hex(arg)||!hex(line)||args.length===4&&!hex(batchId)))return;
     if(typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||issuing&&!routeId(arg)||(action==='finish'||action==='batchFinish')&&!hex(arg)||action==='batchFinish'&&!hex(line))return;
     if(atWarehouse&&!near(p))return;
     const ctx=context(p);if(!ctx)return;
     const identity={owner:ctx.owner,characterId:ctx.characterId},time=now(),previous=requests.get(p);
-    const field=action==='sync'?'syncAt':action==='open'?'openAt':'mutationAt';
+    const field=action==='sync'||settlement?'syncAt':action==='open'?'openAt':'mutationAt';
     if(previous&&(previous.busy||time-(previous[field]??-Infinity)<1000))return;
     const session={...previous,busy:true,[field]:time};requests.set(p,session);
     const current=()=>{const c=context(p);return requests.get(p)===session&&c&&c.owner===identity.owner&&c.characterId===identity.characterId?p:null;};
     let result={code:'unavailable'};
     try{
       const db=await connection();if(!current())return;
+      if(settlement){result=await readSettlement(db,{...identity,shiftId:arg,jobId:line,batchId});return;}
       if(atWarehouse&&!near(current())){result={code:'position'};return;}
       const shift=await activeShift(db,identity.owner,identity.characterId);
       if(!current())return;
@@ -246,7 +249,7 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
     }
   }
   function announce(p){if(context(p))try{p.call(NS+'available',configured.embeddedMap===true?(roadLayer?[true,JSON.stringify(roadLayer)]:[true]):[]);}catch(_){};}
-  for(const action of ['sync','open','start','finish','batchFinish',...(warehouse.batchEnabled?['batchStart']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  for(const action of ['sync','settlement','open','start','finish','batchFinish',...(warehouse.batchEnabled?['batchStart']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',p=>requests.delete(p));
   return {announce};
 }

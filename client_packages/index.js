@@ -584,6 +584,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const unpackBatch=b=>({batchId:b.batchId,total:b.total,paid:b.paid,expired:b.expired,jobs:b.jobs.map(unpack)});
   const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
   let initialSync=false,enabled=false,embeddedMap=false,roadLayer=null,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
+  let unknownFinish=null; // one bounded, session-local read-only reconciliation
   let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
   let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],displayBatches=[],displayRank=null,uiError='',browserMode=null;
   function clearBlip(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute?.(false);}catch(_){}try{old?.destroy();}catch(_){}}
@@ -618,8 +619,14 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
-  function recover(){close();change(null);if(notice?.kind!=='paid')notice=null;cancelLookup();nextSync=now()+2000;}
+  function reset(){close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function recover(req=pending){
+    if(req?.settlement&&unknownFinish){
+      if(unknownFinish.attempts>=3)unknownFinish=null;else unknownFinish.nextAt=now()+2000;
+    }
+    else if(req?.finishTerms)unknownFinish={...req.finishTerms,attempts:0,nextAt:now()+2000};
+    close();change(null);if(notice?.kind!=='paid')notice=null;cancelLookup();nextSync=now()+2000;
+  }
   function updateBlip(){
     const p=state?.point;if(hasExpired()||!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
     if(blip&&!same(p,blipPoint))clearBlip();
@@ -629,13 +636,19 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     }
     if(!routeSet&&blip?.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearBlip();blipRetry=now();}
   }
-  function request(action,arg,line){
-    if(!enabled||!selected||pending)return false;
-    const time=now(),last=action==='sync'?lastSync:action==='open'?lastOpen:lastMutation;
+  function request(action,arg,line,batchId){
+    if(!enabled||!selected||pending||(action==='settlement'?!unknownFinish:!!unknownFinish))return false;
+    const read=action==='sync'||action==='settlement';
+    const time=now(),last=read?lastSync:action==='open'?lastOpen:lastMutation;
     if(time-last<1150)return false;
     const key='w'+time.toString(36)+'_'+(++seq).toString(36);pending={key,action,arg,line,deadline:time+8000};
-    if(action==='sync')lastSync=time;else if(action==='open')lastOpen=time;else lastMutation=time;
-    try{mp.events.callRemote(NS+action,key,...(arg?[arg]:[]),...(line?[line]:[]));return true;}catch(_){recover();return false;}
+    if(action==='finish'||action==='batchFinish'){
+      const j=state?.job,b=state?.batch;
+      if(j)pending.finishTerms={jobId:j.jobId,shiftId:j.shiftId,reward:j.reward,xp:j.xp,batchId:b?.batchId??null,...(b?{progress:counts(b)}:{})};
+    }
+    if(action==='settlement'){pending.settlement=true;unknownFinish.attempts++;}
+    if(read)lastSync=time;else if(action==='open')lastOpen=time;else lastMutation=time;
+    try{mp.events.callRemote(NS+action,key,...(arg?[arg]:[]),...(line?[line]:[]),...(batchId?[batchId]:[]));return true;}catch(_){recover();return false;}
   }
   function draw(error=''){uiError=error;if(!browser||!browserReady)return;try{browser.call(UI+'state',JSON.stringify({offers:displayOffers,batches:displayBatches,rank:displayRank,error:uiError}));}catch(_){close();}}
   function open(d){
@@ -678,6 +691,22 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add(NS+'result',(key,raw)=>{
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
+    if(req.action==='settlement'){
+      const u=unknownFinish;
+      if(!u||d?.code!=='settlement'||d.shiftId!==u.shiftId||d.jobId!==u.jobId||d.batchId!==u.batchId||
+        !['active','paid','expired','damaged'].includes(d.status)) {recover(req);return;}
+      if(d.status==='paid'){
+        const r=d.receipt,p=d.progress,prior=u.progress;
+        if(!r||r.jobId!==u.jobId||r.reward!==u.reward||r.xp!==u.xp){recover(req);return;}
+        const validProgress=prior&&p&&p.total===prior.total&&Number.isInteger(p.paid)&&Number.isInteger(p.expired)&&
+          p.paid>=prior.paid+1&&p.expired>=prior.expired&&p.paid+p.expired<=p.total;
+        if(prior&&!validProgress){recover(req);return;}
+        const progress=validProgress?counts(p):{};
+        notice={kind:'paid',jobId:u.jobId,reward:r.reward,xp:r.xp,batchId:u.batchId,...progress,until:now()+3500};
+      }
+      unknownFinish=null;nextSync=now();return;
+    }
+    if(req.finishTerms&&(!d||d.code==='unavailable')){recover(req);return;}
     const first=req.action==='sync'&&initialSync;
     if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)||d.code==='batch'&&validBatch(d.batch)))initialSync=false;
     if(req.lookup){
@@ -803,6 +832,11 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const near=()=>!hasExpired()&&(canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point));
   function sample(){
     if(!enabled||!selected)return undefined;tick();
+    if(unknownFinish){
+      if(!pending&&!browser&&!isMenuOpen()&&now()>=unknownFinish.nextAt)
+        request('settlement',unknownFinish.shiftId,unknownFinish.jobId,unknownFinish.batchId);
+      return undefined;
+    }
     const expired=hasExpired();
     if(!pending&&!browser&&!isMenuOpen()&&now()>=nextSync)request('sync');
     if(!expired){updateBlip();tryOpenMap();}

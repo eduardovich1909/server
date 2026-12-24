@@ -201,3 +201,21 @@ test('unavailable service does not turn a saved fragile order into an ordinary p
  assert.equal((await invoke('finish','expired-replay',input.jobId)).code,'expired');
  assert.equal((await snapshot(c,'alice',a)).items.length,0);assert.equal(await readCash(c,'alice',a),'100');assert.equal(await parcels.professionXp(c,'alice',a),'100');
 });
+
+test('read-only exact batch address settlement exposes confirmed paid count, not a local expiry or foreign receipt',async t=>{
+ const {c,a,shift,assigned,request,age,earn}=await fixture(t);await earn(400,3);
+ const list=items();await parcels.startBatch(c,request,list,at(point(0)),assigned);
+ const o={...request,jobId:list[0].jobId};
+ const readOnly={query:(sql,...args)=>{assert.match(sql,/^SELECT /);return c.query(sql,...args);}};
+ assert.equal((await parcels.readSettlement(readOnly,{...o,batchId:undefined})).code,'denied');
+ assert.equal((await parcels.readSettlement(readOnly,{...o,batchId:id(100)})).code,'denied');
+ await age(list[0].jobId);const done=await parcels.finishBatchParcel(c,o,at(list[0].route.dropoff));
+ await age(list[1].jobId,901);
+ const p=await parcels.readSettlement(readOnly,o);assert.deepEqual(p,{code:'settlement',status:'paid',shiftId:shift.shiftId,jobId:o.jobId,batchId:request.batchId,receipt:done.receipt,progress:{total:3,paid:1,expired:0}});
+ const overdue=await parcels.readSettlement(readOnly,{...request,jobId:list[1].jobId});assert.equal(overdue.status,'active');assert.equal(overdue.receipt,undefined);
+ assert.equal((await snapshot(c,'alice',a)).items.length,2);
+ await parcels.activeBatch(c,'alice',a,shift.shiftId);
+ assert.equal((await parcels.readSettlement(readOnly,{...request,jobId:list[1].jobId})).status,'expired');
+ assert.equal((await parcels.readSettlement(readOnly,o)).progress.expired,1);
+ assert.equal(await readCash(c,'alice',a),'200');
+});

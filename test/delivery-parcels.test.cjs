@@ -133,3 +133,20 @@ test('migration preserves existing trial and ordinary inventory, adds no implici
  await age(c,legacy.jobId,40);assert.equal((await finishDelivery(c,legacy,at(route.dropoff))).code,'paid');
  assert.equal(await professionXp(c,'alice',a),'0');
 });
+
+test('settlement read is owner/shift/job bound, uses SELECT only and returns frozen paid receipt after shift ends',async t=>{
+ const {c,a,b,order,shift}=await fixture(t);const o=order('b');
+ const read=require('../packages/rp/jobs/parcels').readSettlement;
+ const readonly={query:(sql,...args)=>{assert.match(sql,/^SELECT /);return c.query(sql,...args);}};
+ assert.equal((await read(readonly,o)).code,'denied');
+ await startParcel(c,o,route,at(route.pickup));const live=await read(readonly,o);assert.deepEqual(live,{code:'settlement',status:'active',shiftId:o.shiftId,jobId:o.jobId,batchId:null});
+ assert.equal((await read(readonly,{...o,owner:'bob'})).code,'denied');assert.equal((await read(readonly,{...o,characterId:b})).code,'denied');
+ assert.equal((await read(readonly,{...o,shiftId:'c'.repeat(32)})).code,'denied');assert.equal((await read(readonly,{...o,batchId:'c'.repeat(32)})).code,'denied');
+ assert.equal((await read(readonly,{...o,jobId:'broken'})).code,'invalid');
+ await age(c,o.jobId,40);const done=await finishParcel(c,o,at(route.dropoff));assert.equal(done.code,'paid');
+ await endShift(c,shift);
+ const expected={code:'settlement',status:'paid',shiftId:o.shiftId,jobId:o.jobId,batchId:null,receipt:done.receipt};
+ assert.deepEqual(await read(readonly,o),expected);assert.deepEqual(await read(readonly,o),expected);
+ assert.equal(await readCash(c,'alice',a),'150');assert.equal(await professionXp(c,'alice',a),'5');
+ assert.equal((await c.query("SELECT count(*)::int AS n FROM regal_cash_ledger WHERE source='job:delivery'")).rows[0].n,1);
+});

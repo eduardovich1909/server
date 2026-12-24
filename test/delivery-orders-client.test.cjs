@@ -239,3 +239,46 @@ test('deferred inventory route cannot revive a batch with a locally expired addr
  f.reply({code:'batch',batch:{...batch,jobs:[{...batchJobs[0],remainingSeconds:0},...batchJobs.slice(1)]}});
  assert.equal(typeof route,'function');assert.equal(route(),false);assert.equal(f.blips.length,0);
 });
+
+test('lost finish response reads exact settlement before syncing, restores only confirmed receipt and ignores delayed mutation result',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;
+ f.sample();f.sample.interact();const original=f.requests.at(-1),n=f.requests.length;
+ f.advance(8100);f.sample();assert.equal(f.requests.length,n);f.sample.interact();assert.equal(f.requests.length,n);
+ f.advance(2100);f.sample();assert.deepEqual(f.requests.at(-1).slice(2),[job.shiftId,job.jobId]);assert.equal(f.requests.at(-1)[0],NS+'settlement');
+ f.fire(NS+'result',original[1],JSON.stringify({code:'paid',receipt:{jobId:job.jobId,reward:'999',xp:5}}));assert.equal(f.sample(),undefined);
+ f.reply({code:'settlement',status:'paid',shiftId:job.shiftId,jobId:job.jobId,batchId:null,receipt:{jobId:job.jobId,reward:job.reward,xp:job.xp,balanceAfter:'150'}});
+ assert.equal(f.sample().kind,'paid');assert.equal(f.sample().reward,'150');assert.equal(f.sample().nextWarehouse,false);
+ f.advance(1200);f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');f.reply({code:'ready',pickup});assert.equal(f.sample().nextWarehouse,true);
+ assert.equal(f.requests.filter(x=>x[0]===NS+'finish').length,1);
+});
+
+test('lost batch finish reads exact batch identity, uses confirmed progress, rejects contradictory response and never retries payout',()=>{
+ const f=fixture();f.ready();f.reply({code:'batch',batch});f.sample.interact();f.fire(BUI+'ready');f.fire(BUI+'select',batchId,batchJobs[2].jobId);
+ f.player.position=batchJobs[2].destination;f.advance(1200);f.sample.interact();
+ const j=batchJobs[2];f.advance(8100);f.sample();f.advance(2100);f.sample();
+ assert.deepEqual(f.requests.at(-1).slice(2),[j.shiftId,j.jobId,batchId]);
+ f.reply({code:'settlement',status:'paid',shiftId:j.shiftId,jobId:j.jobId,batchId:'9'.repeat(32),receipt:{jobId:j.jobId,reward:j.reward,xp:j.xp,balanceAfter:'100'}});
+ assert.equal(f.sample(),undefined);f.advance(2100);f.sample();assert.equal(f.requests.at(-1)[0],NS+'settlement');
+ f.reply({code:'settlement',status:'paid',shiftId:j.shiftId,jobId:j.jobId,batchId,receipt:{jobId:j.jobId,reward:j.reward,xp:j.xp,balanceAfter:'100'},progress:{total:3,paid:1,expired:1}});
+ assert.equal(f.sample().kind,'paid');assert.equal(f.sample().paid,1);assert.equal(f.sample().expired,1);
+ assert.equal(f.requests.filter(x=>x[0]===NS+'batchFinish').length,1);
+ f.fire('regal:auth:open');assert.equal(f.sample(),undefined);
+});
+
+test('unknown finish that was not paid returns to server-confirmed active job without automatic mutation',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;f.sample();f.sample.interact();
+ f.reply({code:'unavailable'});f.advance(2100);f.sample();assert.equal(f.requests.at(-1)[0],NS+'settlement');
+ f.reply({code:'settlement',status:'active',shiftId:job.shiftId,jobId:job.jobId,batchId:null});f.advance(1200);f.sample();
+ assert.equal(f.requests.at(-1)[0],NS+'sync');f.reply({code:'active',job});
+ assert.equal(f.sample().kind,'delivery');assert.equal(f.sample().near,true);assert.equal(f.requests.filter(x=>x[0]===NS+'finish').length,1);
+ f.sample.interact();assert.equal(f.requests.filter(x=>x[0]===NS+'finish').length,2);
+});
+
+test('settlement retries are bounded, do not issue payment, and login reset discards unresolved receipt',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;f.sample();f.sample.interact();
+ f.reply({code:'unavailable'});
+ for(let i=0;i<3;i++){f.advance(2100);f.sample();assert.equal(f.requests.at(-1)[0],NS+'settlement');f.reply({code:'unavailable'});}
+ f.advance(2100);assert.equal(f.sample(),undefined);assert.equal(f.requests.at(-1)[0],NS+'sync');
+ assert.equal(f.requests.filter(x=>x[0]===NS+'settlement').length,3);assert.equal(f.requests.filter(x=>x[0]===NS+'finish').length,1);
+ f.fire('regal:auth:open');f.ready();f.reply({code:'offShift'});assert.equal(f.sample(),undefined);
+});
