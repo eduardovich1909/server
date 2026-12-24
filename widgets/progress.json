@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
+  "phase": "done",
   "task": "Автосалон: локальное превью и камера",
-  "detail": "PR №104: 508 локальных тестов, CI ожидается. Local controller, зум и вращение готовы; CEF selection далее, магазин закрыт.",
-  "updatedAt": "2026-12-24T20:07:26.200Z"
+  "detail": "PR №104 в main: 508 тестов, CI PostgreSQL/Node 14. Изолированные модель, камера, зум/вращение; далее CEF selection. Магазин закрыт.",
+  "updatedAt": "2026-12-24T20:10:47.691Z"
 }
