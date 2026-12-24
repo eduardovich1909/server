@@ -1400,11 +1400,33 @@ module.exports=function installGarage(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   return ()=>near()&&!browser&&!isMenuOpen()&&!mp.gui.cursor.visible;
 };
   };
+  factories["./regal/dealer-scene.js"]=function(module,exports,require){
+'use strict';
+// Shared pure geometry contract. The numbers are conservative locality
+// bounds, not a claim about GTA geometry, vehicle dimensions or clear sight.
+const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
+const keys=(v,expected)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===expected.length&&expected.every(k=>Object.prototype.hasOwnProperty.call(v,k));
+const point=(p,extra=[])=>keys(p,['x','y','z','dimension',...extra])&&p.dimension===0&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000);
+const range=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+const xy=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function normalizeScene(raw,dealer){
+ if(!dealer||!id(dealer.id)||!point(dealer.point)||!keys(raw,['id','preview','camera','target'])||raw.id!==dealer.id)return null;
+ const {preview,camera,target}=raw,origin=dealer.point;
+ if(!point(preview,['heading'])||!point(camera,['fov'])||!point(target)||(!Number.isFinite(preview.heading)||preview.heading<0||preview.heading>=360)||!range(camera.fov,25,65))return null;
+ if(!range(distance(preview,origin),8,18)||xy(preview,origin)<7.5||Math.abs(preview.z-origin.z)>3||
+    !range(distance(camera,preview),4,14)||xy(camera,preview)<3.5||Math.abs(camera.z-preview.z)>6||
+    !range(distance(camera,origin),5,28)||distance(target,preview)>2.5||distance(camera,target)<3)return null;
+ const clean=(p,extra={})=>Object.freeze({x:p.x,y:p.y,z:p.z,dimension:0,...extra});
+ return Object.freeze({id:dealer.id,preview:clean(preview,{heading:preview.heading}),camera:clean(camera,{fov:camera.fov}),target:clean(target)});
+}
+module.exports={normalizeScene};
+  };
   factories["./regal/dealer-client.js"]=function(module,exports,require){
 'use strict';
 // Closed native session bridge. No browser, key binding, boot registration or
 // optimistic money/vehicle changes. A future showroom owns its actual focus.
-module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>false,now=Date.now}={}){
+module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>false,now=Date.now,normalizeScene=require('./dealer-scene').normalizeScene}={}){
  const NS='regal:dealer:',INTERVAL=1150,WAIT=8000,TTL=30000,MAX_READS=3,MAX_UNRESOLVED=8;
  const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
  const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
@@ -1434,7 +1456,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   const rows=new Map(),tokens=new Set();for(const o of d.offers){if(!model(o?.model)||rows.has(o.model)||!label(o.label)||!price(o.price)||!hex(o.quoteId)||tokens.has(o.quoteId))return null;tokens.add(o.quoteId);rows.set(o.model,{model:o.model,label:o.label,price:o.price,quoteId:o.quoteId});}
   // The host and player's wall clocks may differ. The local send time is a
   // conservative lower bound on server creation; never extend its 30 s TTL.
-  return {target:r.target,sessionId:d.sessionId,until:r.at+TTL,balance:d.balance,rows};
+  return {target:r.target,sessionId:d.sessionId,until:r.at+TTL,balance:d.balance,rows,scene:rows.size&&d.scene?normalizeScene(d.scene,r.target):null};
  }
  function receiptOf(d,s){const r=d?.receipt,v=r?.vehicle;return v&&vehicle(v.id)&&model(v.model)&&label(v.label)&&price(r.price)&&amount(r.balanceAfter)&&(!s||v.model===s.model&&r.price===s.price)?{vehicle:{id:v.id,model:v.model,label:v.label},price:r.price,balanceAfter:r.balanceAfter}:null;}
  function showReceipt(r,token){receipt=r;receiptToken=token;error=null;recovery=null;}
@@ -1478,6 +1500,10 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  }
  function interaction(){tick();if(!selected||pending||generation||intent()||receipt||recovery||!free()||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return null;return locations.find(near)?.id??null;}
  function resumeInteraction(){tick();return selected&&(receipt||intent()||recovery)&&free()?locations.find(near)?.id??null:null;}
+ function previewContext(){
+  tick();if(!offer?.scene||pending||intent()||receipt||recovery||!focused()||!near(offer.target))return null;
+  return Object.freeze({dealerId:offer.target.id,scene:offer.scene,models:Object.freeze([...offer.rows.keys()])});
+ }
  function atPoint(target){return near(locations.find(d=>d.id===target))&&focused();}
  function interact(expected){const target=interaction();if(!target||expected!==undefined&&expected!==target)return false;const d=locations.find(x=>x.id===target);error=null;if(lastClosed)sendClose(lastClosed);return send('open',[d.id],{target:d});}
  function choose(value,...extra){
@@ -1535,7 +1561,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   if(pending?.action==='open')return {kind:'opening',near:false};
   const action=interaction();return error?{kind:'error',code:error,near:!!action,...(action?{action}:{})}:{kind:'idle',near:!!action,...(action?{action}:{})};
  }
- return Object.freeze({sample,interaction,resumeInteraction,atPoint,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
+ return Object.freeze({sample,interaction,resumeInteraction,previewContext,atPoint,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
 };
   };
   factories["./regal/dealer-ui-client.js"]=function(module,exports,require){
@@ -2043,7 +2069,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
-const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createSession:require('./regal/dealer-client.js')});
+const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createSession:(m,o)=>require('./regal/dealer-client.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene})});
 // One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   if(locked)return;

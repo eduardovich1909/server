@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: closed scene profile
+
+Shared pure geometry validator принимает только explicit scene с id, local preview/heading, camera/FOV и target. Опциональный профиль должен полностью покрыть configured dealer IDs; проверяются конфигурационные границы и reservations. Server добавляет scene лишь к authenticated nonempty offer; client валидирует её снова и предоставляет `previewContext()` только при живом текущем focused offer. Ни сцена, ни tokens не пересекают CEF boundary. Нет local entities, native camera, world clearance или утверждённых GTA координат в этом срезе; cash-only режим и release flag без изменений.
+
+
 ## Автосалон: закрытый boot и общий E
 
 Серверный boot с явным isolated dealer profile и всеми фактически установленными requested neighbours; `spawn` откладывает points до выбранного owner/character. Не читается БД до действия. Клиентский bundle включает существующие bridge/owner (factory dependency в bundle), единый E после остальных приоритетов и только по свежему HUD prompt. При HUD loss/lock нет нового открытия; флаг в release manifest false. Проверен actual boot + generated bundle + CEF presenter + disposable PGlite, mixed boot, отказ при сбое соседнего adapter. Ни нативная сцена, ни камера, ни реальные GTA точки не подтверждены.

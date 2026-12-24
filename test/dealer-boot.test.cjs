@@ -34,7 +34,8 @@ test('real server boot and generated client E to CEF purchase/receipt/ack, only 
  const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store'),{preparePurchase}=require('../packages/rp/vehicles/purchase'),{applyCash,readCash}=require('../packages/rp/economy/cash');
  const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:fn=>db.transaction(fn)};await preparePurchase(c);const store=new Store(c),id=(await store.create('fixture','dealer','Анна','Север')).id;
  await applyCash(c,{owner:'fixture',characterId:id,operationKey:'credit:dealer',source:'fixture:credit',delta:'1000'});await c.query("INSERT INTO regal_vehicle_offers VALUES('blista',100)");
- const f=boot(env,config,store),handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[];
+ const scene={id:'premium',preview:{...point,x:point.x+10,heading:90},camera:{...point,x:point.x+10,y:point.y+8,z:point.z+3,fov:40},target:{...point,x:point.x+10,z:point.z+1}};
+ const f=boot({...env,REGAL_DEALER_SCENES:JSON.stringify([scene])},config,store),handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[];
  const emit=(n,...a)=>{for(const cb of handlers.get(n)||[])cb(...a);};class Clock extends Date{static now(){return f.clock();}}
  const gui={cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}};
  const native={players:{local:f.p},gui,game:{ui:{isPauseMenuActive:()=>false}},events:{add(n,fn){handlers.set(n,[...(handlers.get(n)||[]),fn]);},callRemote(...a){remote.push(a);}},keys:{bind(n,up,fn){keys.set(n,[...(keys.get(n)||[]),fn]);}},
@@ -46,7 +47,8 @@ test('real server boot and generated client E to CEF purchase/receipt/ack, only 
  const press=async()=>{assert.equal(keys.get(0x45).length,1);keys.get(0x45)[0]();await drain();};
  await f.fire(NS+'open','before','premium');assert.equal(f.access(),0);await f.select(id);assert.ok(f.out.some(a=>a[0]===NS+'points'));const hud=browsers.find(b=>b.url.includes('/hud/'));assert.ok(hud);emit('browserDomReady',hud);await tick();
  assert.equal(JSON.parse(hud.calls.findLast(a=>a[0]==='regal:hud:context')[1]).dealer,true);await press();const dealer=browsers.find(b=>b.url.includes('/dealer/'));assert.ok(dealer);assert.equal(hud.active,false);
- emit('browserDomReady',dealer);await tick(1150);assert.equal(dealer.view.sample().kind,'offer');dealer.view.begin();dealer.view.confirm();await drain();await tick(1150);assert.equal(dealer.view.sample().kind,'purchased');assert.equal(dealer.view.sample().receipt.balanceAfter,'900');
+ emit('browserDomReady',dealer);await tick(1150);assert.equal(dealer.view.sample().kind,'offer');
+ assert.ok(f.out.some(a=>a[0]===NS+'result'&&JSON.parse(a[2]).scene?.id==='premium'));assert.ok(!JSON.stringify(dealer.calls).includes('preview'));assert.ok(!JSON.stringify(dealer.calls).includes('camera'));dealer.view.begin();dealer.view.confirm();await drain();await tick(1150);assert.equal(dealer.view.sample().kind,'purchased');assert.equal(dealer.view.sample().receipt.balanceAfter,'900');
  dealer.view.acknowledge();await drain();await tick(250);await tick();assert.equal(dealer.destroyed,true);assert.equal(hud.active,true);assert.equal(gui.cursor.visible,false);
  assert.equal(await readCash(c,'fixture',id),'900');assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
 });

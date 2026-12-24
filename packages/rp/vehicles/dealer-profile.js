@@ -5,6 +5,7 @@ const {testConfig}=require('../characters/domain');
 const {normalizeLocations}=require('./dealer-session');
 const {isWithin}=require('../inventory/world-proximity');
 const spawns=require('../characters/spawns');
+const {normalizeScene}=require('../../../client_packages/regal/dealer-scene');
 const orderFeatures=['REGAL_DELIVERY_CITY_ENABLED','REGAL_DELIVERY_FRAGILE_ENABLED','REGAL_DELIVERY_BATCH_ENABLED','REGAL_DELIVERY_PRICING_ENABLED','REGAL_DELIVERY_RECIPIENT_NPC_ENABLED'];
 const officeFeatures=['REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DELIVERY_EMBEDDED_MAP_ENABLED','REGAL_DELIVERY_ROAD_LAYER_ENABLED','REGAL_DELIVERY_UNIFORM_ENABLED',...orderFeatures];
 const constructionFeatures=['REGAL_CONSTRUCTION_UNIFORM_ENABLED','REGAL_CONSTRUCTION_MATERIAL_ENABLED'];
@@ -55,7 +56,7 @@ function reservations(env,config){
   // checkpoint is a driving area, not simply another walking E.
   return {points,vehicleAreas};
 }
-function options(env,config){
+function resolveProfile(env,config){
   const raw=env?.REGAL_DEALER_LOCATIONS;
   if(env?.REGAL_DEALER_ENABLED!=='1'||env.REGAL_AUTH_ENABLED!=='1'||env.REGAL_QA_DATABASE_URL||env.REGAL_QA_DIAGNOSTICS_ENABLED==='1'||
     typeof raw!=='string'||raw.length===0||raw.length>16384)return null;
@@ -64,7 +65,24 @@ function options(env,config){
     const locations=normalizeLocations(JSON.parse(raw));if(!locations)return null;
     const reserved=reservations(env,config);if(!reserved)return null;
     if(locations.some(d=>reserved.points.some(p=>isWithin(p,d.point,8))||reserved.vehicleAreas.some(p=>isWithin(p,d.point,10))))return null;
-    return locations;
+    // Absent scene configuration preserves the cash-only contract. A supplied
+    // scene profile must cover exactly every dealer, with no silent fallback.
+    const rawScenes=env.REGAL_DEALER_SCENES;
+    if(rawScenes===undefined)return Object.freeze({locations,scenes:Object.freeze([])});
+    if(typeof rawScenes!=='string'||rawScenes.length===0||rawScenes.length>16384)return null;
+    const data=JSON.parse(rawScenes);if(!Array.isArray(data)||data.length!==locations.length)return null;
+    const scenes=[];
+    for(const d of locations){
+      const rows=data.filter(s=>s?.id===d.id);if(rows.length!==1)return null;
+      const scene=normalizeScene(rows[0],d);if(!scene)return null;
+      const areas=[scene.preview,scene.camera];
+      if(areas.some(p=>reserved.points.some(q=>isWithin(p,q,8))||reserved.vehicleAreas.some(q=>isWithin(p,q,10))||
+        locations.some(other=>other.id!==d.id&&isWithin(p,other.point,8))||
+        scenes.some(other=>[other.preview,other.camera].some(q=>isWithin(p,q,8)))))return null;
+      scenes.push(scene);
+    }
+    return Object.freeze({locations,scenes:Object.freeze(scenes)});
   }catch(_){return null;}
 }
-module.exports={options};
+function options(env,config){return resolveProfile(env,config)?.locations??null;}
+module.exports={options,resolveProfile};

@@ -1,5 +1,10 @@
 # Regal RP: дорожная карта
 
+## Автосалон: профиль нативной сцены
+
+Опциональная closed geometry и native-only snapshot готовы. Следом локальный lifecycle модели и камеры с bounded loading/cleanup, затем синхронизация выбора CEF и явно проверенный ракурс. Реальные сцены, GTA-приёмка и флаг отдельно.
+
+
 ## Автосалон: закрытый boot и общий E
 
 Сквозной сервер и собранный клиент, HUD, общая E, совместимость mixed boot и один debit/receipt/ack проверены на disposable PGlite и native doubles. Флаг false. Следом закрытый профиль сцены, local preview и camera cleanup, затем приёмка в GTA и реальные предложения; без fake характеристик или оплаты.

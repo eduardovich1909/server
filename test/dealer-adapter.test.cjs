@@ -23,7 +23,7 @@ test('closed dealer adapter requires separate DB, auth and explicit separated po
  assert.equal(install({events:{add(){throw Error('disabled must not register');}}},{env:{...env,REGAL_DEALER_ENABLED:'0'},config}),null);
  assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DEALER_ENABLED,false);
 });
-async function fixture(t){
+async function fixture(t,patch={}){
  const db=new PGlite();t.after(()=>db.close());const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};await preparePurchase(c);const store=new Store(c);
  const a=(await store.create('alice','a','Анна','Север')).id,b=(await store.create('bob','b','Игорь','Савинов')).id;
  await applyCash(c,{owner:'alice',characterId:a,operationKey:'credit:alice',source:'fixture:credit',delta:'1000'});
@@ -31,7 +31,7 @@ async function fixture(t){
  const handlers=new Map(),mp={events:{add:(name,fn)=>{assert.ok(!handlers.has(name));handlers.set(name,fn);}}};let now=1000,ctx={owner:'alice',characterId:a},conn=c,access=0;
  function player(){return {health:100,dimension:0,position:point(),calls:[],call(name,args){this.calls.push([name,...args]);}};}
  const p=player(),q=player(),duplicate=player();const getContext=k=>k===p?ctx:k===q?{owner:'bob',characterId:b}:k===duplicate?{owner:'alice',characterId:a}:null;
- const adapter=load().install(mp,{env,config,getStore:async()=>{access++;return {connection:conn};},getContext,now:()=>now});
+ const adapter=load().install(mp,{env:{...env,...patch},config,getStore:async()=>{access++;return {connection:conn};},getContext,now:()=>now});
  const emit=(action,p,...args)=>handlers.get(action==='playerQuit'?action:ns+action)(p,...args);
  const last=p=>{const [event,key,body]=p.calls.at(-1);assert.equal(event,ns+'result');return {key,...JSON.parse(body)};};
  return {c,a,b,p,q,duplicate,emit,last,adapter,advance:ms=>{now+=ms;},setContext:v=>{ctx=v;},setConnection:v=>{conn=v;},access:()=>access};
@@ -123,4 +123,13 @@ test('closed showroom owner and CEF presenter recover lost committed buy and ack
  lose=true;browser.view.acknowledge();await flush();browser.view.close();advance(8100);await flush();advance(1150);assert.equal(native.sample().kind,'idle');assert.equal(browsers.length,2);
  for(const [action,n] of [['buy',1],['settle',1],['ack',1],['recover',1],['open',1]])assert.equal(calls.filter(r=>r[0]===ns+action).length,n);
  assert.equal(await readCash(f.c,'alice',f.a),'900');assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,1);
+});
+test('optional configured scene is disclosed only with a nonempty authenticated offer, not points or recovery',async t=>{
+ const scene={id:'premium',preview:{...point(10),heading:90},camera:{x:10,y:10,z:6,dimension:0,fov:40},target:{...point(10),z:4}};
+ const f=await fixture(t,{REGAL_DEALER_SCENES:JSON.stringify([scene])});
+ f.adapter.announce(f.p);assert.deepEqual(JSON.parse(f.p.calls.at(-1)[1]),[{id:'premium',point:point()}]);
+ await f.emit('open',{},'x','premium');assert.equal(f.access(),0);
+ await f.emit('open',f.p,'r1','premium');const offer=f.last(f.p);assert.deepEqual(offer.scene,scene);assert.equal(offer.offers.length,1);
+ f.emit('close',f.p,'r1');f.advance(1150);await f.emit('recover',f.p,'r2');assert.equal(f.last(f.p).scene,undefined);
+ await f.c.query('DELETE FROM regal_vehicle_offers');f.advance(1150);await f.emit('open',f.p,'r3','premium');assert.equal(f.last(f.p).offers.length,0);assert.equal(f.last(f.p).scene,undefined);
 });

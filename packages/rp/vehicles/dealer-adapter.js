@@ -2,14 +2,15 @@
 // Closed adapter contract: boot is opt-in only on a validated private test
 // profile with installed neighbours. Released flags remain disabled.
 const {createDealerSession}=require('./dealer-session');
-const {options}=require('./dealer-profile');
+const {options,resolveProfile}=require('./dealer-profile');
 const NS='regal:dealer:',INTERVAL=1000;
 const requestId=v=>typeof v==='string'&&/^[a-zA-Z0-9_.:-]{1,64}$/.test(v);
 const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
 const dealerId=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
 const same=(a,b)=>a&&b&&a.owner===b.owner&&a.characterId===b.characterId;
 function install(mp,{env,config,getStore,getContext,now=Date.now}){
-  const locations=options(env,config);if(!locations)return null;
+  const profile=resolveProfile(env,config);if(!profile)return null;
+  const {locations,scenes}=profile,sceneById=new Map(scenes.map(s=>[s.id,s]));
   if(typeof getContext!=='function'||typeof getStore!=='function')throw new TypeError('Invalid dealer adapter');
   const states=new WeakMap(),retired=new WeakSet(),active=new Set();
   const identity=p=>{try{const c=retired.has(p)?null:getContext(p);return c&&typeof c.owner==='string'&&c.owner.length>=1&&c.owner.length<=128&&typeof c.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(c.characterId)&&Number(c.characterId)<=2147483647?{owner:c.owner,characterId:c.characterId}:null;}catch(_){return null;}};
@@ -39,6 +40,9 @@ function install(mp,{env,config,getStore,getContext,now=Date.now}){
         // A failed new open must not leave the preceding quote reachable.
         session.close(p);state.generation=null;
       }
+      // Native-only scene metadata is tied to this authenticated, current
+      // confirmed nonempty offer. Never announce scene coordinates globally.
+      if(action==='open'&&result.code==='offers'&&result.offers.length&&sceneById.has(result.dealerId))result={...result,scene:sceneById.get(result.dealerId)};
       try{p.call(NS+'result',[args[0],JSON.stringify(result)]);}catch(_){}
     }finally{
       active.delete(key);state.pending=false;

@@ -1,7 +1,7 @@
 'use strict';
 // Closed native session bridge. No browser, key binding, boot registration or
 // optimistic money/vehicle changes. A future showroom owns its actual focus.
-module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>false,now=Date.now}={}){
+module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>false,now=Date.now,normalizeScene=require('./dealer-scene').normalizeScene}={}){
  const NS='regal:dealer:',INTERVAL=1150,WAIT=8000,TTL=30000,MAX_READS=3,MAX_UNRESOLVED=8;
  const hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
  const id=v=>typeof v==='string'&&/^[a-z][a-z0-9_-]{0,31}$/.test(v);
@@ -31,7 +31,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   const rows=new Map(),tokens=new Set();for(const o of d.offers){if(!model(o?.model)||rows.has(o.model)||!label(o.label)||!price(o.price)||!hex(o.quoteId)||tokens.has(o.quoteId))return null;tokens.add(o.quoteId);rows.set(o.model,{model:o.model,label:o.label,price:o.price,quoteId:o.quoteId});}
   // The host and player's wall clocks may differ. The local send time is a
   // conservative lower bound on server creation; never extend its 30 s TTL.
-  return {target:r.target,sessionId:d.sessionId,until:r.at+TTL,balance:d.balance,rows};
+  return {target:r.target,sessionId:d.sessionId,until:r.at+TTL,balance:d.balance,rows,scene:rows.size&&d.scene?normalizeScene(d.scene,r.target):null};
  }
  function receiptOf(d,s){const r=d?.receipt,v=r?.vehicle;return v&&vehicle(v.id)&&model(v.model)&&label(v.label)&&price(r.price)&&amount(r.balanceAfter)&&(!s||v.model===s.model&&r.price===s.price)?{vehicle:{id:v.id,model:v.model,label:v.label},price:r.price,balanceAfter:r.balanceAfter}:null;}
  function showReceipt(r,token){receipt=r;receiptToken=token;error=null;recovery=null;}
@@ -75,6 +75,10 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  }
  function interaction(){tick();if(!selected||pending||generation||intent()||receipt||recovery||!free()||now()-lastRemote<INTERVAL||unresolved.size>=MAX_UNRESOLVED)return null;return locations.find(near)?.id??null;}
  function resumeInteraction(){tick();return selected&&(receipt||intent()||recovery)&&free()?locations.find(near)?.id??null:null;}
+ function previewContext(){
+  tick();if(!offer?.scene||pending||intent()||receipt||recovery||!focused()||!near(offer.target))return null;
+  return Object.freeze({dealerId:offer.target.id,scene:offer.scene,models:Object.freeze([...offer.rows.keys()])});
+ }
  function atPoint(target){return near(locations.find(d=>d.id===target))&&focused();}
  function interact(expected){const target=interaction();if(!target||expected!==undefined&&expected!==target)return false;const d=locations.find(x=>x.id===target);error=null;if(lastClosed)sendClose(lastClosed);return send('open',[d.id],{target:d});}
  function choose(value,...extra){
@@ -132,5 +136,5 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   if(pending?.action==='open')return {kind:'opening',near:false};
   const action=interaction();return error?{kind:'error',code:error,near:!!action,...(action?{action}:{})}:{kind:'idle',near:!!action,...(action?{action}:{})};
  }
- return Object.freeze({sample,interaction,resumeInteraction,atPoint,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
+ return Object.freeze({sample,interaction,resumeInteraction,previewContext,atPoint,interact,choose,close,retrySettlement,retryRecovery,acknowledge,dismiss:()=>{error=null;}});
 };
