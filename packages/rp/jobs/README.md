@@ -154,13 +154,17 @@ CEF независимо проверяет пропорции и охват в�
 
 ## REGAL CONSTRUCTION — внутренняя основа
 Простой сценарий принят владельцем 23.12, [Figma 8 экранов](https://www.figma.com/design/dgq3YFXNjpXlJ1aFEIwKdW?node-id=0-1).
-Модуль construction.js пока не зарегистрирован в игровом boot; манифест
-`REGAL_CONSTRUCTION_ENABLED=false`. Явная миграция 55 через prepare:
+Текущая версия: серверный boot, каталог F3, E, HUD, CEF прораба,
+форма/каска и renderer материала подключены в закрытом профиле;
+трёхфлаговый манифест остаётся false до испытаний в GTA.
+[Read-only проверка и матрица приёмки](../../../docs/CONSTRUCTION_ACCEPTANCE.md).
+Исторические срезы ниже описывают введение компонентов.
+Явная миграция 55 через prepare:
 отдельная смена, один привязанный материал, фиксированные условия
 задачи, atomic cash ledger 'job:construction'/XP, неизменный отчёт,
 восстановление активного поручения и просрочка без штрафа. Материал —
 серверное состояние переносимого prop, не общий предмет инвентаря.
-Нативная модель/форма/жест пока не подключены.
+Модель/форма/жест подключены последующими срезами, но не приняты в GTA.
 
 Контракт внутренних вызовов: `startShift(c,{owner,characterId,shiftId},office,current)`,
 `pickup(c,{...shift,taskId},route,current)`, `activeShift/activeTask`,
@@ -174,8 +178,8 @@ current возвращает native player того же выбранного п
 Одна смена/один материал; существующая строка персонажа сериализует
 захват активной работы с REGAL DELIVERY, включая старую пробную
 доставку. Общий coordinator также откажет экзамену при смене строителя.
-Нативный адаптер ещё должен использовать тот же lease при запуске
-строителя и общей автошколы — до этого не регистрировать события.
+Нативный адаптер использует тот же lease при запуске строителя
+и общей автошколы.
 
 Закрытый формат: auth, локальная `regal_test`, trial выключен, не QA.
 `REGAL_CONSTRUCTION_FOREMAN`: {x,y,z,dimension,heading} и
@@ -306,6 +310,8 @@ construction uniform and material after the real appearance applies, and
 reconciles uniform on appearance changes. No duplicate economy, inventory or
 license. Closed server boot and shared activity tests exercise both directions
 of exclusion, material, native doubles, payment and report, including actual
-ledger and PGlite. CEF, F3 directory and unified native E/GPS remain separate
-work, and the passive renderer is not packaged yet. Keep flags false until the
-whole loop is integrated and native GTA accepted.
+ledger and PGlite. Subsequent slices wired the CEF, F3, shared E/GPS and packaged passive
+renderer. PR85 checked the actual bundle ↔ server ↔ disposable PGlite
+flow with native/CEF doubles. Keep flags false until real native GTA
+acceptance and balance measurement. The read-only checker validates the
+full standalone or mixed acceptance configuration, never the game itself.
