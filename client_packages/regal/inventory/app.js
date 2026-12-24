@@ -312,8 +312,9 @@
     let m;try{m=JSON.parse(raw);}catch{error();return;}
     const slots=readSlots(m?.items,size);
     if(m?.status!=='ready' || !slots){error();return;}
-    if(openParcel&&!Array.from(slots.values()).some(i=>i.parcelJobId===openParcel))hideParcel();
-    const before=document.activeElement,restoreFocus=cells.includes(before)||before===retry;
+    const parcelRemoved=!!openParcel&&!Array.from(slots.values()).some(i=>i.parcelJobId===openParcel);
+    if(parcelRemoved)hideParcel();
+    const before=document.activeElement,restoreFocus=parcelRemoved||cells.includes(before)||before===retry;
     const restoreBag=bagCells.includes(before),restoreGround=groundCells.includes(before)||before===pickGround;
     const previousGroundAction=groundAction;groundAction=null;explicitGround=false;
     const previousBagAction=bagAction;

@@ -226,7 +226,7 @@ module.exports=function makePreview(mp,camera,notify) {
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
-  let parcels=new Set(), parcelPending=null;
+  let parcels=new Set(), parcelPending=null, expectedParcels=undefined, lastRead=-Infinity;
   const parcelId=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
   let groundEnabled=false, ground=null, queued=null, lastGround=-Infinity;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
@@ -237,7 +237,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function close() {
     cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;buffered=null;
-    parcels.clear();parcelPending=null;
+    parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;delivery?.watchInventory?.(null);
     const notify=groundEnabled;groundEnabled=false;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
@@ -248,11 +248,24 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   function request(action,...args){
     if(parcelPending || !browser || (!ready && action!=='read') || pending || queued!==null) return;
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
-    pending=key; cancel();
+    pending=key; cancel();if(action==='read')lastRead=now();
     timer=setTimeout(()=>{if(browser && pending===key){pending=null;ground=null;parcels.clear();deliver(JSON.stringify({status:'error'}));}},8000);
     mp.events.callRemote(ns+action,key,...args);
   }
   function read(){request('read');}
+  function refreshParcels(){
+    if(!browser||pending||parcelPending||queued!==null||expectedParcels===undefined)return;
+    const ids=expectedParcels;
+    if(ids!==null&&ids.length===parcels.size&&ids.every(id=>parcels.has(id))){expectedParcels=undefined;return;}
+    // Initial snapshot and sync can arrive almost together. Do not have a
+    // passive read rejected by the existing 120ms server read cooldown.
+    if(now()-lastRead<150)return;
+    expectedParcels=undefined;read();
+  }
+  function watchParcels(ids){
+    if(!browser)return;expectedParcels=ids;refreshParcels();
+  }
+  mp.events.add('render',refreshParcels);
   mp.events.add(ui+'move',(v,a,b)=>{
     if(typeof v!=='string' || !/^(?:0|[1-9][0-9]{0,18})$/.test(v) || !Number.isInteger(a) || !Number.isInteger(b) ||
       a<1 || b<1 || a>100 || b>100 || a===b)return;
@@ -291,7 +304,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     request('bagMove',...args);
   });
   mp.events.add(ui+'claimBag',(...args)=>{if(!args.length)request('claimBag');});
-  mp.events.add(ui+'parcelCancel',()=>{parcelPending=null;});
+  mp.events.add(ui+'parcelCancel',()=>{parcelPending=null;refreshParcels();});
   for(const action of ['parcelInfo','parcelRoute'])mp.events.add(ui+action,(...args)=>{
     const id=args[0];
     if(args.length!==1||!browser||!ready||!parcelId(id)||!parcels.has(id))return;
@@ -300,12 +313,12 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     const respond=(info,route)=>{
       if(browser!==owner||parcelPending!==token)return;
       parcelPending=null;
-      if(!parcels.has(id)||info?.jobId!==id){browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));return;}
+      if(!parcels.has(id)||info?.jobId!==id){browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));refreshParcels();return;}
       if(action==='parcelRoute'){
         if(typeof route==='function'&&route()){close();return;}
-        browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));return;
+        browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'unavailable'}));refreshParcels();return;
       }
-      browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'ready',address:info.address}));
+      browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'ready',address:info.address}));refreshParcels();
     };
     if(!delivery?.lookupParcel(id,respond)){parcelPending=null;browser.call(ui+'parcelResult',JSON.stringify({jobId:id,status:'busy'}));}
   });
@@ -333,6 +346,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       mp.gui.cursor.show(true,true); ownsCursor=true;
       loadTimer=setTimeout(()=>{if(!ready)close();},10000);
       read(); // Overlap CEF load with the first authorized read.
+      delivery?.watchInventory?.(watchParcels);
     } catch { close(); }
   });
   mp.events.add(ui+'ready',()=>{
@@ -359,7 +373,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       const ids=new Set(msg.ground.items.map(item=>item.dropId));
       if(ids.size===msg.ground.items.length)ground={version:msg.version,ids};
     }
-    cancel();pending=null;deliver(raw);
+    cancel();pending=null;deliver(raw);refreshParcels();
   });
   for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,close);
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
@@ -585,6 +599,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
   let initialSync=false,enabled=false,embeddedMap=false,roadLayer=null,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
   let unknownFinish=null; // one bounded, session-local read-only reconciliation
+  let inventoryWatch=null; // native inventory only, never a CEF request or authoritative slot list
   let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
   let browser=null,browserReady=false,ownsCursor=false,loadDeadline=0,displayOffers=[],displayBatches=[],displayRank=null,uiError='',browserMode=null;
   function clearBlip(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute?.(false);}catch(_){}try{old?.destroy();}catch(_){}}
@@ -619,7 +634,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function reset(){inventoryWatch=null;close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(req=pending){
     if(req?.settlement&&unknownFinish){
       if(unknownFinish.attempts>=3)unknownFinish=null;else unknownFinish.nextAt=now()+2000;
@@ -687,7 +702,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!enabled||!selected||state?.kind!=='delivery'||state.job.type!=='fragile'||state.job.jobId!==id)return false;
     cancelLookup();close();change(null);notice={kind:'damaged',jobId:id,until:now()+3500};nextSync=now()+3500;return true;
   }
-  mp.events.add(NS+'damaged',id=>{if(hex(id))showDamage(id);});
+  mp.events.add(NS+'damaged',id=>{if(hex(id)&&showDamage(id))inventoryWatch?.(null);});
   mp.events.add(NS+'result',(key,raw)=>{
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;const d=decode(raw);
@@ -707,6 +722,13 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
       unknownFinish=null;nextSync=now();return;
     }
     if(req.finishTerms&&(!d||d.code==='unavailable')){recover(req);return;}
+    // Only confirmed sync results can request an inventory reread. Never infer
+    // slots from a timeout, local deadline, missing result or delivery error.
+    if(req.action==='sync'&&inventoryWatch&&d){
+      if(d.code==='active'&&validJob(d.job))inventoryWatch([d.job.jobId]);
+      else if(d.code==='batch'&&validBatch(d.batch))inventoryWatch(d.batch.jobs.map(j=>j.jobId));
+      else if(['offShift','transportRequired'].includes(d.code)||d.code==='ready'&&point(d.pickup))inventoryWatch([]);
+    }
     const first=req.action==='sync'&&initialSync;
     if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)||d.code==='batch'&&validBatch(d.batch)))initialSync=false;
     if(req.lookup){
@@ -823,6 +845,12 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
       if(notice?.kind!=='paid')notice=null;
       nextSync=Math.min(nextSync,now());
     }
+    // The inventory is a modal and can hide HUD sampling. Only a native
+    // inventory watcher permits these bounded reads while it is open.
+    if(inventoryWatch&&enabled&&selected&&!pending&&!browser){
+      if(unknownFinish&&now()>=unknownFinish.nextAt)request('settlement',unknownFinish.shiftId,unknownFinish.jobId,unknownFinish.batchId);
+      else if(!unknownFinish&&now()>=nextSync)request('sync');
+    }
   }
   mp.events.add('render',tick);
   const seconds=j=>Math.max(0,j.remainingSeconds-Math.floor(Math.max(0,now()-j.confirmedAt)/1000));
@@ -858,6 +886,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!hex(id)||typeof callback!=='function'||!request('sync'))return false;
     pending.lookup={id,callback};return true;
   };
+  sample.watchInventory=fn=>{inventoryWatch=typeof fn==='function'?fn:null;};
   sample.near=near;
   sample.interact=()=>{if(resumeAvailable()){clearBlip();blipRetry=-Infinity;updateBlip();notice=null;return;}if(canChoose()){if(notice?.kind==='batchRestored')notice=null;openBatch();return;}if(near()){if(state.batch)request('batchFinish',state.batch.batchId,state.job.jobId);else request(state.kind==='warehouse'?'open':'finish',state.job?.jobId);}};
   return sample;

@@ -277,6 +277,18 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  p.position=building.office;assert.notEqual((await build('start')).code,'started');
  p.position=f.pickup;let offers=await delivery('open');assert.deepEqual(offers.offers.map(r=>r.type),['documents','food']);assert.deepEqual(offers.batches,[]);
  let job=await delivery('start','docs');assert.equal(job.code,'started');assert.equal((await snapshot(c,'fixture',id)).items.filter(s=>s.parcelJobId===job.job.jobId).length,1);
+ // Reconnect with the issued parcel, open inventory, then let its deadline
+ // expire without closing the modal. The bundled bridge must request a new
+ // authoritative inventory snapshot (and revision) after delivery sync.
+ await enterClient(f.pickup);await client.press(0x49);client.emit('regal:inventoryUI:ready');await client.drain();
+ const inv=()=>client.state('inventory','regal:inventoryUI:state');
+ const issued=inv();assert.ok(issued.items.some(i=>i.parcelJobId===job.job.jobId));
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '901 seconds' WHERE job_id=$1",[job.job.jobId]);
+ await client.tick(16000);assert.ok(client.browser('inventory'));const expired=inv();
+ assert.ok(!expired.items.some(i=>i.parcelJobId===job.job.jobId));assert.equal(BigInt(expired.version),BigInt(issued.version)+1n);
+ assert.equal(await professionXp(c,'fixture',id),'0');
+ client.emit('regal:inventoryUI:close');await client.drain();client=null;p.position=f.pickup;
+ job=await delivery('start','docs');assert.equal(job.code,'started');
  p.position=job.job.destination;assert.equal((await delivery('finish',job.job.jobId)).code,'tooSoon');
  // Advance persisted clock only in this throwaway test database.
  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.job.jobId]);

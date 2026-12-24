@@ -35,6 +35,12 @@ with sync_playwright() as p:
         assert page.locator('#parcel-route').is_disabled()
         page.keyboard.press('Escape')
         assert page.locator('#inventory-shell').is_visible() and not page.locator('#parcel-overlay').is_visible()
+        page.locator('#slots .slot').first.click();page.locator('#parcel-info').click()
+        assert page.locator('#parcel-overlay').is_visible()
+        page.evaluate("window.events['regal:inventoryUI:state'](JSON.stringify({status:'ready',items:[],version:'2',canMove:true}))")
+        assert page.locator('#inventory-shell').is_visible() and not page.locator('#parcel-overlay').is_visible()
+        assert page.locator('#slots .slot').first.evaluate('(el)=>el===document.activeElement')
+        assert page.locator('#count').inner_text()=='0 / 100'
         assert not errors,errors;page.close()
-        print(f'{w}x{h}: Figma card geometry, confirmed address, route intent, ESC and protected parcel')
+        print(f'{w}x{h}: Figma card geometry, confirmed address, route intent, ESC, protected parcel and removal focus')
     browser.close()

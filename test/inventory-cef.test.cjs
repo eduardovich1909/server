@@ -125,3 +125,14 @@ test('sealed parcel displays info action but cannot enter backpack or ground; pe
  p.events.keydown({key:'Escape',preventDefault(){}});assert.equal(p.nodes['parcel-overlay'].hidden,true);
  action(p,1,'dragstart');action(p,2,'drop');assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:move','2',1,2]);
 });
+
+test('an authoritative removal closes an open parcel card and returns focus to the refreshed inventory',()=>{
+ const p=page(),parcel={slot:4,item:'delivery_parcel',label:'Запечатанная посылка',quantity:1,parcelJobId:'a'.repeat(32)};
+ ready(p,[water,parcel]);action(p,4,'focus');p.nodes['parcel-info'].events.click();
+ assert.equal(p.document.activeElement,p.nodes['parcel-close']);assert.equal(p.nodes['parcel-overlay'].hidden,false);
+ ready(p,[water],{version:'3'});
+ assert.equal(p.nodes['parcel-overlay'].hidden,true);assert.equal(p.nodes['inventory-shell'].hidden,false);
+ assert.equal(p.document.activeElement,p.nodes.slots.children[3]);assert.equal(p.nodes.count.textContent,'1 / 100');
+ assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:parcelCancel']);
+ action(p,1,'dragstart');action(p,4,'drop');assert.deepEqual(p.sent.at(-1),['regal:inventoryUI:move','3',1,4]);
+});
