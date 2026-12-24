@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "testing",
+  "phase": "done",
   "task": "REGAL CONSTRUCTION: HUD и E",
-  "detail": "Четыре HUD состояния и одна E в клиентском entry; проверяю полную регрессию. Нативная GTA ещё не проверена.",
-  "updatedAt": "2026-12-24T00:05:43.618Z"
+  "detail": "PR №84 в main: 403 теста, CI PostgreSQL/Node 14. Все 8 экранов + E в клиенте; далее общий закрытый тест и GTA-приёмка. Флаги закрыты.",
+  "updatedAt": "2026-12-24T00:10:59.624Z"
 }
