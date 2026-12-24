@@ -176,3 +176,66 @@ test('batch road capability is opt-in and discarded at session reset',()=>{
  f.fire('regal:auth:open');f.ready();f.reply({code:'batch',batch});f.sample.interact();f.fire(BUI+'ready');
  assert.equal(JSON.parse(f.views.at(-1).calls.at(-1)[1]).roadLayer,undefined);
 });
+
+test('native render clears an expired GPS even when HUD is unavailable, retains pending handoff until correlated result',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job:{...job,remainingSeconds:10}});f.sample();f.advance(9000);f.player.position=dropoff;
+ f.sample();f.sample.interact();const key=f.requests.at(-1)[1];
+ assert.equal(f.requests.at(-1)[0],NS+'finish');
+ f.fire(NS+'handoff',key,JSON.stringify({jobId:job.jobId,durationMs:1400}));
+ f.advance(1500);f.fire('render');assert.equal(f.blips.at(-1).destroyed,true);
+ const n=f.requests.length;f.sample.interact();assert.equal(f.requests.length,n);
+ // The server might have committed shortly before the deadline. The local
+ // estimate must not discard the matching receipt, nor manufacture a result.
+ assert.equal(f.sample(),undefined);
+ f.reply({code:'paid',receipt:{jobId:job.jobId,reward:job.reward,xp:job.xp,balanceAfter:'150'},pickup});
+ assert.equal(f.sample().kind,'paid');assert.equal(f.sample().reward,'150');
+ f.advance(4000);assert.equal(f.sample().kind,'warehouse');
+});
+
+test('confirmed batch receipt survives another address expiring before HUD or during resync, without stale next route',()=>{
+ const f=fixture();f.ready();f.reply({code:'batch',batch});f.sample.interact();f.fire(BUI+'ready');f.fire(BUI+'select',batchId,batchJobs[2].jobId);
+ f.player.position=batchJobs[2].destination;f.advance(1200);f.sample.interact();
+ const remaining={...batch,paid:1,jobs:[{...batchJobs[0],remainingSeconds:0},batchJobs[1]]};
+ f.reply({code:'paid',receipt:{jobId:batchJobs[2].jobId,reward:'100',xp:10,balanceAfter:'100'},batch:remaining});
+ const receipt=f.sample();assert.equal(receipt.kind,'paid');assert.equal(receipt.jobId,batchJobs[2].jobId);assert.equal(receipt.paid,1);
+ assert.equal(receipt.nextBatch,false);assert.equal(receipt.nextWarehouse,false);assert.equal(receipt.near,false);
+ assert.equal(f.requests.at(-1)[0],NS+'sync');
+ f.reply({code:'batch',batch:{...remaining,expired:1,jobs:[batchJobs[1]]}});
+ assert.equal(f.sample().kind,'paid');assert.equal(f.sample().nextBatch,true);
+ f.advance(4000);assert.equal(f.sample().kind,'batchSelect');assert.equal(f.sample().expired,1);
+ f.sample.interact();f.fire(BUI+'ready');assert.deepEqual(JSON.parse(f.views.at(-1).calls.at(-1)[1]).jobs.map(j=>j.jobId),[batchJobs[1].jobId]);
+});
+
+test('render expires a batch selection browser without HUD polling; no outdated address or route can be selected',()=>{
+ const f=fixture();f.ready();f.reply({code:'batch',batch:{...batch,jobs:[{...batchJobs[0],remainingSeconds:1},...batchJobs.slice(1)]}});
+ f.sample.interact();f.fire(BUI+'ready');assert.equal(f.views.at(-1).destroyed,false);
+ f.advance(1100);f.fire('render');assert.equal(f.views.at(-1).destroyed,true);
+ const count=f.requests.length;f.fire(BUI+'select',batchId,batchJobs[1].jobId);f.sample.interact();assert.equal(f.requests.length,count);
+ assert.equal(f.sample(),undefined);assert.equal(f.requests.at(-1)[0],NS+'sync');
+});
+
+test('another batch address expiring blocks E even at the selected valid address until server confirms remaining work',()=>{
+ const f=fixture();f.ready();f.reply({code:'batch',batch:{...batch,jobs:[{...batchJobs[0],remainingSeconds:2},...batchJobs.slice(1)]}});
+ f.sample.interact();f.fire(BUI+'ready');f.fire(BUI+'select',batchId,batchJobs[1].jobId);f.sample();f.player.position=batchJobs[1].destination;
+ f.advance(2100);f.fire('render');assert.equal(f.blips.at(-1).destroyed,true);
+ assert.equal(f.sample.near(),false);const n=f.requests.length;f.sample.interact();assert.equal(f.requests.length,n);
+ f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');
+ f.reply({code:'batch',batch:{...batch,expired:1,jobs:batchJobs.slice(1)}});
+ assert.equal(f.sample().jobId,batchJobs[1].jobId);
+ assert.equal(f.sample().near,true);f.sample.interact();assert.equal(f.requests.at(-1)[0],NS+'batchFinish');
+});
+
+test('confirmed receipt survives immediate shift resync but never crosses login reset',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;
+ f.sample();f.sample.interact();f.reply({code:'paid',receipt:{jobId:job.jobId,reward:job.reward,xp:job.xp,balanceAfter:'150'}});
+ f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');f.reply({code:'offShift'});
+ assert.equal(f.sample().kind,'paid');assert.equal(f.sample().nextWarehouse,false);
+ f.fire('regal:auth:open');assert.equal(f.sample(),undefined);f.ready();f.reply({code:'offShift'});assert.equal(f.sample(),undefined);
+});
+
+test('deferred inventory route cannot revive a batch with a locally expired address',()=>{
+ const f=fixture();f.ready();f.reply({code:'batch',batch});f.lock(true);f.advance(1200);
+ let route;assert.equal(f.sample.lookupParcel(batchJobs[1].jobId,(_item,choose)=>{route=choose;}),true);
+ f.reply({code:'batch',batch:{...batch,jobs:[{...batchJobs[0],remainingSeconds:0},...batchJobs.slice(1)]}});
+ assert.equal(typeof route,'function');assert.equal(route(),false);assert.equal(f.blips.length,0);
+});
