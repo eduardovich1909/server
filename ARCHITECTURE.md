@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: закрытый native browser owner
+
+`dealer-ui-client.js` владеет единственным browser и использует общую модальную блокировку через переданный exclusive focus, E остаётся общему арбитру. Explicit interaction у выбранной подтверждённой точки, known receipt/unknown recovery можно открыть тем же действием без новой покупки. Exact handle DOM-ready, свежая 32hex browser generation, ready timeout, строгая последовательность id, текущие focus/position/health/identity и последние видимые terms (TTL только сокращается). В CEF только DTO без токенов; rejected только при достоверном false native bridge, при неизвестной отправке close/read-recovery, никогда повтор buy/ack. Пассивный sample каждые 200 ms, без auto-open; close освобождает собственный lock/cursor, не чужой. Не включён в bundle/boot; реальный GTA lifecycle не проверен.
+
+
 ## Автосалон: закрытый CEF
 
 `view.js` — без DOM/remote, строгие DTO, локальное перемещение по server rows, замороженный tuple подтверждения, monotonic cap TTL (снимок не продлевает локальный deadline), одно pending UI command до валидного нового состояния либо коррелированного not-sent rejection. Неподтверждённый или повреждённый snapshot не разблокирует действие, close не ack. `app.js` подписан на scoped bind(gen), state(gen,raw), rejected(gen,id); ready(gen), command(gen,id,action[,model]), close(gen) только явные действия, 200 ms bounded repaint без повторных мутаций. Gen не credential и не доказательство авторизации; будущий native owner должен выдать его только exact browserDomReady, проверять текущий browser, generation, focus, selected, параметры/состояние; no retry when send unknown. Не зарегистрирован в entry/bundle; false.
