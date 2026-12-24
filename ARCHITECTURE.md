@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Автосалон: закрытый CEF
+
+`view.js` — без DOM/remote, строгие DTO, локальное перемещение по server rows, замороженный tuple подтверждения, monotonic cap TTL (снимок не продлевает локальный deadline), одно pending UI command до валидного нового состояния либо коррелированного not-sent rejection. Неподтверждённый или повреждённый snapshot не разблокирует действие, close не ack. `app.js` подписан на scoped bind(gen), state(gen,raw), rejected(gen,id); ready(gen), command(gen,id,action[,model]), close(gen) только явные действия, 200 ms bounded repaint без повторных мутаций. Gen не credential и не доказательство авторизации; будущий native owner должен выдать его только exact browserDomReady, проверять текущий browser, generation, focus, selected, параметры/состояние; no retry when send unknown. Не зарегистрирован в entry/bundle; false.
+
 ## Автосалон: восстановление на native клиенте
 
 Явный open (lazy schema prepare) с recoveryRequired закрывает поколение и запускает SELECT-only recover, без попытки новой покупки. Отказ recoveryRequired на buy снимает лишь этот exact intent; неизвестный buy остаётся exact settle. PendingReceipt валидируется по полной DTO и scoped correlation, скрытый receiptToken используется только explicit acknowledge в живом trusted focus; dismiss снимает лишь ошибку. Close сохраняет pending recover/ack/read, смена identity очищает представление; server pending переживает restart. Unknown ack (throw/timeout/invalid) инициирует максимум три чтения, ручной retryRecovery после лимита; same pending требует явного ack снова, none разрешает новый явный open, другая pending — отображение её собственной DTO. При одинаковом токене меняющиеся поля отказ. Никаких автоматических ack, buy, credentials, UI/boot или мутаций в render.

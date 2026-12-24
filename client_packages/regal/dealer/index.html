@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Автосалон</title>
+<link rel="stylesheet" href="../characters/fonts.css">
+<link rel="stylesheet" href="../theme-cinematic.css">
+<link rel="stylesheet" href="style.css">
+<script src="view.js" defer></script><script src="app.js" defer></script>
+</head>
+<body>
+<main id="shop" role="dialog" aria-modal="true" aria-labelledby="dealer-title" hidden>
+  <header class="panel masthead">
+    <p class="eyebrow">АВТОСАЛОН</p>
+    <h1 id="dealer-title"></h1>
+  </header>
+  <button type="button" class="close" id="close"><span>ESC</span> Закрыть</button>
+  <section class="panel selection" id="selection" aria-labelledby="vehicle" hidden>
+    <p class="eyebrow">АВТОМОБИЛЬ</p>
+    <h2 id="vehicle"></h2>
+    <div class="navigation" role="group" aria-label="Выбор автомобиля">
+      <button id="prev" type="button" aria-label="Предыдущий автомобиль">‹</button>
+      <output id="index" aria-live="polite"></output>
+      <button id="next" type="button" aria-label="Следующий автомобиль">›</button>
+    </div>
+  </section>
+  <section class="panel details" id="details" aria-labelledby="state-title" aria-live="polite">
+    <h2 id="state-title"></h2>
+    <p class="model" id="state-model" hidden></p>
+    <p class="price" id="price" hidden></p>
+    <p class="balance" id="balance" hidden></p>
+    <p class="lifetime" id="lifetime" aria-live="off" hidden></p>
+    <p class="note" id="note" hidden></p>
+    <button id="primary" type="button" class="primary" hidden></button>
+    <button id="secondary" type="button" hidden>Отмена</button>
+  </section>
+</main>
+</body>
+</html>
