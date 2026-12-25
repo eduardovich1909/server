@@ -17,7 +17,7 @@ function options(env,config){
   }catch(_err){return null;}
 }
 
-function install(mp,{bay:configuredBay,getStore,getContext,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership}){
+function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership}){
   const bay=normalizeBay(configuredBay);
   if(!bay)throw new TypeError('Invalid garage bay');
   const requests=new WeakMap(),actors=new WeakMap(),opens=new WeakMap();
@@ -42,7 +42,8 @@ function install(mp,{bay:configuredBay,getStore,getContext,now=Date.now,createAd
   const lifecycle=createLifecycle({
     // handle() gets past lazy initialization before handing a claim here.
     query:async(...a)=>(await connection()).query(...a)
-  },{...adapter,isCurrent:claim=>!!resolvePlayer(claim)});
+  },{...adapter,isCurrent:claim=>!!resolvePlayer(claim),
+    isSelected:(player,identity)=>typeof getIdentity==='function'&&getIdentity(player)===identity});
 
   async function handle(action,player,args){
     if(args.length!==2)return;
@@ -93,7 +94,14 @@ function install(mp,{bay:configuredBay,getStore,getContext,now=Date.now,createAd
   mp.events.add(NS+'spawn',(p,...args)=>handle('spawn',p,args));
   mp.events.add(NS+'return',(p,...args)=>handle('returnVehicle',p,args));
   mp.events.add('playerQuit',p=>{requests.delete(p);opens.delete(p);});
-  return {showPoint};
+  // Private API only, not a remote, timer or player-visible field.
+  function observeDriver(player){
+    try{
+      const identity=typeof getIdentity==='function'?getIdentity(player):null;
+      return identity?lifecycle.observeDriver(player,identity):null;
+    }catch(_err){return null;}
+  }
+  return {showPoint,observeDriver};
 }
 
 module.exports={options,install};

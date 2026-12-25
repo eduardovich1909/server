@@ -5,6 +5,8 @@ const KIOSK_RADIUS=4;
 const SLOT_RADIUS=3;
 const VEHICLE_CLEARANCE=5;
 const PLAYER_CLEARANCE=3;
+const sameModel=(actual,expected)=>Number.isInteger(actual)&&actual>=-2147483648&&actual<=4294967295&&
+  Number.isInteger(expected)&&expected>=-2147483648&&expected<=4294967295&&(actual>>>0)===(expected>>>0);
 
 function snapshot(point,dimension){
   return Object.freeze({x:point?.x,y:point?.y,z:point?.z,dimension});
@@ -62,11 +64,29 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
       const entity=pool.new(hash,point,{heading,dimension});
       const id=entity?.id;
       if(!Number.isSafeInteger(id)||id<0)return undefined;
-      const record={id,entity,owner:claim.owner,characterId:claim.characterId};
+      const record={id,entity,model:hash,vehicleId:vehicle.id,owner:claim.owner,characterId:claim.characterId};
       if(status(record)!=='present')return undefined; // Creation could have occurred.
       const handle=Object.freeze({});
       handles.set(handle,record);
       return handle;
+    },
+    // Independent of the one-shot kiosk request: called only by the private
+    // lifecycle observer after verifying the current selected identity.
+    readDriver(handle,claim,player){
+      try{
+        const record=handles.get(handle);
+        if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||
+          record.vehicleId!==claim.id||status(record)!=='present')return null;
+        const {entity}=record;
+        if(!player||!Number.isFinite(player.health)||player.health<=0||player.vehicle!==entity||
+          player.seat!==0||entity.getOccupant(0)!==player||!sameModel(entity.model,record.model))return null;
+        const dimension=entity.dimension,position=snapshot(entity.position,dimension);
+        if(![position.x,position.y,position.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||
+          !isWithin(snapshot(player.position,player.dimension),position,5))return null;
+        if(status(record)!=='present'||player.vehicle!==entity||player.seat!==0||entity.getOccupant(0)!==player||
+          !sameModel(entity.model,record.model)||entity.dimension!==dimension||player.dimension!==dimension)return null;
+        return Object.freeze({position:Object.freeze({x:position.x,y:position.y,z:position.z}),dimension});
+      }catch(_err){return null;}
     },
     destroy(handle,claim){
       const record=handles.get(handle);

@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: native observe личного транспорта
+
+Private garage observation + отдельный bounded movement sampler готовы, без timer/fuel mutation/remote. Далее explicit approved profile (capacity/initial/consumption), reset events и closed server pulse, operation keys/recovery + zero engine policy только после подтверждения API/калибровки GTA. Без подтверждённых ставок вместо выдуманного игрового расхода продолжать независимую серверную atomic paid refuel основу с explicit station tariff и cash ledger; native activation ждёт реальных параметров.
+
 ## P3: топливо личного транспорта
 
 Внутренний durable домен fuel 57: explicit init/read/consume, historical replay, owner scoped, без автоматического заполнения. PGlite и отдельный opt-in real PostgreSQL CI; не активируется. Далее audited native owned vehicle identity/lifecycle/driver telemetry, explicit model capacity/rates, атомарная платная заправка с cash ledger, Figma-first HUD/помпа; цены и реальные координаты пока не подтверждены. Fleeca следующий независимый приоритет при блокере.

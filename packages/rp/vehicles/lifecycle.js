@@ -4,7 +4,7 @@ const {readOwned}=require('./ownership');
 
 // One instance per dedicated world process; never recreate it while its native
 // entities survive. Only a paired adapter can attest creation or removal.
-function createLifecycle(store,{isCurrent,spawn,destroy,limit=128}){
+function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,isSelected,limit=128}){
   if(typeof isCurrent!=='function'||typeof spawn!=='function'||typeof destroy!=='function'||
     !Number.isSafeInteger(limit)||limit<1)throw new TypeError('Invalid vehicle lifecycle adapter');
   const entries=new Map();
@@ -31,6 +31,23 @@ function createLifecycle(store,{isCurrent,spawn,destroy,limit=128}){
       if(!entry)return 'stored';
       if(entry.owner!==owner||entry.characterId!==characterId||entry.state==='uncertain')return 'unavailable';
       return entry.state==='active'?'active':'busy';
+    },
+    // This is private and synchronous. Ownership was confirmed on spawn;
+    // no repeated DB read or kiosk/session claim is needed for observation.
+    // Transfers are not implemented; a future transfer must retire the entry.
+    observeDriver(player,identity){
+      try{
+        if(typeof isSelected!=='function'||typeof readDriver!=='function'||!identity||!isSelected(player,identity))return null;
+        let found=null;
+        for(const [id,entry] of entries){
+          if(entry.state!=='active'||entry.owner!==identity.owner||entry.characterId!==identity.characterId)continue;
+          const state=readDriver(entry.handle,{owner:entry.owner,characterId:entry.characterId,id},player);
+          if(!state)continue;
+          if(found)return null; // contradictory adapter observations
+          found=Object.freeze({identity,vehicleId:id,generation:entry.handle,position:state.position,dimension:state.dimension});
+        }
+        return found&&isSelected(player,identity)?found:null;
+      }catch(_err){return null;}
     },
     spawn:claim=>authorize(claim,async(p,vehicle)=>{
       const entry=entries.get(vehicle.id);
