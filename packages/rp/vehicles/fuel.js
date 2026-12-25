@@ -112,6 +112,19 @@ function refuelCost(quantityMl,pricePerLitre){
   if(numerator%1000n!==0n||numerator/1000n>MAX_CASH)return null;
   return (numerator/1000n).toString();
 }
+// An exact display/slider bound, not a reservation or authorization. Use a
+// trusted tank snapshot and canonical cash balance; zero is non-payable.
+function refuelBounds(headroomMl,pricePerLitre,balance){
+  if(!ml(headroomMl,0)||!positiveCash(pricePerLitre)||!(balance==='0'||positiveCash(balance)))return null;
+  const price=BigInt(pricePerLitre);
+  let a=1000n,b=price;
+  while(b!==0n){const r=a%b;a=b;b=r;}
+  const step=1000n/a,budget=BigInt(balance)*1000n/price;
+  const headroom=BigInt(headroomMl),limit=budget<headroom?budget:headroom;
+  const quantity=limit/step*step,maxQuantityMl=Number(quantity);
+  return {headroomMl,stepMl:Number(step),maxQuantityMl,maxCost:(quantity*price/1000n).toString(),
+    full:quantity>0n&&quantity===headroom};
+}
 function refuelTerms(input){
   if(!validClaim(input)||!ml(input.quantityMl,1)||
     typeof input.stationId!=='string'||!/^[a-z][a-z0-9_.:-]{0,47}$/.test(input.stationId)||/\s/.test(input.stationId)||
@@ -213,4 +226,4 @@ async function refuelAt(c,input,current){
     })},input);
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
 }
-module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel,refuelCost,refuelAt,readRefuelReceipt};
+module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel,refuelCost,refuelBounds,refuelAt,readRefuelReceipt};
