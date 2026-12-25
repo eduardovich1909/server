@@ -1,0 +1,200 @@
+'use strict';
+// Explicit private native lifecycle only: no new remotes, NPC spawning,
+// actual clock/profile, focus system, automatic payment or gameplay boot.
+const {createFleecaAccess}=require('./fleeca-access');
+const {createBankReadSession}=require('./fleeca-bank-read');
+const {createOpeningQuotes}=require('./fleeca-opening-quotes');
+const {readCardOpeningReceipt}=require('./fleeca');
+const installed=new WeakSet();
+// Bounded per native event bus, retained across host disposal/reinstall in
+// the same process. Never evict unresolved payments or infer failure by time.
+const unresolvedByEvents=new WeakMap(),MAX_UNRESOLVED=64;
+const object=p=>p!==null&&typeof p==='object';
+const id=v=>Number.isSafeInteger(v)&&v>=0;
+const key=v=>typeof v==='string'&&/^bank:open:[0-9a-f]{32}$/.test(v)&&v.length===42;
+const scope=i=>object(i)&&typeof i.owner==='string'&&i.owner.length>=1&&i.owner.length<=128&&
+  typeof i.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(i.characterId)&&!/\s/.test(i.characterId)&&Number(i.characterId)<=2147483647;
+const validPool=p=>p&&typeof p.at==='function'&&typeof p.exists==='function';
+function createNativeFleecaHost(mp,config={}){
+  const {db,locations,getSelectedIdentity,getAccessLease,canUseFleeca,getBranchNpc,readGameTime,getPolicy,getOpeningConsent,nativeReadAccepted}=config;
+  const events=mp?.events,players=mp?.players,peds=mp?.peds;
+  if(nativeReadAccepted!==true||!events||typeof events.add!=='function'||typeof events.remove!=='function'||installed.has(events)||
+    !validPool(players)||!validPool(peds)||[getSelectedIdentity,getAccessLease,canUseFleeca,getBranchNpc,readGameTime,getPolicy,getOpeningConsent].some(f=>typeof f!=='function'))
+    throw TypeError('Missing accepted native Fleeca contract');
+  let active=true;
+  let unresolved=unresolvedByEvents.get(events);
+  if(!unresolved){unresolved=new Map();unresolvedByEvents.set(events,unresolved);}
+  const sessions=new WeakMap(),revokedLeases=new WeakSet(),transition=new WeakSet(),dead=new WeakSet(),retired=new WeakSet();
+  const pending=new WeakMap(),actors=new Set();
+  function selected(p){
+    try{
+      if(!active||!object(p)||transition.has(p)||dead.has(p)||retired.has(p)||!id(p.id)||
+        players.at(p.id)!==p||players.exists(p)!==true||!Number.isFinite(p.health)||p.health<=0)return null;
+      const identity=getSelectedIdentity(p);return scope(identity)?identity:null;
+    }catch(_){return null;}
+  }
+  function observe(p){
+    try{
+      const identity=selected(p);if(!identity||p.vehicle)return null;
+      const lease=getAccessLease(p);
+      if(!object(lease)||revokedLeases.has(lease)||lease.identity!==identity||typeof lease.siteId!=='string'||
+        canUseFleeca(p,lease,identity)!==true)return null;
+      return {identity,lease,owner:identity.owner,characterId:identity.characterId};
+    }catch(_){return null;}
+  }
+  // The configured NPC registry resolves a real native entity, not supplied
+  // coordinates or a client ID. Match both the server pool object and presence.
+  function readBranchNpc(siteId){
+    try{
+      const ped=getBranchNpc(siteId);
+      if(!object(ped)||!id(ped.id)||peds.at(ped.id)!==ped||peds.exists(ped)!==true)return null;
+      return {entity:ped,position:ped.position,dimension:ped.dimension};
+    }catch(_){return null;}
+  }
+  const access=createFleecaAccess({locations,getSelectedIdentity:p=>observe(p)?.identity,readGameTime,readBranchNpc});
+  function clear(p,block){
+    const s=sessions.get(p);
+    if(s&&block)revokedLeases.add(s.lease);
+    sessions.delete(p);access.invalidate(p);bank.invalidate(p);opening.invalidate(p);
+    return !!s;
+  }
+  function consent(p,s){
+    try{
+      const proof=getOpeningConsent(p,s.quote,s.lease,s.identity);
+      return object(proof)&&proof.operationKey===s.quote.operationKey?proof:null;
+    }catch(_){return null;}
+  }
+  function current(p){
+    const s=sessions.get(p);if(!s)return null;
+    const a=observe(p);
+    if(!a||a.identity!==s.identity||a.lease!==s.lease||a.owner!==s.owner||a.characterId!==s.characterId||
+      !s.bound.current()||s.consent&&consent(p,s)!==s.consent){clear(p,true);return null;}
+    return s;
+  }
+  const childConfig={db,locations,getSelectedIdentity:p=>current(p)?.identity,readGameTime,readBranchNpc};
+  const bank=createBankReadSession(childConfig),opening=createOpeningQuotes({...childConfig,getPolicy});
+  const actor=i=>JSON.stringify([i.owner,i.characterId]);
+  function busy(p,i){return pending.has(p)||actors.has(actor(i))||actors.size>=4;}
+  function begin(p,siteId,mode){
+    // An observed stale lease is revoked permanently; deliberately switching
+    // mode under the same still-current lease invalidates both old children.
+    current(p);
+    const a=observe(p);if(!a||a.lease.siteId!==siteId)return {code:'denied'};
+    if(busy(p,a))return {code:'busy'};
+    clear(p,false);
+    const bound=access.bind(p,siteId,mode==='opening'?'open-card':'account-access');
+    if(!bound)return {code:'denied'};
+    const s={...a,bound,mode,siteId,quote:null,consent:null,outcome:null};sessions.set(p,s);
+    return {code:'ready',s};
+  }
+  async function run(p,i,fn){
+    if(busy(p,i))return {code:'busy'};
+    const a=actor(i),entry={revoked:false};pending.set(p,entry);actors.add(a);
+    try{return await fn(entry);}
+    finally{pending.delete(p);actors.delete(a);}
+  }
+  async function openBank(p,siteId,...extra){
+    if(extra.length||!object(p)||typeof siteId!=='string')return {code:'invalid'};
+    const result=begin(p,siteId,'read');if(!result.s)return result;
+    const s=result.s;
+    return run(p,s,async()=>{
+      const read=await bank.open(p,siteId);
+      return current(p)===s?read:{code:'unknown'};
+    });
+  }
+  async function pageBank(p,nextToken,...extra){
+    if(extra.length||!object(p))return {code:'invalid'};
+    const s=current(p);if(!s||s.mode!=='read')return {code:'denied'};
+    return run(p,s,async()=>{
+      const read=await bank.page(p,nextToken);
+      return current(p)===s?read:{code:'unknown'};
+    });
+  }
+  function issueOpening(p,siteId,tariff,...extra){
+    if(extra.length||!object(p)||typeof siteId!=='string'||!['standard','premium','luxury'].includes(tariff))return {code:'invalid'};
+    const identity=selected(p);
+    if(!identity)return {code:'denied'};
+    const lock=unresolved.get(actor(identity));
+    if(lock)return {code:'recoveryRequired',operationKey:lock.operationKey};
+    if(unresolved.size>=MAX_UNRESOLVED)return {code:'busy'};
+    const result=begin(p,siteId,'opening');if(!result.s)return result;
+    const s=result.s,quote=opening.issue(p,siteId,tariff);
+    if(current(p)!==s)return {code:'denied'};
+    if(quote.code==='quoted')s.quote=quote;
+    return quote;
+  }
+  async function payOpening(p,operationKey,...extra){
+    if(extra.length||!object(p)||!key(operationKey))return {code:'invalid'};
+    const s=current(p);
+    if(!s||s.mode!=='opening'||!s.quote||s.quote.operationKey!==operationKey)return {code:'denied'};
+    if(busy(p,s))return {code:'busy'};
+    const a=actor(s),lock=unresolved.get(a);
+    if(lock)return lock.operationKey===operationKey?{code:'unknown'}:{code:'recoveryRequired',operationKey:lock.operationKey};
+    if(s.outcome)return ['opened','replayed'].includes(s.outcome.code)?{code:'replayed',receipt:s.outcome.receipt}:s.outcome;
+    if(unresolved.size>=MAX_UNRESOLVED)return {code:'busy'};
+    const proof=consent(p,s);if(!proof)return {code:'denied'};
+    s.consent=proof;
+    try{
+      return await run(p,s,async()=>{
+        // Reserve before the await so a replacement lease/host cannot
+        // start another attempt while an outcome might be ambiguous.
+        const entry={operationKey};unresolved.set(a,entry);
+        try{
+          const result=await opening.pay(p,operationKey);
+          const outcome=result.code==='denied'||current(p)===s?result:{code:'unknown'};
+          if(outcome.code!=='unknown'){
+            if(unresolved.get(a)===entry)unresolved.delete(a);
+            if(outcome.code!=='busy')s.outcome=Object.freeze({...outcome,...(outcome.receipt?{receipt:Object.freeze({...outcome.receipt})}:{})});
+          }
+          return outcome;
+        }catch(_){return {code:'unknown'};}
+      });
+    }finally{if(sessions.get(p)===s)s.consent=null;}
+  }
+  // Recovery is intentionally independent of a branch/focus lease and does
+  // not execute payment. It still requires the exact live selected identity.
+  async function recoverOpening(p,operationKey,...extra){
+    if(extra.length||!object(p)||!key(operationKey))return {code:'invalid'};
+    const identity=selected(p);if(!identity)return {code:'denied'};
+    const owner=identity.owner,characterId=identity.characterId,a=actor(identity),lock=unresolved.get(a);
+    if(lock&&lock.operationKey!==operationKey)return {code:'recoveryRequired',operationKey:lock.operationKey};
+    return run(p,identity,async entry=>{
+      try{
+        const receipt=await readCardOpeningReceipt(db,{owner,characterId,operationKey}),after=selected(p);
+        if(!entry.revoked&&after===identity&&after.owner===owner&&after.characterId===characterId&&receipt){
+          // Exact read-only evidence settles the lock; a missing receipt,
+          // stale identity or unreadable DB never authorizes retry.
+          if(lock&&unresolved.get(a)===lock)unresolved.delete(a);
+          const s=sessions.get(p);
+          if(s&&s.identity===identity&&s.quote?.operationKey===operationKey)
+            s.outcome=Object.freeze({code:'replayed',receipt:Object.freeze({...receipt})});
+          return {code:'settled',receipt};
+        }
+        return {code:'unknown'};
+      }catch(_){return {code:'unknown'};}
+    });
+  }
+  function invalidateAccess(p,lease){
+    if(!active||!object(p)||!object(lease))return false;
+    const s=sessions.get(p);if(!s||s.lease!==lease)return false;
+    return clear(p,true);
+  }
+  function invalidate(p){
+    if(!active||!object(p))return;
+    const work=pending.get(p);if(work)work.revoked=true;
+    try{const lease=getAccessLease(p);if(object(lease))revokedLeases.add(lease);}catch(_){}
+    clear(p,true);
+  }
+  function start(p){if(active&&object(p)){transition.add(p);invalidate(p);}}
+  function finish(p){if(active&&object(p)){transition.delete(p);invalidate(p);}}
+  function death(p){if(active&&object(p)){dead.add(p);invalidate(p);}}
+  function spawn(p){if(active&&object(p)){dead.delete(p);transition.delete(p);invalidate(p);}}
+  function quit(p){if(active&&object(p)){retired.add(p);invalidate(p);}}
+  const handlers=[['playerStartEnterVehicle',start],['playerStartExitVehicle',start],['playerEnterVehicle',finish],
+    ['playerExitVehicle',finish],['playerDeath',death],['playerSpawn',spawn],['playerQuit',quit]],registered=[];
+  function dispose(){if(!active)return;active=false;for(const [name,fn] of registered)try{events.remove(name,fn);}catch(_){}installed.delete(events);}
+  installed.add(events);
+  try{for(const [name,fn] of handlers){registered.push([name,fn]);events.add(name,fn);}}catch(err){dispose();throw err;}
+  return Object.freeze({openBank,pageBank,issueOpening,payOpening,recoverOpening,invalidateAccess,invalidate,dispose});
+}
+module.exports={createNativeFleecaHost};

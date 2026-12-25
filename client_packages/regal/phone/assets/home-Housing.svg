@@ -1,0 +1,15 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="56" height="56" viewBox="0 0 56 56" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="housing">
+<path id="Vector" d="M43.25 0.25H12.75C5.84644 0.25 0.25 5.84644 0.25 12.75V43.25C0.25 50.1536 5.84644 55.75 12.75 55.75H43.25C50.1536 55.75 55.75 50.1536 55.75 43.25V12.75C55.75 5.84644 50.1536 0.25 43.25 0.25Z" fill="url(#paint0_linear_0_94)" stroke-width="0.5" stroke="#858C96"/>
+<path id="Vector_2" d="M4 13C4 7.5 8 4 13.5 4H42.5C48 4 52 8 52 13.5" stroke-width="0.5" stroke-linecap="round" stroke="white" stroke-opacity="0.55"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_94" x1="4" y1="-1.35037e-06" x2="49" y2="56" gradientUnits="userSpaceOnUse">
+<stop stop-color="#EEF0F2"/>
+<stop offset="0.3" stop-color="#B8BEC5"/>
+<stop offset="0.58" stop-color="#858D98"/>
+<stop offset="0.82" stop-color="#555E6A"/>
+<stop offset="1" stop-color="#79828E"/>
+</linearGradient>
+</defs>
+</svg>

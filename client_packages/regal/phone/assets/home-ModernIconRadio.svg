@@ -1,0 +1,21 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="60" height="60" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Modern icon / radio" clip-path="url(#clip0_0_35)">
+<path id="Vector" d="M45 0H15C6.71573 0 0 6.71573 0 15V45C0 53.2843 6.71573 60 15 60H45C53.2843 60 60 53.2843 60 45V15C60 6.71573 53.2843 0 45 0Z" fill="url(#paint0_linear_0_35)"/>
+<path id="Vector_2" d="M15.05 0.65H44.95C52.9029 0.65 59.35 7.0971 59.35 15.05V44.95C59.35 52.9029 52.9029 59.35 44.95 59.35H15.05C7.0971 59.35 0.65 52.9029 0.65 44.95V15.05C0.65 7.0971 7.0971 0.65 15.05 0.65Z" stroke-width="1.1" stroke="white" stroke-opacity="0.29"/>
+<path id="Vector_3" opacity="0.11" d="M30 52C42.1503 52 52 42.1503 52 30C52 17.8497 42.1503 8 30 8C17.8497 8 8 17.8497 8 30C8 42.1503 17.8497 52 30 52Z" fill="white"/>
+<g id="Group">
+<path id="Vector_4" d="M30 35C32.7614 35 35 32.7614 35 30C35 27.2386 32.7614 25 30 25C27.2386 25 25 27.2386 25 30C25 32.7614 27.2386 35 30 35Z" fill="white"/>
+<path id="Vector_5" d="M21 21C19.8148 22.18 18.8743 23.5825 18.2326 25.127C17.5908 26.6715 17.2605 28.3275 17.2605 30C17.2605 31.6725 17.5908 33.3285 18.2326 34.873C18.8743 36.4175 19.8148 37.82 21 39M39 21C40.1852 22.18 41.1257 23.5825 41.7674 25.127C42.4092 26.6715 42.7395 28.3275 42.7395 30C42.7395 31.6725 42.4092 33.3285 41.7674 34.873C41.1257 36.4175 40.1852 37.82 39 39" stroke-width="3.7" stroke-linecap="round" stroke="white"/>
+<path id="Vector_6" opacity="0.95" d="M14 14C11.8956 16.0993 10.226 18.5932 9.08678 21.3387C7.94759 24.0842 7.3612 27.0275 7.3612 30C7.3612 32.9725 7.94759 35.9158 9.08678 38.6613C10.226 41.4068 11.8956 43.9007 14 46M46 14C48.1044 16.0993 49.774 18.5932 50.9132 21.3387C52.0524 24.0842 52.6388 27.0275 52.6388 30C52.6388 32.9725 52.0524 35.9158 50.9132 38.6613C49.774 41.4068 48.1044 43.9007 46 46" stroke-width="3.2" stroke-linecap="round" stroke="white"/>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_35" x1="0" y1="0" x2="15" y2="60" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FB87A4"/>
+<stop offset="1" stop-color="#E13063"/>
+</linearGradient>
+<clipPath id="clip0_0_35">
+<rect width="60" height="60" fill="white"/>
+</clipPath>
+</defs>
+</svg>

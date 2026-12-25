@@ -1,0 +1,21 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="60" height="60" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Modern icon / tariff" clip-path="url(#clip0_0_77)">
+<path id="Vector" d="M45 0H15C6.71573 0 0 6.71573 0 15V45C0 53.2843 6.71573 60 15 60H45C53.2843 60 60 53.2843 60 45V15C60 6.71573 53.2843 0 45 0Z" fill="url(#paint0_linear_0_77)"/>
+<path id="Vector_2" d="M15.05 0.65H44.95C52.9029 0.65 59.35 7.0971 59.35 15.05V44.95C59.35 52.9029 52.9029 59.35 44.95 59.35H15.05C7.0971 59.35 0.65 52.9029 0.65 44.95V15.05C0.65 7.0971 7.0971 0.65 15.05 0.65Z" stroke-width="1.1" stroke="white" stroke-opacity="0.29"/>
+<g id="Group">
+<path id="Vector_3" opacity="0.65" d="M18 37.5C18 35.567 16.433 34 14.5 34C12.567 34 11 35.567 11 37.5V43.5C11 45.433 12.567 47 14.5 47C16.433 47 18 45.433 18 43.5V37.5Z" fill="white"/>
+<path id="Vector_4" opacity="0.78" d="M28.5 30.5C28.5 28.567 26.933 27 25 27C23.067 27 21.5 28.567 21.5 30.5V43.5C21.5 45.433 23.067 47 25 47C26.933 47 28.5 45.433 28.5 43.5V30.5Z" fill="white"/>
+<path id="Vector_5" opacity="0.9" d="M39 22.5C39 20.567 37.433 19 35.5 19C33.567 19 32 20.567 32 22.5V43.5C32 45.433 33.567 47 35.5 47C37.433 47 39 45.433 39 43.5V22.5Z" fill="white"/>
+<path id="Vector_6" d="M49.5 14.5C49.5 12.567 47.933 11 46 11C44.067 11 42.5 12.567 42.5 14.5V43.5C42.5 45.433 44.067 47 46 47C47.933 47 49.5 45.433 49.5 43.5V14.5Z" fill="white"/>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_77" x1="0" y1="0" x2="15" y2="60" gradientUnits="userSpaceOnUse">
+<stop stop-color="#64DFDE"/>
+<stop offset="1" stop-color="#127C9B"/>
+</linearGradient>
+<clipPath id="clip0_0_77">
+<rect width="60" height="60" fill="white"/>
+</clipPath>
+</defs>
+</svg>

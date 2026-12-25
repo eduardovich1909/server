@@ -1,0 +1,21 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="60" height="60" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Modern icon / driver" clip-path="url(#clip0_0_43)">
+<path id="Vector" d="M45 0H15C6.71573 0 0 6.71573 0 15V45C0 53.2843 6.71573 60 15 60H45C53.2843 60 60 53.2843 60 45V15C60 6.71573 53.2843 0 45 0Z" fill="url(#paint0_linear_0_43)"/>
+<path id="Vector_2" d="M15.05 0.65H44.95C52.9029 0.65 59.35 7.0971 59.35 15.05V44.95C59.35 52.9029 52.9029 59.35 44.95 59.35H15.05C7.0971 59.35 0.65 52.9029 0.65 44.95V15.05C0.65 7.0971 7.0971 0.65 15.05 0.65Z" stroke-width="1.1" stroke="white" stroke-opacity="0.29"/>
+<path id="Vector_3" d="M35 11H25C23.3431 11 22 12.3431 22 14V15C22 16.6569 23.3431 18 25 18H35C36.6569 18 38 16.6569 38 15V14C38 12.3431 36.6569 11 35 11Z" fill="#543A11"/>
+<path id="Vector_4" d="M16 19C17.3 15.6 19.3 14 23 14H37C40.7 14 42.7 15.6 44 19L49 30V45C49 45.7956 48.6839 46.5587 48.1213 47.1213C47.5587 47.6839 46.7957 48 46 48H43C42.2044 48 41.4413 47.6839 40.8787 47.1213C40.3161 46.5587 40 45.7956 40 45V43H20V45C20 45.7956 19.6839 46.5587 19.1213 47.1213C18.5587 47.6839 17.7956 48 17 48H14C13.2044 48 12.4413 47.6839 11.8787 47.1213C11.3161 46.5587 11 45.7956 11 45V30L16 19Z" fill="#3C2E1E"/>
+<path id="Vector_5" d="M19 20H41L45 29H15L19 20Z" fill="#F9E2A1"/>
+<path id="Vector_6" d="M21.5 32H16.5C15.1193 32 14 33.1193 14 34.5C14 35.8807 15.1193 37 16.5 37H21.5C22.8807 37 24 35.8807 24 34.5C24 33.1193 22.8807 32 21.5 32Z" fill="white"/>
+<path id="Vector_7" d="M43.5 32H38.5C37.1193 32 36 33.1193 36 34.5C36 35.8807 37.1193 37 38.5 37H43.5C44.8807 37 46 35.8807 46 34.5C46 33.1193 44.8807 32 43.5 32Z" fill="white"/>
+<path id="Vector_8" d="M34 39H26C25.4477 39 25 39.4477 25 40C25 40.5523 25.4477 41 26 41H34C34.5523 41 35 40.5523 35 40C35 39.4477 34.5523 39 34 39Z" fill="#F6B83D"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_43" x1="0" y1="0" x2="15" y2="60" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FFE087"/>
+<stop offset="1" stop-color="#E39B19"/>
+</linearGradient>
+<clipPath id="clip0_0_43">
+<rect width="60" height="60" fill="white"/>
+</clipPath>
+</defs>
+</svg>
