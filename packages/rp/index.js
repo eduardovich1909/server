@@ -157,6 +157,11 @@ if(testUrl) {
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;
+    if(process.env.REGAL_CASH_HUD_ENABLED==='1')try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      if(!require('./economy/cash-snapshot').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity}))
+        throw new Error('Cash snapshot profile not ready');
+    }catch(_){console.warn('[Regal] Баланс HUD выключен: нужен закрытый профиль.');}
     let sharedActivities;
     if(jobsRequested&&schoolRequested&&process.env.REGAL_SHARED_ACTIVITIES_ENABLED==='1')try{
       const combined=require('./vehicles/shared-activities');

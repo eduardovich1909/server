@@ -11,3 +11,7 @@
 - Проверки охватывают PGlite и настоящую PostgreSQL: гонка повторного начисления, два списания с одного остатка, конфликт глобального ключа, отсутствие частичной операции и повторное подключение. Запуск настоящей PostgreSQL только на новой одноразовой loopback-базе `regal_test` через `REGAL_DISPOSABLE_CASH_PG_URL`.
 
 Не подключены игровые выплаты, покупки, HUD наличных, банк, наличные переводы и любые изменения живого сервера. Следом: серверная цена и атомарная покупка автомобиля; цену не брать с CEF.
+
+## Закрытый снимок для HUD
+
+При явном `REGAL_CASH_HUD_ENABLED=1` и private authenticated regal_test (не QA) событие `regal:cash:request(requestId)` принимает ровно один ID формата [a-zA-Z0-9_.:-]{1,64}. Ответ `regal:cash:result(requestId,json)`: `{"kind":"balance","amount":"0"}` либо `{"kind":"unavailable"}`. Ноль только по подтверждённому чтению существующей записи персонажа; нет суммы при unknown. Не эхо owner/character и не принимать их от клиента. Shared lazy prepare существующей migration 47; max 4 concurrent, один pending на player/character, 5s cooldown, drop stale/overload/disconnected/≥8s. Stable selectedIdentity reference привязана к серверной сессии. Никаких cash writes, new ledger или CEF. Release flag false; далее native bridge и HUD.
