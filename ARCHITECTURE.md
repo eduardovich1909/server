@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Двенадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): private native host composes exact selected owner, actual player/NPC pool, site/focus/consent and existing paid opening/read; bounded unresolved actor/key lock persists through same-process lease/host replacement until exact receipt read, not restart durable. [АЗС](client_packages/regal/refuel/README.md): approved A private presenter/bridge, exact typed quote/revision/payment, no repeat while uncertain, closed same-host read recovery. [Phone](packages/rp/phone/README.md): approved private shell/Garage A presenter immutable generation/sequence and actual own scoped list/row, read-only refresh. Both CEFs browser fixture checked, native transport/boot/activation absent. No migration.
+
 ## Одиннадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): private selected-owner branch/ATM balance and committed history projection; actual paid issuance proof, deterministic bounded keyset and one-use page capability, card rights explicitly unverified. [Phone](packages/rp/phone/README.md): private accepted-read host contract binds actual player pool, selected identity, supplied focus lease and generation; existing garage registry projection rechecks ownership, session and context before/after asynchronous read without initialization. No new migration, public remotes or feature activation.
