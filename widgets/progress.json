@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
+  "phase": "done",
   "task": "Нативный клиент баланса",
-  "detail": "PR №109: 527 тестов прошли, ожидается CI",
-  "updatedAt": "2026-12-25T01:06:19.770Z"
+  "detail": "PR №109 в main, 527 тестов и CI прошли; далее Figma и HUD",
+  "updatedAt": "2026-12-25T01:10:45.476Z"
 }
