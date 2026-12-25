@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "testing",
+  "phase": "reviewing",
   "task": "Банковская основа Fleeca",
-  "detail": "Проверка последовательных номеров, пополнения и снятия наличных",
-  "updatedAt": "2026-12-25T06:05:33.146Z"
+  "detail": "PR №114; 541 тест прошёл, проверяется CI",
+  "updatedAt": "2026-12-25T06:08:00.961Z"
 }
