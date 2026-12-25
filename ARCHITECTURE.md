@@ -1,5 +1,17 @@
 # Архитектура и технический аудит Regal RP
 
+## Шестнадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): actual scoped term portfolio, single SQL + bounded immutable-key pagination and explicit stable trusted maturity evidence; no payout/card authority. [Vehicles](packages/rp/vehicles/README.md): accepted-only exact registry/native location read with own SQL and active generation/pool proof; no native route/activation, history RESTRICT unchanged. [Phone](packages/rp/phone/README.md): migration 109 immutable original related pending intent, one-shot reserved attempt, atomic persistence+threads+receipt settlement, fresh exact related host recovery, unknown never auto-replayed or released; opt-in private host only. No CEF, boot or flags change.
+
+## Ежедневный защитный аудит 26.12 06:00
+
+Проверен `main` f0c1ec1492720b0cab75a159813161bb7da26bcc после PR132. [Стандартный CI](https://github.com/eduardovich1909/server/actions/runs/51857217726) и [три браузерных задания](https://github.com/eduardovich1909/server/actions/runs/51857217675) прошли после слияния. Локально 44 целевых проверки boot/profile, Fleeca maturity, Customs history, phone lifecycle/native host: 44 pass, 0 fail/skip; сборка client bundle проверена. Зафиксированные версии pg 8.16.3 и PGlite 0.3.16, Node 24.24.0 для локальных проверок, отдельная CI-проверка Node 14.10.1. Внешний аудит advisory не выполнялся. Дубликатов номеров отслеживаемых SQL-миграций не выявлено. Открытых PR/issue по поиску GitHub на момент проверки нет.
+
+Boot и флаги без изменений: bootstrap не открывает БД без профиля, конфликт профилей отклоняется; обычные жажда/рюкзак/визуал и прежний закрытый trial courier сохранены. Профессии, гараж, автосалон, общий транспорт, cash HUD, welcome grant выключены в манифесте. Новые приватные Fleeca/АЗС/Customs/телефонные контракты не подключены к boot; не активировать без точной нативной приёмки. Не запускались REGAL QA, живая БД или GTA.
+
+Приоритетные риски: (1) отсутствие реальной GTA-приёмки, подтверждённого источника native focus/pool/preview и конфигурации оператора; (2) immutable Customs history 102 FK RESTRICT запрещает смену владельца/модели и удаление наблюдаемой записи; текущая покупка приобретает INSERT-only, возврат гаража уничтожает только нативную сущность. Не ослаблять ограничения до отдельной подтверждённой модели хранения истории и передачи; (3) ставки/время/источник процентов и реальные права карты Fleeca требуют верифицированной политики; (4) Messages неизвестный результат не должен автоматически повторяться при смене фокуса/перезапуске; (5) реальный дорожный слой и данные 5 видов топлива/Electro, логотипы требуют отдельных подтверждений. Виджет публичного статуса на паузе до явного разрешения владельца.
+
 ## Пятнадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): 104 immutable one-return-per-deposit receipt, exact escrow/principal/mature time, guard and atomic principal-only account credit; estimate remains interest-unsettled, never forfeited or paid. [LS Customs](client_packages/regal/customs/README.md): private session-bound read/estimate facade, opaque session/quote tokens, fresh read on cancel/expiry, no native preview/install/payment. [Phone](packages/rp/phone/README.md): exact trusted selected-thread composer/send and private issue/receipt recovery, no duplicate send after ambiguous outcome in active scope, no native display/ACK, restart recovery pending. No boot or public activation.

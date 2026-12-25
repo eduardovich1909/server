@@ -2,6 +2,7 @@
 const {randomBytes}=require('crypto');
 const {isScope,isPhoneId}=require('./identity');
 const {sendMessageAt,readMessageReceipt,isMessageKey,isMessageText}=require('./messages');
+const {createMessageIntents}=require('./message-intents');
 const TTL=30000,COOLDOWN=1000,MAX_PENDING=4,MAX_RATE_OWNERS=256;
 const object=p=>p!==null&&typeof p==='object';
 const clock=()=>Number(process.hrtime.bigint()/1000000n);
@@ -13,8 +14,9 @@ function newKey(){
 // server-controlled reference only while the live phone scenario is allowed;
 // getSelectedIdentity is characters/session.selectedIdentity. Both references
 // must be fresh for each lifetime. Neither is obtained from client arguments.
-function createMessageSession({db,getSelectedIdentity,getScenario,now=clock}={}){
+function createMessageSession({db,getSelectedIdentity,getScenario,now=clock,durableMessages=false}={}){
   if(!db||typeof db.query!=='function'||typeof db.tx!=='function'||typeof getSelectedIdentity!=='function'||typeof getScenario!=='function'||typeof now!=='function')throw TypeError('Invalid message session configuration');
+  const durable=durableMessages===true?createMessageIntents(db):null;
   const intents=new WeakMap(),epochs=new WeakMap(),players=new WeakSet(),owners=new Set(),rates=new Map();
   let lastTime=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<lastTime||t>Number.MAX_SAFE_INTEGER-TTL)return null;lastTime=t;return t;}catch(_){return null;}}
@@ -41,7 +43,7 @@ function createMessageSession({db,getSelectedIdentity,getScenario,now=clock}={})
   function leave(p,owner){players.delete(p);owners.delete(owner);}
   function issue(p,recipientPhoneId,text,...extra){
     if(extra.length||!object(p)||!isPhoneId(recipientPhoneId)||!isMessageText(text))return {code:'invalid'};
-    const a=observe(p),t=time();if(!a||t===null)return {code:'denied'};
+    const a=observe(p),t=time();if(!a||t===null||durable&&(a.scenario.peerPhoneId!==recipientPhoneId||!['thread','contact'].includes(a.scenario.source)))return {code:'denied'};
     if(busy(p,a.owner))return {code:'busy'};
     if(!rate(a.owner,'issue',t))return {code:'rate'};
     const operationKey=newKey(),terms=Object.freeze({owner:a.owner,characterId:a.characterId,recipientPhoneId,text,operationKey});
@@ -57,13 +59,16 @@ function createMessageSession({db,getSelectedIdentity,getScenario,now=clock}={})
     const t=time();if(t===null)return {code:'denied'};
     if(!rate(s.owner,'send',t))return {code:'rate'};
     s.claimed=true;enter(p,s.owner);
-    try{return await sendMessageAt(db,s.terms,()=>current(p,s));}
+    try{if(!durable)return await sendMessageAt(db,s.terms,()=>current(p,s));
+      const reserved=await durable.reserve({...s.terms,source:s.scenario.source},()=>current(p,s));
+      if(reserved.code!=='reserved')return reserved;
+      return await durable.send(reserved.attempt,()=>current(p,s));}
     catch(_){return {code:'unknown'};}
     finally{leave(p,s.owner);}
   }
   async function recover(p,operationKey,recipientPhoneId,text,...extra){
     if(extra.length||!object(p)||!isMessageKey(operationKey)||!isPhoneId(recipientPhoneId)||!isMessageText(text))return {code:'invalid'};
-    const a=observe(p),t=time();if(!a||t===null)return {code:'denied'};
+    const a=observe(p),t=time();if(!a||t===null||durable&&a.scenario.peerPhoneId!==recipientPhoneId)return {code:'denied'};
     if(busy(p,a.owner))return {code:'busy'};
     if(!rate(a.owner,'recover',t))return {code:'rate'};
     enter(p,a.owner);
@@ -73,7 +78,16 @@ function createMessageSession({db,getSelectedIdentity,getScenario,now=clock}={})
     }catch(_){return {code:'unknown'};}
     finally{leave(p,a.owner);}
   }
+  // Fresh host-only reconciliation; exact current selected relationship,
+  // never takes client-supplied peer/text/key. No write or retry.
+  async function recoverPending(p,...extra){
+    if(extra.length||!durable)return {code:'denied'};
+    const a=observe(p),t=time();if(!a||t===null||!isPhoneId(a.scenario.peerPhoneId)||!['thread','contact'].includes(a.scenario.source))return {code:'denied'};
+    if(busy(p,a.owner))return {code:'busy'};if(!rate(a.owner,'pendingRecovery',t))return {code:'rate'};enter(p,a.owner);
+    try{return await durable.recover({owner:a.owner,characterId:a.characterId,recipientPhoneId:a.scenario.peerPhoneId,source:a.scenario.source},()=>same(p,a)&&time()!==null&&lastTime<t+TTL);}
+    finally{leave(p,a.owner);}
+  }
   function invalidate(p){if(object(p)){epochs.set(p,{});intents.delete(p);}}
-  return Object.freeze({issue,send,recover,invalidate});
+  return Object.freeze({issue,send,recover,recoverPending,invalidate});
 }
 module.exports={createMessageSession};

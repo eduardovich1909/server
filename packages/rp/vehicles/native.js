@@ -63,6 +63,31 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
     }catch(_err){return null;}
   }
 
+  // A private location sample of the SAME registered entity, not a route
+  // or an authorization. Unlike driver reads this also admits parked cars
+  // anywhere in the selected player's current dimension, but never a
+  // recycled pool ID, missing getter, cross-world object or inconsistent sample.
+  function readOwnedLocation(handle,claim,player){
+    try{
+      const record=handles.get(handle);
+      if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||record.vehicleId!==claim.id)return null;
+      const {entity}=record;
+      function sample(){
+        if(status(record)!=='present'||!sameModel(entity.model,record.model)||!player||!Number.isFinite(player.health)||player.health<=0)return null;
+        const dimension=entity.dimension,position=snapshot(entity.position,dimension);
+        if(!Number.isSafeInteger(dimension)||dimension<0||player.dimension!==dimension||
+          ![position.x,position.y,position.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000))return null;
+        if(status(record)!=='present'||!sameModel(entity.model,record.model)||entity.dimension!==dimension||
+          player.dimension!==dimension||!Number.isFinite(player.health)||player.health<=0)return null;
+        return {position:Object.freeze({x:position.x,y:position.y,z:position.z}),dimension};
+      }
+      const before=sample(),after=sample();
+      if(!before||!after||before.dimension!==after.dimension||
+        !['x','y','z'].every(k=>before.position[k]===after.position[k]))return null;
+      return Object.freeze(after);
+    }catch(_err){return null;}
+  }
+
   // Strict conservative stop: documented server Vehicle.engine/velocity,
   // no client report, no engine-health surrogate or guessed speed tolerance.
   function stopped(entity){
@@ -109,6 +134,7 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
     // lifecycle observer after verifying the current selected identity.
     readDriver,
     readRefuelDriver,
+    readOwnedLocation,
     destroy(handle,claim){
       const record=handles.get(handle);
       if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||!nearKiosk(claim))return false;

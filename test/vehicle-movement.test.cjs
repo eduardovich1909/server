@@ -6,7 +6,7 @@ const ownership=require('../packages/rp/vehicles/ownership');
 const {install}=require('../packages/rp/vehicles/session');
 const movement=()=>require('../packages/rp/vehicles/movement');
 const policy={minIntervalMs:100,maxGapMs:1500,maxDistanceM:60,maxSpeedMps:60};
-async function fixture(t){
+async function fixture(t,{nativeLocationAccepted=false,spawnInitially=true}={}){
   const db=new PGlite();t.after(()=>db.close());
   const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
   await migrate(c);await ownership.prepareOwnership(c);
@@ -14,7 +14,7 @@ async function fixture(t){
   const alice=await a.create('alice','first','Анна','Зорина');
   const alt=await a.create('alice','second','Лена','Зорина');
   const car=(await ownership.recordAcquisition(c,{owner:'alice',characterId:alice.id,acquisitionKey:'movement:fixture',model:'sultan'})).vehicle;
-  let identity=Object.freeze({owner:'alice',characterId:alice.id}),time=0,queries=0;
+  let identity=Object.freeze({owner:'alice',characterId:alice.id}),time=0,queries=0,storeReads=0,queryHook=null;
   const events=new Map(),outputs=[],vehicles=new Map();
   class Vector3{constructor(x,y,z){Object.assign(this,{x,y,z});}}
   const p={health:100,vehicle:null,seat:null,dimension:0,position:new Vector3(0,0,30),call:(e,args)=>outputs.push([e,args])};
@@ -31,14 +31,14 @@ async function fixture(t){
         vehicles.set(1,car);return car;
       }}};
   const getIdentity=person=>person===p?identity:null;
-  const garage=install(mp,{bay:{dimension:0,kiosk:{x:0,y:0,z:30},slot:{x:8,y:0,z:30},heading:90},getStore:async()=>({connection:{...c,query:(...args)=>(queries++,c.query(...args))}}),
-    getContext:getIdentity,getIdentity,now:()=>time});
+  const garage=install(mp,{bay:{dimension:0,kiosk:{x:0,y:0,z:30},slot:{x:8,y:0,z:30},heading:90},getStore:async()=>{storeReads++;return {connection:{...c,query:async(...args)=>{queries++;const result=await c.query(...args);if(queryHook)await queryHook(args,result);return result;}}};},
+    getContext:getIdentity,getIdentity,now:()=>time,nativeLocationAccepted,locationNow:()=>time});
   const call=(action,id=car.id)=>events.get('regal:garage:'+action)(p,'op'+time,id);
-  await call('spawn');assert.deepEqual(outputs.pop(),['regal:garage:result',['op0','spawned']]);
+  if(spawnInitially){await call('spawn');assert.deepEqual(outputs.pop(),['regal:garage:result',['op0','spawned']]);}
   const drive=(v=vehicles.get(1))=>{p.vehicle=v;p.seat=0;v.occupants=[p];p.dimension=v.dimension;p.position={...v.position};};
   const walk=()=>{if(p.vehicle)p.vehicle.occupants=[];p.vehicle=null;p.seat=null;p.position=new Vector3(0,0,30);p.dimension=0;};
   return {c,garage,p,stranger,vehicles,events,outputs,car,alt,getIdentity,drive,walk,call,
-    advance:n=>{time+=n;},now:()=>time,select:x=>{identity=x;},get queries(){return queries;}};
+    advance:n=>{time+=n;},now:()=>time,select:x=>{identity=x;},onRead:fn=>{queryHook=fn;},get storeReads(){return storeReads;},get queries(){return queries;}};
 }
 test('real garage lifecycle observes only current owned driver, never a passenger, stale identity or foreign native handle',async t=>{
   const f=await fixture(t),{garage,p,vehicles,car,stranger}=f;
@@ -178,4 +178,65 @@ test('closed native station host: actual garage observation, start-exit invalida
   assert.equal((await host.recover(p,q2.quoteId)).code,'settled');
   host.dispose();assert.equal((await host.open(p)).code,'denied');assert.ok(events.get('playerQuit').has(unrelated));
   assert.ok(removed.length>=6&&removed.every(([name])=>!name.includes(':')));
+});
+test('private native location is opt-in, never initializes or exposes registry-only/stored position',async t=>{
+  const closed=await fixture(t),id=closed.getIdentity(closed.p),before=closed.queries;
+  assert.equal(await closed.garage.readOwnedNativeLocation(closed.p,id,closed.car.id),null);assert.equal(closed.queries,before);
+  const f=await fixture(t,{nativeLocationAccepted:true,spawnInitially:false}),identity=f.getIdentity(f.p);
+  assert.equal(await f.garage.readOwnedNativeLocation(f.p,identity,f.car.id),null);assert.equal(f.storeReads,0);assert.equal(f.queries,0);
+  await f.call('spawn');f.outputs.length=0;
+  const first=await f.garage.readOwnedNativeLocation(f.p,identity,f.car.id);
+  assert.deepEqual(first,{position:{x:8,y:0,z:30},dimension:0});
+  assert.ok(Object.isFrozen(first)&&Object.isFrozen(first.position));
+  assert.equal(first.generation,undefined);assert.equal(first.vehicleId,undefined);
+  // Not a driver/kiosk read; a remote parked owned car is observed in the same world only.
+  f.vehicles.get(1).position={x:90,y:2,z:35};f.p.position={x:150,y:0,z:30};
+  assert.deepEqual(await f.garage.readOwnedNativeLocation(f.p,identity,f.car.id),{position:{x:90,y:2,z:35},dimension:0});
+  f.p.dimension=2;assert.equal(await f.garage.readOwnedNativeLocation(f.p,identity,f.car.id),null);
+  f.p.dimension=0;f.vehicles.get(1).position={x:8,y:0,z:30};f.walk();f.advance(1001);await f.call('return');
+  assert.equal(await f.garage.readOwnedNativeLocation(f.p,identity,f.car.id),null);
+  assert.equal([...f.events.keys()].some(e=>/location|route/i.test(e)),false);
+});
+test('owner-scoped native location rejects foreign identity, invalid model/coordinate, recycled ID, contradictory samples and retired context',async t=>{
+  const f=await fixture(t,{nativeLocationAccepted:true}),{garage,p,vehicles,car}=f,identity=f.getIdentity(p),v=vehicles.get(1);
+  const read=(who=p,i=identity,id=car.id,...args)=>garage.readOwnedNativeLocation(who,i,id,...args);
+  const n=f.queries;
+  assert.equal(await read(f.stranger),null);assert.equal(await read(p,{...identity}),null);assert.equal(await read(p,identity,'999'),null);
+  assert.equal(await read(p,identity,car.id,'forged'),null);assert.equal(f.queries,n);
+  p.health=0;assert.equal(await read(),null);p.health=100;
+  v.model=1;assert.equal(await read(),null);v.model=-123;
+  v.position.x=Infinity;assert.equal(await read(),null);v.position.x=8;
+  const originalPosition=v.position;let i=0;
+  Object.defineProperty(v,'position',{configurable:true,get(){return {...originalPosition,x:8+(i++)};}});assert.equal(await read(),null);
+  Object.defineProperty(v,'position',{configurable:true,writable:true,value:originalPosition});
+  vehicles.set(1,{...v});assert.equal(await read(),null);vehicles.set(1,v);
+  f.select(Object.freeze({owner:'alice',characterId:f.alt.id}));assert.equal(await read(p,f.getIdentity(p)),null);f.select(identity);
+  assert.ok(await read());f.events.get('playerQuit')(p);assert.equal(await read(),null);
+});
+test('native location discards changed selection/dimension or recycled generation during SQL; SQL ownership is authoritative',async t=>{
+  const f=await fixture(t,{nativeLocationAccepted:true}),{garage,p,car}=f,identity=f.getIdentity(p);
+  const read=()=>garage.readOwnedNativeLocation(p,identity,car.id);
+  f.onRead(async()=>{f.onRead(null);f.select(Object.freeze({...identity}));});assert.equal(await read(),null);f.select(identity);
+  f.onRead(async()=>{f.onRead(null);p.dimension=1;});assert.equal(await read(),null);p.dimension=0;
+  f.onRead(async()=>{f.onRead(null);f.walk();f.advance(1001);await f.call('return');f.advance(1001);await f.call('spawn');});
+  assert.equal(await read(),null);assert.ok(await read());
+  // Direct isolated fixture ownership alteration simulates a stale native registry,
+  // not an implemented sale/transfer. SQL scope must deny the historical owner.
+  await f.c.query('UPDATE regal_owned_vehicles SET model_key=$1 WHERE id=$2',['futo',car.id]);assert.equal(await read(),null);
+  await f.c.query('UPDATE regal_owned_vehicles SET model_key=$1 WHERE id=$2',['sultan',car.id]);assert.ok(await read());
+  await f.c.query('UPDATE regal_owned_vehicles SET character_id=$1 WHERE id=$2',[f.alt.id,car.id]);
+  assert.equal(await read(),null);
+});
+test('native location is bounded, rejects pending/expired/backwards reads, returns newest same-generation point',async t=>{
+  const f=await fixture(t,{nativeLocationAccepted:true}),identity=f.getIdentity(f.p),v=f.vehicles.get(1);
+  const read=()=>f.garage.readOwnedNativeLocation(f.p,identity,f.car.id);
+  let release,entered;
+  const barrier=new Promise(resolve=>{release=resolve;}),started=new Promise(resolve=>{entered=resolve;});
+  f.onRead(async()=>{f.onRead(null);entered();await barrier;});
+  const pending=read();await started;
+  const before=f.queries;assert.equal(await read(),null);assert.equal(f.queries,before);
+  f.advance(8000);release();assert.equal(await pending,null);
+  f.onRead(()=>{f.onRead(null);f.advance(-1);});assert.equal(await read(),null);
+  f.onRead(()=>{f.onRead(null);v.position={x:12,y:3,z:40};});
+  assert.deepEqual(await read(),{position:{x:12,y:3,z:40},dimension:0});
 });

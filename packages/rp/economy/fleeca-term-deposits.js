@@ -179,8 +179,32 @@ async function readTermDepositPosition(c,p,operationKey){
     'AND r.account_number=d.account_number AND r.character_id=d.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND d.operation_key=$3',
     [p.owner,p.characterId,operationKey])).rows[0];
   if(!row)return null;
+  return positionReceipt(row);
+}
+function positionReceipt(row){
   return {state:row.returnOperationKey===null?'principal-held':'principal-returned-interest-unsettled',
     placementReceipt:receipt(row),returnReceipt:row.returnOperationKey===null?null:returnReceipt(row)};
+}
+// One owned-account snapshot, bounded immutable-key ordering. Different
+// declared time bases are NOT comparable chronology, and no DB timestamp
+// represents game time. The caller retains the cursor privately.
+async function readTermPortfolioPage(c,p,afterKey=null){
+  if(!identity(p)||afterKey!==null&&!key(afterKey))return {code:'invalid'};
+  const rows=(await c.query('WITH owned AS (SELECT ch.id,a.account_number,CASE WHEN l.operation_key IS NOT NULL THEN i.tariff ELSE NULL END AS tariff '+
+    'FROM regal_characters ch LEFT JOIN regal_bank_accounts a ON a.character_id=ch.id '+
+    'LEFT JOIN regal_bank_card_openings i ON i.account_number=a.account_number AND i.character_id=ch.id AND i.operation_key=a.opening_key '+
+    "LEFT JOIN regal_cash_ledger l ON l.operation_key=i.operation_key AND l.character_id=ch.id AND l.source='bank:open' AND l.delta=-i.initial_fee "+
+    'WHERE ch.owner_id=$1 AND ch.id=$2) SELECT o.account_number::text AS "ownedAccount",o.tariff,'+columns+','+returnColumns+
+    ' FROM owned o LEFT JOIN LATERAL (SELECT dep.* FROM regal_bank_term_deposits dep WHERE o.tariff IS NOT NULL AND dep.account_number=o.account_number AND dep.character_id=o.id '+
+    'AND ($3::text IS NULL OR dep.operation_key>$3::text) ORDER BY dep.operation_key LIMIT 26) d ON TRUE '+
+    'LEFT JOIN regal_bank_term_principal_returns r ON r.deposit_key=d.operation_key AND r.account_number=d.account_number AND r.character_id=d.character_id '+
+    'ORDER BY d.operation_key',[p.owner,p.characterId,afterKey])).rows;
+  const h=rows[0];
+  if(!h)return {code:'denied'};
+  if(h.ownedAccount===null)return {code:'unopened'};
+  if(h.tariff===null)return {code:'unissued'};
+  const positions=rows.filter(r=>r.operationKey!==null).slice(0,25).map(positionReceipt);
+  return {code:'ready',accountNumber:h.ownedAccount,positions,nextKey:rows.length>25?positions[24].placementReceipt.operationKey:null};
 }
 async function returnMaturePrincipalAt(c,policy,q,current,readTime){
   if(!policies.has(policy)||returnQuotes.get(q)!==policy||typeof current!=='function'||typeof readTime!=='function')return {code:'invalid'};
@@ -218,4 +242,4 @@ async function returnMaturePrincipalAt(c,policy,q,current,readTime){
     return live()?result:{code:'unknown'};
   }catch(err){return err===revoked?{code:'denied'}:{code:'unknown'};}
 }
-module.exports={createTermDepositPolicy,quoteTermDeposit,prepareTermDeposits,placeTermDepositAt,readTermDepositReceipt,prepareMaturePrincipalReturns,quoteMaturePrincipalReturn,returnMaturePrincipalAt,readMaturePrincipalReceipt,readTermDepositPosition};
+module.exports={createTermDepositPolicy,quoteTermDeposit,prepareTermDeposits,placeTermDepositAt,readTermDepositReceipt,prepareMaturePrincipalReturns,quoteMaturePrincipalReturn,returnMaturePrincipalAt,readMaturePrincipalReceipt,readTermDepositPosition,readTermPortfolioPage};

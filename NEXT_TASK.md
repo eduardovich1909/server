@@ -1,5 +1,15 @@
 # Regal RP: точка продолжения
 
+## 26.12 06:00: шестнадцатая параллельная интеграция
+
+- **Fleeca**: private owner paid-account one-statement portfolio, linked exact historical placement/return receipts, 25 immutable account/key rows, one-use scoped cursor. Held maturity only trusted stable explicit clock basis/source and monotonic sample after actual stored start; unknown if unverifiable, returned principal remains interest-unsettled, no payouts/card authority. Next actual bank terms/funding or verified independent bank mechanics.
+- **Транспорт**: private `readOwnedNativeLocation` explicit nativeLocationAccepted gate off by default, actual existing owner/character/model SQL, exact active generation/pool/dimension/stable position before/after, bounded selected live player, no entity ID/handle exposure; no GPS/route/delivery or native activation. Customs retention audit found no actual sale/reassignment domain, existing restrictive immutable receipts preserved. Next exact private Garage route flow only with accepted native callback; no guessed coordinates or transfer.
+- **Телефон**: migration 109 original durable owner/sender/peer/text/key/source reservation before write; pending max64, one sender, one-use server attempt; message+threads+settlement atomic; unknown after reservation/send/revoke remains pending, no eviction/replay/release; only actual original definitive refusal with no receipt releases. Fresh related host-only exact selected conversation recovery; historical positive receipt versus unknown. No public activation/CEF change, cross-focus presentation and permanent unresolved policy pending.
+- **Дизайн**: read-only audit of accepted B4/AЗС/A2/Garage/Contacts/Messages, exact practical native acceptance checklist in DESIGN, no new Figma/design edits. Fleeca choice pending.
+- **Аудит**: 44 targeted pass; unchanged boot/flags/lockfile, exact post-merge PR132 CI green, no duplicate migrations, open PR/issue search empty on base; native and external advisory checks not performed. Details in ARCHITECTURE/ROADMAP/DESIGN.
+
+Migration 109 only (107–108 unused). 753 local tests passed, 24 disposable PostgreSQL opt-in skips, 0 failures; JS syntax, generated bundle and diff clean. Exact-head PostgreSQL/Node14 CI required before merge. No visual source changes (prior browser fixture acceptance retained). No native GTA, QA or live data.
+
 ## 26.12 05:00: пятнадцатая параллельная интеграция
 
 - **Fleeca**: migration 104 exact mature principal return, explicit principal-only-interest-pending policy and time/owner/account guards, immutable one-return receipt and unique deposit, exact rational interest estimate remains unsettled; read-only position/receipt recovery, no actual interest funding or production activation. Next verify actual rates, funding and policy before any interest settlement.

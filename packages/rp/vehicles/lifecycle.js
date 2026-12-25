@@ -4,7 +4,7 @@ const {readOwned}=require('./ownership');
 
 // One instance per dedicated world process; never recreate it while its native
 // entities survive. Only a paired adapter can attest creation or removal.
-function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDriver,isSelected,limit=128}){
+function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDriver,readOwnedLocation,isSelected,limit=128}){
   if(typeof isCurrent!=='function'||typeof spawn!=='function'||typeof destroy!=='function'||
     !Number.isSafeInteger(limit)||limit<1)throw new TypeError('Invalid vehicle lifecycle adapter');
   const entries=new Map();
@@ -52,6 +52,24 @@ function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDri
     // Transfers are not implemented; a future transfer must retire the entry.
     observeDriver:(player,identity)=>observe(player,identity,readDriver),
     observeRefuelDriver:(player,identity)=>observe(player,identity,readRefuelDriver),
+    // Internal generation-bearing sample, consumed only by the owner-scoped
+    // garage read across its SQL await. Never project this handle to a client.
+    observeOwnedLocation(player,identity,id){
+      try{
+        if(typeof isSelected!=='function'||typeof readOwnedLocation!=='function'||!identity||isSelected(player,identity)!==true)return null;
+        const entry=entries.get(id);
+        if(!entry||entry.state!=='active'||entry.owner!==identity.owner||entry.characterId!==identity.characterId)return null;
+        const owner=entry.owner,characterId=entry.characterId,generation=entry.handle,model=entry.model;
+        const state=readOwnedLocation(generation,{owner,characterId,id},player);
+        if(!state)return null;
+        const {dimension,position}=state,{x,y,z}=position||{};
+        if(!Number.isSafeInteger(dimension)||dimension<0||dimension!==player?.dimension||
+          ![x,y,z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||
+          entries.get(id)!==entry||entry.state!=='active'||entry.owner!==owner||entry.characterId!==characterId||entry.handle!==generation||entry.model!==model||
+          identity.owner!==owner||identity.characterId!==characterId||isSelected(player,identity)!==true)return null;
+        return Object.freeze({generation,model,position:Object.freeze({x,y,z}),dimension});
+      }catch(_err){return null;}
+    },
     spawn:claim=>authorize(claim,async(p,vehicle)=>{
       const entry=entries.get(vehicle.id);
       if(entry){
@@ -60,7 +78,7 @@ function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDri
         return result(entry.state==='uncertain'?'unavailable':'busy');
       }
       if(entries.size>=limit)return result('capacity');
-      const creating={owner:p.owner,characterId:p.characterId,state:'creating'};
+      const creating={owner:p.owner,characterId:p.characterId,model:vehicle.model,state:'creating'};
       entries.set(vehicle.id,creating);
       try{
         const handle=await spawn(Object.freeze(vehicle),p);

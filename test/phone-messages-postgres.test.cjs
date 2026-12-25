@@ -106,5 +106,36 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
     await m.sendMessage(e,send(b,1,126));
     assert.deepEqual(await view.acknowledge(player,again.viewId),{code:'advanced',seenThrough:lastUnseen});
     assert.deepEqual(await r.readUnread(e,a,id(2)),{seenThrough:lastUnseen,unreadCount:1,unreadOverflow:false});
+    // Additive durable intent migration last: legacy seeded messages remain
+    // readable but all new writes now require an original reservation.
+    const durable=require('../packages/rp/phone/message-intents');
+    await Promise.all([durable.prepareMessageIntents(c),durable.prepareMessageIntents(e)]);
+    const terms=(k,text)=>({...send(a,2,k,text),source:'thread'}),eligible=()=>true;
+    let loseSend=false;const lost={query:(...args)=>c.query(...args),tx:async f=>{const out=await c.tx(f);if(loseSend)throw Error('lost durable send COMMIT');return out;}};
+    const left=durable.createMessageIntents(lost),right=durable.createMessageIntents(e);
+    const [l,race]=await Promise.all([left.reserve(terms(150,'Точный A'),eligible),right.reserve(terms(151,'Точный B'),eligible)]);
+    assert.deepEqual([l.code,race.code].sort(),['recoveryRequired','reserved']);
+    const winner=l.code==='reserved'?left:right,attempt=l.code==='reserved'?l.attempt:race.attempt,winning=l.code==='reserved'?terms(150,'Точный A'):terms(151,'Точный B');
+    assert.equal((await m.sendMessage(c,winning)).code,'recoveryRequired');
+    assert.deepEqual(await (winner===left?right:left).send(attempt,eligible),{code:'denied'});
+    if(winner===left)loseSend=true;
+    const outcome=await winner.send(attempt,eligible);
+    assert.equal(outcome.code,winner===left?'unknown':'persisted');
+    assert.deepEqual(await winner.send(attempt,eligible),{code:'denied'});
+    const reconnect=connect(url,conf);
+    try{const f=(await reconnect.store()).connection;await durable.prepareMessageIntents(f);
+      const restored=durable.createMessageIntents(f),scope={...a,recipientPhoneId:id(2),source:'thread'};
+      const exact=await restored.recover(scope,eligible);assert.equal(exact.code,'settled');assert.equal(exact.text,winning.text);assert.equal(exact.historical,true);
+      assert.deepEqual(exact.receipt,await m.readMessageReceipt(f,winning));
+      assert.equal((await m.listHistory(f,b,id(1))).messages.filter(m=>m.text===winning.text).length,1);
+      assert.equal((await restored.recover({...scope,owner:'bob'},eligible)).code,'unavailable');
+      const lostReservation={query:(...args)=>f.query(...args),tx:async fn=>{await f.tx(fn);throw Error('lost reservation COMMIT');}};
+      assert.deepEqual(await durable.createMessageIntents(lostReservation).reserve(terms(152,'Unsent'),eligible),{code:'unknown'});
+      assert.deepEqual(await restored.recover(scope,eligible),{code:'unknown',text:'Unsent'});
+      assert.equal((await restored.reserve(terms(153,'Blocked'),eligible)).code,'recoveryRequired');
+      assert.equal(await m.readMessageReceipt(f,terms(152,'Unsent')),null);
+      await assert.rejects(f.query("UPDATE regal_phone_message_intents SET body='changed' WHERE operation_key=$1",[key(152)]));
+    }finally{await reconnect.close();}
+
   }finally{await Promise.all([fresh.close(),fresh2.close()]);}
 });

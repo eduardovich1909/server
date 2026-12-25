@@ -6,6 +6,8 @@ const {createLifecycle}=require('./lifecycle');
 const {createNativeAdapter,normalizeBay,atKiosk}=require('./native');
 const NS='regal:garage:';
 const INTERVAL=1000;
+const LOCATION_TTL=8000,MAX_LOCATION_PENDING=4;
+const monotonic=()=>Number(process.hrtime.bigint()/1000000n);
 
 function options(env,config){
   const raw=env?.REGAL_GARAGE_BAY;
@@ -17,10 +19,11 @@ function options(env,config){
   }catch(_err){return null;}
 }
 
-function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership}){
+function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership,nativeLocationAccepted=false,locationNow=monotonic}){
   const bay=normalizeBay(configuredBay);
   if(!bay)throw new TypeError('Invalid garage bay');
   const requests=new WeakMap(),actors=new WeakMap(),opens=new WeakMap(),retired=new WeakSet();
+  const locationPending=new WeakSet(),locationActors=new Set();
   let initialization;
   function connection(){
     if(!initialization){
@@ -123,7 +126,43 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
       return current()&&state===lifecycle.stateForOwned(owner,characterId,id)?state:null;
     }catch(_){return null;}
   }
-  return {showPoint,observeDriver,observeRefuelDriver,readOwnedRegistryState};
+  // Separate accepted native-location read, not the registry status above.
+  // No default acceptance, no lazy DB preparation, no player/client position
+  // claim, no route/remotes. Only an exact current existing owned entity.
+  async function readOwnedNativeLocation(player,identity,id,...extra){
+    if(nativeLocationAccepted!==true||typeof adapter.readOwnedLocation!=='function'||typeof locationNow!=='function'||extra.length||
+      !player||typeof player!=='object'||!identity||typeof identity!=='object'||!vehicleId(id)||/\s/.test(id))return null;
+    let owner,characterId,ready;
+    try{owner=identity.owner;characterId=identity.characterId;ready=initialization;}catch(_err){return null;}
+    if(typeof owner!=='string'||owner.length<1||owner.length>128||typeof characterId!=='string'||!/^[1-9][0-9]{0,9}$/.test(characterId)||
+      /\s/.test(characterId)||Number(characterId)>2147483647||!ready)return null;
+    let start,dimension,last;
+    try{start=locationNow();dimension=player.dimension;last=start;}catch(_err){return null;}
+    if(!Number.isSafeInteger(start)||start<0||start>Number.MAX_SAFE_INTEGER-LOCATION_TTL||!Number.isSafeInteger(dimension)||dimension<0)return null;
+    const k=JSON.stringify([owner,characterId]);
+    if(locationPending.has(player)||locationActors.has(k)||locationActors.size>=MAX_LOCATION_PENDING)return null;
+    function current(){
+      try{const c=getContext(player),t=locationNow();
+        if(!Number.isSafeInteger(t)||t<last||t-start>=LOCATION_TTL||retired.has(player)||initialization!==ready||
+          player.dimension!==dimension||!Number.isFinite(player.health)||player.health<=0||typeof getIdentity!=='function'||getIdentity(player)!==identity||
+          identity.owner!==owner||identity.characterId!==characterId||!c||c.owner!==owner||c.characterId!==characterId)return false;
+        last=t;return true;
+      }catch(_err){return false;}
+    }
+    locationPending.add(player);locationActors.add(k);
+    try{
+      if(!current())return null;
+      const before=lifecycle.observeOwnedLocation(player,identity,id);if(!before||before.dimension!==dimension||!current())return null;
+      const db=await ready;if(!current())return null;
+      const record=await readOwned(db,owner,characterId,id);if(!record||record.id!==id||record.model!==before.model||!current())return null;
+      const after=lifecycle.observeOwnedLocation(player,identity,id);
+      if(!after||after.generation!==before.generation||after.model!==record.model||after.dimension!==dimension||!current())return null;
+      // Only the latest stable native sample in the same entity generation,
+      // with no opaque handle, owner, vehicle ID or historical location.
+      return Object.freeze({position:after.position,dimension:after.dimension});
+    }catch(_err){return null;}finally{locationPending.delete(player);locationActors.delete(k);}
+  }
+  return {showPoint,observeDriver,observeRefuelDriver,readOwnedRegistryState,readOwnedNativeLocation};
 }
 
 module.exports={options,install};
