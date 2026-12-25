@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: топливо личного транспорта
+
+Внутренний durable домен fuel 57: explicit init/read/consume, historical replay, owner scoped, без автоматического заполнения. PGlite и отдельный opt-in real PostgreSQL CI; не активируется. Далее audited native owned vehicle identity/lifecycle/driver telemetry, explicit model capacity/rates, атомарная платная заправка с cash ledger, Figma-first HUD/помпа; цены и реальные координаты пока не подтверждены. Fleeca следующий независимый приоритет при блокере.
+
 ## Текущий срез P2: наличные в HUD
 
 Серверный read-only snapshot, native sampling и Figma/CEF наличных готовы на закрытом профиле; далее P3 fuel foundation. Флаг false до интеграции и native acceptance. После этого P3 транспорт/топливо и Fleeca.

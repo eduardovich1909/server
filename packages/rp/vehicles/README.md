@@ -139,3 +139,13 @@ Preview controller уже включён в bundle/entry/browser owner, CEF sele
 native-active zoom/rotate соединены. Предшествующие разделы описывают
 исторические срезы. Флаг false, реальные GTA-данные не приняты. [Матрица
 приёмки и конфигурационный preflight](../../../docs/DEALER_ACCEPTANCE.md).
+
+## Топливо личной машины — внутренний серверный контракт
+
+`fuel.js`, явная миграция 57 после ownership (46). Только trusted server; не подключён к boot, клиенту, native lifecycle, CEF или событиям. Не создаёт записи при покупке/спавне/чтении. Никаких ставок, ёмкостей моделей, цен или заправок по умолчанию. Служебные и временные машины не входят в контракт.
+
+- Claim: `{owner,characterId,vehicleId}` с canonical string IDs, из подтверждённой серверной сессии. `readFuel(c,claim)` возвращает `{capacityMl,remainingMl}` или null (unknown/unowned); ноль только из существующей записи.
+- `initialize(c,{...claim,capacityMl,initialMl})` заводит бак один раз из явной проверенной оператором конфигурации. Integer mL, 1..2147483647 capacity (техническая граница int32, не объём реального бака), 0..capacity initial. Повтор исходных условий возвращает текущий остаток (`replayed`), изменённые условия — `conflict`. Повтор не заправляет и не меняет ёмкость.
+- `consume(c,{...claim,operationKey,requestedMl})`: сервер выдаёт глобально уникальный `fuel:...` key, вычисляет положительное целое количество mL. Списание saturating: `min(requested,remaining)`, down to zero, никогда отрицательное. Даже при пустом баке есть нулевая receipt на валидный новый запрос. `applied/replayed` с исторической `{requestedMl,consumedMl,remainingMl,capacityMl}`; exact same key/vehicle/character/request returns same receipt; mismatch конфликт без деталей; неверный владелец/персонаж/машина — denied, отсутствующий собственный бак — uninitialized. Для текущего состояния после replay использовать readFuel.
+- Один READ COMMITTED tx: character owner FOR UPDATE → owned vehicle FOR UPDATE → fuel FOR UPDATE; globally unique receipt до изменения state. `consumeInTransaction(t,input)` для trusted caller, который обязан откатить весь tx при сбое последующего шага. SQL bounds + FK, исторические receipts не удалять. Не добавлять cross-character transfer без отдельной проверки invariants. Никакого изменения денег.
+- Следующие этапы: реальный native identity/driver/lifecycle + bounded server-observed movement и approved rates, stop engine/deny movement at zero после фактической приёмки, затем trusted refuel transaction с cash ledger и подтверждённым тарифом/точкой. Ни одна механика топлива пока не активируется. Повтор/перезапуск/глобальная гонка проверяются на disposable PostgreSQL в CI; локально PGlite. Не считать tests GTA-приёмкой.
