@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: Fleeca внутренние переводы
+
+Migration 60, минимальный recipient lookup account/static ID и атомарный перевод amount+explicit fee без изменения cash, sorted character/account locks and durable historical receipt. No native/CEF/activation. Далее явная версионированная tariff policy без guessed defaults, first card cash fee в той же транзакции открытия, reconciliation conflicting fee versions before real charges. Monthly periods, limits, card changes/block/cashback/deposits separately before actual branch/ATM/phone profiles and GTA.
+
 ## P3: Fleeca foundation
 
 Migration 59, explicit sequential owner-scoped account and atomic cash↔bank move; storage and CI only. Далее independent internal bank-to-bank transfer with sorted character locks and exact server recipient/fee quote, then reconcile latest owner fee schedules (earlier vs later versions), monthly cycle/limits/card activation + same-tx initial cash fee. Actual branch/ATM points/time and NPC/CEF based on approved existing Figma; no account or fees enabled until verified.

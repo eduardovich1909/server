@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## Fleeca: перевод между счетами
+
+Внутренний ledger 60: lookup получателя по номеру счета или статическому ID, только после подтверждения своего открытого счета. Offline recipient допустим, no self/list/balance exposure. Два счета + receipt одной транзакцией, explicit fee, exact replay, stable lock ordering; CI отдельной disposable PostgreSQL. Не подключены тарифы, лимиты, NPC/ATM/телефон и CEF, flags unchanged.
+
 ## Fleeca (внутренний домен)
 
 Счёт и последовательная нумерация с 1, owner-scoped read, durable ledger, атомарно пополнение/снятие наличных без дублирования денег. Account opening only internal, no bank activation/card/branch/ATM/phone UI; initial tariff fee and native branch validation still pending. Genuine PostgreSQL CI isolated fixture, not GTA.
