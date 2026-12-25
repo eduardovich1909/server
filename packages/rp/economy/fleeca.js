@@ -273,5 +273,84 @@ async function openWithCard(c,policy,input){
     throw err;
   }
 }
+// A closed quotation ledger, not the service payment or access authority.
+const billingPolicies=new WeakSet();
+const tick=v=>v==='0'||positiveId(v,9223372036854775807n);
+const validWindow=w=>w&&policyVersion(w.periodId)&&tick(w.startTick)&&tick(w.endTick)&&BigInt(w.startTick)<BigInt(w.endTick);
+function createBillingPolicy(input){
+  if(!input||!policyVersion(input.timeBasis))return null;
+  const terms=createOpeningPolicy(input);
+  if(!terms)return null;
+  const policy=Object.freeze({version:terms.version,timeBasis:input.timeBasis,fees:terms.fees});
+  billingPolicies.add(policy);return policy;
+}
+function quoteBillingPeriod(policy,tariff,window){
+  if(!billingPolicies.has(policy)||!tariffs.includes(tariff)||!validWindow(window))return null;
+  return {policyVersion:policy.version,timeBasis:policy.timeBasis,tariff,serviceFee:policy.fees[tariff],
+    periodId:window.periodId,startTick:window.startTick,endTick:window.endTick};
+}
+async function prepareCardBilling(c){
+  await prepareCardOpening(c);
+  const sql=fs.readFileSync(path.join(__dirname,'062_fleeca_card_periods.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=62')).rows.length)return;
+    for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(62)');
+  });
+}
+const periodColumns='p.period_id AS "periodId",p.policy_version AS "policyVersion",p.time_basis AS "timeBasis",'+
+  'p.start_tick::text AS "startTick",p.end_tick::text AS "endTick",'+
+  "(CASE i.tariff WHEN 'standard' THEN b.standard_fee WHEN 'premium' THEN b.premium_fee ELSE b.luxury_fee END)::text AS \"serviceFee\"";
+const periodJoin=' JOIN regal_bank_billing_policies b ON b.version=p.policy_version AND b.time_basis=p.time_basis ';
+const sameQuote=(a,b)=>['policyVersion','timeBasis','tariff','serviceFee','periodId','startTick','endTick'].every(k=>a[k]===b[k]);
+async function readCardBillingState(c,p){
+  if(!identity(p))return null;
+  const row=(await c.query('SELECT i.account_number::text AS "accountNumber",i.tariff,period.*'+issuanceJoin+
+    'JOIN regal_characters ch ON ch.id=i.character_id LEFT JOIN LATERAL (SELECT '+periodColumns+
+    ' FROM regal_bank_card_periods p'+periodJoin+'WHERE p.account_number=i.account_number ORDER BY p.start_tick DESC LIMIT 1) period ON TRUE '+
+    'WHERE ch.owner_id=$1 AND ch.id=$2',[p.owner,p.characterId])).rows[0];
+  if(!row)return null;
+  if(row.periodId===null)return {kind:'unconfigured',accountNumber:row.accountNumber};
+  return {kind:'quoted',...row};
+}
+async function priorPeriod(t,card,id){
+  return (await t.query('SELECT '+periodColumns+',i.tariff FROM regal_bank_card_periods p'+periodJoin+
+    'JOIN regal_bank_card_openings i ON i.account_number=p.account_number WHERE p.account_number=$1 AND p.period_id=$2',
+    [card.accountNumber,id])).rows[0];
+}
+async function persistBillingPolicy(t,p){
+  await t.query('INSERT INTO regal_bank_billing_policies(version,time_basis,standard_fee,premium_fee,luxury_fee) VALUES($1,$2,$3,$4,$5) ON CONFLICT(version) DO NOTHING',
+    [p.version,p.timeBasis,...tariffs.map(k=>p.fees[k])]);
+  const stored=(await t.query('SELECT time_basis AS "timeBasis",standard_fee::text AS standard,premium_fee::text AS premium,luxury_fee::text AS luxury FROM regal_bank_billing_policies WHERE version=$1',[p.version])).rows[0];
+  return stored&&stored.timeBasis===p.timeBasis&&tariffs.every(k=>stored[k]===p.fees[k]);
+}
+// Explicit caller clock tick and window only. There is deliberately no
+// conversion from issuance time, real time or game time and no default month.
+// A period is a historical quotation, not a charge, payment or active card.
+async function recordCardPeriod(c,policy,input){
+  if(!billingPolicies.has(policy)||!identity(input)||!validWindow(input)||!tick(input.observedTick)||
+    !policyVersion(input.policyVersion)||!policyVersion(input.timeBasis)||!tariffs.includes(input.tariff)||!money(input.serviceFee,false))
+    return {code:'invalid'};
+  const p={...scope(input),periodId:input.periodId,startTick:input.startTick,endTick:input.endTick,
+    observedTick:input.observedTick,policyVersion:input.policyVersion,timeBasis:input.timeBasis,tariff:input.tariff,serviceFee:input.serviceFee};
+  return c.tx(async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    if(!await lockedAccount(t,p))return {code:'unissued'};
+    const card=await readInitialCard(t,p);
+    if(!card)return {code:'unissued'};
+    const prev=await priorPeriod(t,card,p.periodId);
+    if(prev)return sameQuote(prev,p)?{code:'replayed',state:{kind:'quoted',accountNumber:card.accountNumber,...prev}}:{code:'conflict'};
+    const quote=quoteBillingPeriod(policy,card.tariff,p);
+    if(!sameQuote(quote,p))return {code:'quote_changed'};
+    if(BigInt(p.observedTick)<BigInt(p.startTick)||BigInt(p.observedTick)>=BigInt(p.endTick))return {code:'outside_window'};
+    const latest=(await t.query('SELECT time_basis AS "timeBasis",end_tick::text AS "endTick" FROM regal_bank_card_periods WHERE account_number=$1 ORDER BY start_tick DESC LIMIT 1',[card.accountNumber])).rows[0];
+    if(latest&&(latest.timeBasis!==p.timeBasis||BigInt(p.startTick)<BigInt(latest.endTick)))return {code:'window_conflict'};
+    if(!await persistBillingPolicy(t,policy))return {code:'policy_conflict'};
+    await t.query('INSERT INTO regal_bank_card_periods(account_number,period_id,policy_version,time_basis,start_tick,end_tick,recorded_tick) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [card.accountNumber,p.periodId,p.policyVersion,p.timeBasis,p.startTick,p.endTick,p.observedTick]);
+    return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
+  });
+}
 module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,
-  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard};
+  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};

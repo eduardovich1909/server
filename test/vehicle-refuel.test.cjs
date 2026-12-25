@@ -84,3 +84,21 @@ test('transaction failure rolls back cash, receipt and fuel; an orphaned ledger 
   assert.equal(await readCash(c,mine.owner,mine.characterId),'60');
   assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_refuels')).rows[0].n,1);
 });
+test('private station quote reads owner-scoped fuel, never initializes, charges or dispenses',async t=>{
+  const {createRefuelQuotes}=require('../packages/rp/vehicles/refuel-quotes');
+  const {c,mine,theirs}=await fixture(t);await fuel.prepareRefuel(c);
+  const player={},identity=Object.freeze({owner:mine.owner,characterId:mine.characterId}),generation={};
+  let vehicleId=mine.vehicleId;
+  const quotes=createRefuelQuotes({stations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4,pricePerLitre:'20'}],
+    readDriver:p=>p===player?{identity,generation,vehicleId,position:{x:1,y:2,z:3},dimension:0}:null,db:c});
+  assert.deepEqual(await quotes.issue(player,'fixture',1000),{code:'uninitialized'});
+  await fuel.initialize(c,{...mine,capacityMl:5000,initialMl:500});await fuel.initialize(c,{...theirs,capacityMl:5000,initialMl:500});
+  await credit(c,mine);
+  vehicleId=theirs.vehicleId;assert.deepEqual(await quotes.issue(player,'fixture',1000),{code:'uninitialized'});
+  vehicleId=mine.vehicleId;
+  const q=await quotes.issue(player,'fixture',1000);assert.equal(q.code,'quoted');
+  assert.equal(q.expectedCost,'20');assert.ok(quotes.claim(player,q.quoteId));
+  assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:5000,remainingMl:500});
+  assert.equal(await readCash(c,mine.owner,mine.characterId),'100');
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_refuels')).rows[0].n,0);
+});

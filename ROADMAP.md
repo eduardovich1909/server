@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: параллельная разработка трёх направлений
+
+Economy 62: explicit billing quote/window only (not payment), next verified service settlement/access. Transport: read-only private refuel station quote and one-time guard, next atomic guarded settlement/recovery, actual native rates/points separately. Phone 64: explicit internal routing identity and exact contact lookup, next durable saved contacts, approved dialable numbers/SIM conditions and Figma before UI. Coordinator integrates separate branches/unique migrations, combined regression and exact-head CI, no public activation.
+
 ## P3: Fleeca первая карта
 
 Migration 61, explicit versioned fee quote for three tariffs (no actual/default prices), atomic same-key cash fee/account numbering/card opening receipt. Legacy/unlinked opening rejected, no charge on repeat or failed opening. Далее explicit monthly period/time basis and billing policy, limits, transfer fee/cashback, deposits, actual branch/ATM+approved Figma. No public activation.

@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Три независимых внутренних контракта
+
+Fleeca 62 [contract](packages/rp/economy/README.md): paid issuance prerequisite, immutable versioned fee/time basis and observed nonoverlapping period quote, no money mutation/status activation. Vehicles [contract](packages/rp/vehicles/README.md): private station snapshot and short monotonic quote bound to exact garage selected identity/vehicle generation, dimension/radius, current fuel and exact cash cost; one-shot claim with current guard for future transactional adapter. Phone 64 [contract](packages/rp/phone/README.md): explicit trusted UUID internal routing identity, owner-scoped issuance/read and single exact nickname resolution without directory nor dialable number. Neither integration opens remotes, flags or boot. Two independent fresh real PostgreSQL CI fixtures added.
+
 ## Fleeca: платное открытие и выдача карты
 
 Migration 61 explicit after 60; validated immutable operator fee version, exact quoted first fee (three tariffs, no defaults). Character lock, prior issuance scoped by account+cash ledger join, openInTransaction and same-key cash debit `bank:open`, card issuance FK to both accounts and cash. Insufficient/collision/fault rolls back account and transactional number allocation. No implicit billing period or gameplay access. [Контракт](packages/rp/economy/README.md#fleeca-платное-открытие-и-первая-карта).

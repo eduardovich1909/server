@@ -106,13 +106,18 @@ function consume(c,input){
 // fractional-dollar quotes rather than silently round or dispense for free.
 const MAX_CASH=9007199254740991n;
 const positiveCash=s=>typeof s==='string'&&/^[1-9][0-9]{0,15}$/.test(s)&&!/\s/.test(s)&&BigInt(s)<=MAX_CASH;
+function refuelCost(quantityMl,pricePerLitre){
+  if(!ml(quantityMl,1)||!positiveCash(pricePerLitre))return null;
+  const numerator=BigInt(quantityMl)*BigInt(pricePerLitre);
+  if(numerator%1000n!==0n||numerator/1000n>MAX_CASH)return null;
+  return (numerator/1000n).toString();
+}
 function refuelTerms(input){
   if(!validClaim(input)||!ml(input.quantityMl,1)||
     typeof input.stationId!=='string'||!/^[a-z][a-z0-9_.:-]{0,47}$/.test(input.stationId)||/\s/.test(input.stationId)||
     typeof input.operationKey!=='string'||!/^refuel:[a-zA-Z0-9_.:-]{1,89}$/.test(input.operationKey)||/\s/.test(input.operationKey)||
     !positiveCash(input.pricePerLitre)||!positiveCash(input.expectedCost))return null;
-  const numerator=BigInt(input.quantityMl)*BigInt(input.pricePerLitre);
-  if(numerator%1000n!==0n||numerator/1000n!==BigInt(input.expectedCost))return null;
+  if(refuelCost(input.quantityMl,input.pricePerLitre)!==input.expectedCost)return null;
   return {owner:input.owner,characterId:input.characterId,vehicleId:input.vehicleId,operationKey:input.operationKey,
     stationId:input.stationId,quantityMl:input.quantityMl,pricePerLitre:input.pricePerLitre,cost:input.expectedCost};
 }
@@ -170,4 +175,4 @@ async function refuel(c,input){
       capacityMl:state.capacityMl,remainingMl,balanceAfter:paid.receipt.balanceAfter}};
   });
 }
-module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel};
+module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel,refuelCost};
