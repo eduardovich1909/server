@@ -60,5 +60,39 @@ test('real PostgreSQL Fleeca: concurrent sequential opening, exact movements, gl
     assert.equal(Number(await readCash(a.connection,alice.owner,alice.characterId))+Number(await readCash(a.connection,bob.owner,bob.characterId)),170);
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_bank_ledger')).rows[0].n,4);
     assert.equal((await a.connection.query("SELECT count(*)::int AS n FROM regal_cash_ledger WHERE source IN ('bank:deposit','bank:withdraw')")).rows[0].n,4);
+    await applyCash(a.connection,{...alt,operationKey:'fixture:guarded',source:'fixture:credit',delta:'20'});
+    const guard={...move(alt,'guarded','deposit','10'),accountNumber:'3'};
+    let live=true,mode='rollback';
+    const db={tx:async fn=>{
+      const result=await a.connection.tx(t=>fn({query:async(sql,args)=>{
+        const result=await t.query(sql,args);
+        if(mode==='rollback'&&sql.startsWith('UPDATE regal_bank_accounts SET balance='))live=false;
+        return result;
+      }}));
+      if(mode==='lost')throw Error('fixture lost commit response');
+      return result;
+    }};
+    assert.deepEqual(await b.moveCashAt(db,guard,()=>live),{code:'denied'});
+    assert.equal(await b.readCashMoveReceipt(a.connection,guard),null);
+    assert.equal((await b.readAccount(a.connection,alt)).balance,'0');
+    assert.equal(await readCash(a.connection,alt.owner,alt.characterId),'20');
+    live=true;mode='lost';
+    assert.deepEqual(await b.moveCashAt(db,guard,()=>live),{code:'unknown'});
+    const independent=connect(url,conf);
+    try{
+      const other=await independent.store();
+      const exact=await b.readCashMoveReceiptAt(other.connection,guard,()=>true);
+      assert.deepEqual(exact,{code:'settled',receipt:{kind:'deposit',amount:'10',accountNumber:'3',bankAfter:'10',cashAfter:'10'}});
+      assert.equal(await b.readCashMoveReceipt(other.connection,{...guard,...bob}),null);
+      assert.equal(await b.readCashMoveReceipt(other.connection,{...guard,amount:'11'}),null);
+      const withdrawal={...move(alt,'guarded-withdrawal','withdraw','5'),accountNumber:'3'};
+      const dup=await Promise.all([b.moveCashAt(a.connection,withdrawal,()=>true),b.moveCashAt(other.connection,withdrawal,()=>true)]);
+      assert.deepEqual(dup.map(v=>v.code).sort(),['applied','replayed']);
+      assert.deepEqual(dup[0].receipt,dup[1].receipt);
+      assert.equal((await b.readCashMoveReceipt(other.connection,withdrawal)).bankAfter,'5');
+      assert.equal((await b.readAccount(other.connection,alt)).balance,'5');
+      assert.equal(await readCash(other.connection,alt.owner,alt.characterId),'15');
+    }finally{await independent.close();}
+
   }finally{await n.close();}
 });

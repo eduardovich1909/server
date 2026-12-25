@@ -1,5 +1,13 @@
 # Regal RP: дизайн-система
 
+## Автосалон: утверждён B4 (26.12, 00:03)
+
+[Final 16 editable states](https://www.figma.com/design/soAgv5LqbEOx4kAnAraddA?node-id=9-15), contract 9:642/643. Selected exact initial 9:16/confirm 9:51; loading 9:80, empty 9:117, insufficient 9:154, pending 9:193, reconciliation 9:230, unknown 9:267, receipt 9:306, ack pending 9:351, recovery 9:394, receipt unchecked 9:431, ack unknown 9:470, error 9:515, recovery receipt 9:552, active preview 9:595. Owner selected B4 bottom cockpit after requesting overall closer Majestic style; A4 excluded. 1920×1080; bottom 1480×232 x220 y800, salon x48 y40 365×90, ESC x1678 y40 194×46; optional active preview x220 y724 764×62 only exact current native model/selection. Inter dark 30% #D6293E functional accent; no raster scene. Sample values from prior fixture only, historical balance labelled, fresh current wallet separate. Actual cash offer/preview proof, no unsupported color/card/test-drive/donation, unknown read-only recovery, independent acknowledgement and pending lock, never auto retry or repurchase. Original approved 16 states untouched until verified revised CEF. No actual GTA acceptance.
+
+## LS Customs: утверждён A2 (25.12, 23:22)
+
+[Final 8 editable states](https://www.figma.com/design/rFddkoAwIqg4NzLrUAIfNS?node-id=4-2), contract 4:342. Selection 4:3 and confirm 4:41, no parts 4:83, preview pending 4:126, purchase/install pending 4:169, unknown 4:212, changed price 4:255, unavailable 4:298. Compact left navigation, four engine levels/five tech tabs below, right confirmation, native car scene open; approved layout preserved, B excluded. Current Node tuning domain not verified/implemented; future exact compatibility/current preview/revision/price/receipt, stale fresh consent, unknown read-only, no auto retry or fake success. No actual price/part/model/installation or CEF.
+
 ## Гараж: утверждённые уведомления A (25.12 22:20)
 
 [Final A-only 9 states](https://www.figma.com/design/CApoyT6FdYcz6ui57i1HCP?node-id=14-314), contract 14:763. Inline 14:315 delivery unavailable, 14:370 route unavailable, shared 14:425/470/517/562/607/659/711. Owner selected A under vehicle, B excluded. Exact original six categories/photo card retained; unknown neutral, only actual matching authorized image, no invented routes/delivery/unsupported ownership. Native confirm + fresh snapshot before closing phone; errors leave open, no auto retry.

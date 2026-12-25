@@ -84,13 +84,14 @@ function replayMove(row,p,account){
 // No arbitrary bank credit/debit API. This service moves existing game cash
 // and bank funds together. Future adapters must check real access/tariff,
 // quote/limits and native session around awaits before enabling gameplay.
-async function moveCash(c,input){
+async function executeCashMove(c,input,expectedAccount){
   if(!validMove(input))return {code:'invalid'};
   const p={...scope(input),operationKey:input.operationKey,kind:input.kind,amount:input.amount};
   return c.tx(async t=>{
     if(!await lockCharacter(t,p))return {code:'denied'};
     const account=await lockedAccount(t,p);
     if(!account)return {code:'unopened'};
+    if(expectedAccount!==undefined&&account.accountNumber!==expectedAccount)return {code:'conflict'};
     const prev=await previousMove(t,p.operationKey);if(prev)return replayMove(prev,p,account);
     const amount=BigInt(p.amount),deposit=p.kind==='deposit';
     const next=BigInt(account.balance)+(deposit?amount:-amount);
@@ -107,6 +108,58 @@ async function moveCash(c,input){
       throw Error('Bank account lost inside cash movement transaction');
     return {code:'applied',receipt:{kind:p.kind,amount:p.amount,accountNumber:account.accountNumber,bankAfter,cashAfter:cash.receipt.balanceAfter}};
   });
+}
+async function moveCash(c,input){return executeCashMove(c,input);}
+const validGuardedMove=p=>validMove(p)&&accountId(p.accountNumber)&&!Object.prototype.hasOwnProperty.call(p,'fee');
+const guardedMoveTerms=p=>({...scope(p),accountNumber:p.accountNumber,operationKey:p.operationKey,kind:p.kind,amount:p.amount});
+function liveGuard(current){try{return current()===true;}catch(_){return false;}}
+// Closed principal-only transaction primitive. It is NOT proof of card
+// entitlement, branch/ATM access or a fee quote. Only a future trusted
+// adapter with verified current card/fee/limit terms may call it in gameplay.
+async function moveCashAt(c,input,current){
+  if(typeof current!=='function'||!validGuardedMove(input))return {code:'invalid'};
+  const p=guardedMoveTerms(input),revoked=new Error('Cash movement authorization revoked');
+  function check(){if(!liveGuard(current))throw revoked;}
+  try{
+    check();
+    const result=await executeCashMove({tx:fn=>c.tx(async t=>{
+      check();
+      const result=await fn({query:async(...args)=>{
+        check();const row=await t.query(...args);check();return row;
+      }});
+      check();return result;
+    })},p,p.accountNumber);
+    return liveGuard(current)?result:{code:'unknown'};
+  }catch(err){
+    // An actual COMMIT followed by a lost response is indistinguishable from
+    // some database errors here. Only an exact historical receipt resolves it.
+    return err===revoked?{code:'denied'}:{code:'unknown'};
+  }
+}
+// Read only the exact owner/account/key/kind/amount and actual linked cash
+// counterpart. No current balance, list, free credit or receipt repair.
+async function readCashMoveReceipt(c,input){
+  if(!validGuardedMove(input))return null;
+  const p=guardedMoveTerms(input);
+  return (await c.query('SELECT b.kind,b.amount::text AS amount,b.account_number::text AS "accountNumber",'+
+    'b.bank_after::text AS "bankAfter",l.balance_after::text AS "cashAfter" FROM regal_bank_ledger b '+
+    'JOIN regal_bank_accounts a ON a.account_number=b.account_number AND a.character_id=b.character_id '+
+    'JOIN regal_characters ch ON ch.id=b.character_id JOIN regal_cash_ledger l '+
+    "ON l.operation_key=b.operation_key AND l.character_id=b.character_id AND l.source='bank:'||b.kind "+
+    "AND l.delta=CASE WHEN b.kind='deposit' THEN -b.amount ELSE b.amount END "+
+    'WHERE ch.owner_id=$1 AND ch.id=$2 AND b.account_number=$3 AND b.operation_key=$4 AND b.kind=$5 AND b.amount=$6',
+    [p.owner,p.characterId,p.accountNumber,p.operationKey,p.kind,p.amount])).rows[0]??null;
+}
+// Recovery does not require being at the original location; the supplied
+// guard must prove a current selected identity of the exact requested owner.
+async function readCashMoveReceiptAt(c,input,current){
+  if(typeof current!=='function'||!validGuardedMove(input))return {code:'invalid'};
+  const p=guardedMoveTerms(input);
+  if(!liveGuard(current))return {code:'denied'};
+  try{
+    const receipt=await readCashMoveReceipt(c,p);
+    return liveGuard(current)&&receipt?{code:'settled',receipt}:{code:'unknown'};
+  }catch(_){return {code:'unknown'};}
 }
 const positiveId=(v,max)=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v)&&!/\s/.test(v)&&BigInt(v)<=max;
 const accountId=v=>positiveId(v,9223372036854775807n);
@@ -593,5 +646,5 @@ async function recordCardPeriod(c,policy,input){
     return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
+module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
   prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};
