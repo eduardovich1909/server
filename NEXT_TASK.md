@@ -1,5 +1,14 @@
 # Regal RP: точка продолжения
 
+## 26.12 03:00: тринадцатая параллельная интеграция
+
+- **Fleeca**: migration 98 durable pre-debit opening intent, exact selected owner/character/key/branch/tariff/version/fee, one pending actor and bounded 64 pending, immutable history; fresh reservation-only attempt token. Existing paid domain blocks any pending mismatched/no token; positive exact linked card/account/cash receipt settles; absence/error stays unknown across independent process/event bus; only original trusted definitive refusal with no linked money/account releases. Private async issue, pending discovery and recovery. No expiry or automatic retry, no actual tariff/card/clock/site authority. Next operator policy verification and safe separately trusted resolution of absent receipts.
+- **Транспорт**: LS Customs A2 closed read/estimate foundation; explicit versioned digest-bound registered model/slot/options/native mapping, four categories/five technical groups, engine stock+3; actual own car/garage driver/location and accepted observed installed revision/current cash. Nonredeemable estimate, stale or unknown denied; no native installed source/preview/setters, payment or actual compatible model/prices. Next verify actual native model and installed-state authority before paid installation; native GTA prerequisites remain.
+- **Телефон**: approved Messages A private read-only list and conversation inside existing Garage A shell/lifetime, actual own history and scoped generation/sequence/opaque row, exact same latest-message unread marker, neutral when unknown. No fake number/delivery/read/typing, no raw IDs/automatic ACK. Compose/search/send disabled pending verified presentation/recipient authority; no native focus/boot/activation. Next genuine display proof and approved Contacts B read/selection or native host integration.
+- **Дизайн**: read-only acceptance checklist of Messages A and Contacts B; no new designs or changes to originals. Messages browser visual review pending; Fleeca choice independent.
+
+Migration 98 only (99–100 unused); isolated tests/CI required. No live data or actual GTA.
+
 ## 26.12 02:00: двенадцатая параллельная интеграция
 
 - **Fleeca**: private accepted-read native host, actual player/ped pool + current selected owner/site lease/NPC/clock and exact consent callback; read/paid initial opening mutually exclusive, existing guard through SQL. Bounded same-process unresolved actor/key reservation (64, no eviction) blocks new opening after unknown including lease/host replacement; only positive exact linked receipt clears, known duplicate historical replay. Restart recovery still requires retained trusted intent/durable design. No actual clock/location/card/fee policy, no game boot or public activation. Next verify actual card terms/clock/site and trusted host focus/consent; no guessed defaults.

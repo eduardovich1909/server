@@ -120,6 +120,7 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
       assert.equal(new Set([...first.history,...second.history].map(v=>v.receiptKey)).size,29);
       assert.deepEqual(await session.page(player,first.nextToken),{code:'denied'});
     }finally{await readback.close();}
+    await b.prepareOpeningIntents(a.connection);
     const hostOwner={owner:'host',characterId:(await a.create('host','host','Сергей','Иванов')).id};
     await applyCash(a.connection,{...hostOwner,operationKey:'fixture:host-credit',source:'fixture:credit',delta:'10'});
     const {createNativeFleecaHost}=require('../packages/rp/economy/fleeca-native-host');
@@ -128,12 +129,13 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
       players:{at:id=>id===1?player:null,exists:p=>p===player},peds:{at:id=>id===2?npc:null,exists:p=>p===npc}};
     let lease={identity:hostOwner,siteId:'fixture-branch'},consent=null,hostMode='rollback';
     const approved=policy(),hostDb={query:(...args)=>a.connection.query(...args),tx:async fn=>{
+      let issued=false;
       const result=await a.connection.tx(t=>fn({query:async(sql,args)=>{
         const row=await t.query(sql,args);
-        if(hostMode==='rollback'&&sql.startsWith('INSERT INTO regal_bank_card_openings'))handlers.get('playerDeath')(player);
+        if(sql.startsWith('INSERT INTO regal_bank_card_openings')){issued=true;if(hostMode==='rollback')handlers.get('playerDeath')(player);}
         return row;
       }}));
-      if(hostMode==='commit')handlers.get('playerStartEnterVehicle')(player);
+      if(hostMode==='commit'&&issued)handlers.get('playerStartEnterVehicle')(player);
       return result;
     }};
     const host=createNativeFleecaHost(mp,{db:hostDb,nativeReadAccepted:true,
@@ -143,19 +145,33 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
       getBranchNpc:()=>npc,readGameTime:()=>({hour:10,minute:0}),getPolicy:()=>approved,getOpeningConsent:()=>consent});
     try{
       assert.equal((await host.openBank(player,'fixture-branch')).code,'unopened');
-      const firstQuote=host.issueOpening(player,'fixture-branch','standard');consent={operationKey:firstQuote.operationKey};
+      const firstQuote=await host.issueOpening(player,'fixture-branch','standard');consent={operationKey:firstQuote.operationKey};
       assert.equal((await host.payOpening(player,firstQuote.operationKey)).code,'denied');
       assert.equal(await readCash(a.connection,hostOwner.owner,hostOwner.characterId),'10');
       assert.deepEqual(await b.readAccount(a.connection,hostOwner),{kind:'unopened'});
       handlers.get('playerSpawn')(player);lease={identity:hostOwner,siteId:'fixture-branch'};hostMode='commit';
-      const secondQuote=host.issueOpening(player,'fixture-branch','standard');consent={operationKey:secondQuote.operationKey};
+      const secondQuote=await host.issueOpening(player,'fixture-branch','standard');consent={operationKey:secondQuote.operationKey};
       assert.equal((await host.payOpening(player,secondQuote.operationKey)).code,'unknown');
+      const recoveryConnection=connect(url,conf);
+      try{
+        const independent=await recoveryConnection.store();
+        const durable=await b.readPendingOpeningIntent(independent.connection,hostOwner);
+        assert.equal(durable.operationKey,secondQuote.operationKey);
+        assert.equal(durable.attemptToken,undefined);
+        assert.equal(await b.readPendingOpeningIntent(independent.connection,{...hostOwner,owner:'alice'}),null);
+        const another={...hostOwner,operationKey:'bank:open:'+'f'.repeat(32),branchId:'fixture-branch',
+          policyVersion:'fixture-v1',tariff:'standard',initialFee:'10'};
+        assert.deepEqual(await b.reserveOpeningIntent(independent.connection,another),{code:'recoveryRequired',operationKey:secondQuote.operationKey});
+        assert.deepEqual(await b.openWithCard(independent.connection,approved,another),{code:'recoveryRequired',operationKey:secondQuote.operationKey});
+      }finally{await recoveryConnection.close();}
+
       handlers.get('playerEnterVehicle')(player);handlers.get('playerExitVehicle')(player);
       lease={identity:hostOwner,siteId:'fixture-branch'};
-      assert.deepEqual(host.issueOpening(player,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:secondQuote.operationKey});
+      assert.deepEqual(await host.issueOpening(player,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:secondQuote.operationKey});
       assert.deepEqual(await host.recoverOpening(player,'bank:open:'+'0'.repeat(32)),{code:'recoveryRequired',operationKey:secondQuote.operationKey});
       player.vehicle={};
       assert.equal((await host.recoverOpening(player,secondQuote.operationKey)).code,'settled');
+      assert.equal(await b.readPendingOpeningIntent(a.connection,hostOwner),null);
       assert.equal(await readCash(a.connection,hostOwner.owner,hostOwner.characterId),'0');
     }finally{host.dispose();}
     assert.equal(handlers.size,0);

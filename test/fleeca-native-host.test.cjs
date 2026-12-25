@@ -9,7 +9,7 @@ const locations=[{id:'fixture-branch',kind:'branch',point:{x:0,y:0,z:0,dimension
   {id:'fixture-atm',kind:'atm',point:{x:10,y:0,z:0,dimension:0},radius:2}];
 async function fixture(t){
   const db=new PGlite(),c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};t.after(()=>db.close());
-  await migrate(c);await b.prepareCardOpening(c);const s=new Store(c);
+  await migrate(c);await b.prepareOpeningIntents(c);const s=new Store(c);
   const a={owner:'alice',characterId:(await s.create('alice','a','Анна','Зорина')).id};
   const z={owner:'bob',characterId:(await s.create('bob','b','Борис','Иванов')).id};
   await applyCash(c,{...a,operationKey:'fixture:cash',source:'fixture:credit',delta:'100'});
@@ -36,8 +36,8 @@ test('native host requires accepted contract, actual registry and NPC, explicit 
   const h=f.make();assert.throws(()=>f.make(),/Missing accepted native Fleeca contract/);
   assert.equal(f.handlers.size,7);
   assert.equal((await h.openBank(f.p,'fixture-branch')).code,'unopened');
-  const invalid=h.issueOpening(f.p,'fixture-branch','standard',{initialFee:'1'});assert.equal(invalid.code,'invalid');
-  const quote=h.issueOpening(f.p,'fixture-branch','standard');
+  const invalid=await h.issueOpening(f.p,'fixture-branch','standard',{initialFee:'1'});assert.equal(invalid.code,'invalid');
+  const quote=await h.issueOpening(f.p,'fixture-branch','standard');
   assert.equal(quote.code,'quoted');
   assert.equal((await h.payOpening(f.p,quote.operationKey)).code,'denied');
   f.consent({operationKey:quote.operationKey});
@@ -49,51 +49,52 @@ test('native host requires accepted contract, actual registry and NPC, explicit 
   assert.equal(bank.code,'ready');assert.equal(bank.account.cardAccess,'unverified');assert.deepEqual(bank.operations,[]);
   f.p.position.x=10;f.lease(f.p,'fixture-atm');f.time({hour:23,minute:0});
   assert.equal((await h.openBank(f.p,'fixture-atm')).code,'ready');
-  assert.equal(h.issueOpening(f.p,'fixture-atm','standard').code,'denied');
+  assert.equal((await h.issueOpening(f.p,'fixture-atm','standard')).code,'denied');
   assert.equal((await h.recoverOpening(f.p,quote.operationKey)).code,'settled');
   assert.equal((await h.recoverOpening(f.other,quote.operationKey)).code,'unknown');
   assert.equal(await readCash(f.c,f.a.owner,f.a.characterId),'90');
 });
 test('native transition, lost lease, spoofed player/NPC, dead or moved context revokes and cannot reuse lease',async t=>{
   const f=await fixture(t),h=f.make();
-  const quote=h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:quote.operationKey});
+  const quote=await h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:quote.operationKey});
   f.handlers.get('playerStartEnterVehicle')(f.p);f.handlers.get('playerExitVehicle')(f.p);
   assert.equal((await h.payOpening(f.p,quote.operationKey)).code,'denied');
-  assert.equal(h.issueOpening(f.p,'fixture-branch','standard').code,'denied');
-  f.lease(f.p);const second=h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:second.operationKey});
+  assert.equal((await h.issueOpening(f.p,'fixture-branch','standard')).code,'denied');
+  f.lease(f.p);const second=await h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:second.operationKey});
   f.peds.set(5,{...f.nativeNpc});assert.equal((await h.payOpening(f.p,second.operationKey)).code,'denied');
   f.peds.set(5,f.nativeNpc);f.lease(f.p);
   const old=f.leases.get(f.p);f.lease(f.p);
-  const third=h.issueOpening(f.p,'fixture-branch','standard');assert.equal(third.code,'quoted');
+  const third=await h.issueOpening(f.p,'fixture-branch','standard');assert.equal(third.code,'quoted');
   assert.equal(h.invalidateAccess(f.p,old),false);
   f.consent({operationKey:third.operationKey});
   f.identities.set(f.p,{...f.a});assert.equal((await h.payOpening(f.p,third.operationKey)).code,'denied');
-  f.lease(f.p);f.p.health=0;assert.equal(h.issueOpening(f.p,'fixture-branch','standard').code,'denied');
-  f.p.health=100;f.players.set(1,{...f.p});assert.equal(h.issueOpening(f.p,'fixture-branch','standard').code,'denied');
+  f.lease(f.p);f.p.health=0;assert.equal((await h.issueOpening(f.p,'fixture-branch','standard')).code,'denied');
+  f.p.health=100;f.players.set(1,{...f.p});assert.equal((await h.issueOpening(f.p,'fixture-branch','standard')).code,'denied');
   f.players.set(1,f.p);f.lease(f.p);
-  assert.equal(h.issueOpening(f.p,'fixture-branch','standard').code,'quoted');
-  f.handlers.get('playerQuit')(f.p);f.lease(f.p);assert.equal(h.issueOpening(f.p,'fixture-branch','standard').code,'denied');
+  assert.equal((await h.issueOpening(f.p,'fixture-branch','standard')).code,'quoted');
+  f.handlers.get('playerQuit')(f.p);f.lease(f.p);assert.equal((await h.issueOpening(f.p,'fixture-branch','standard')).code,'denied');
   assert.equal(await readCash(f.c,f.a.owner,f.a.characterId),'100');
   h.dispose();assert.equal(f.handlers.size,0);assert.equal((await h.openBank(f.other,'fixture-branch')).code,'denied');
 });
 test('host revocation during SQL rolls back paid opening, lost context after COMMIT is recoverable only by current owner',async t=>{
   const f=await fixture(t);let mode='rollback';
   const db={query:(...args)=>f.c.query(...args),tx:async fn=>{
+    let issued=false;
     const result=await f.c.tx(t=>fn({query:async(sql,args)=>{
       const row=await t.query(sql,args);
-      if(mode==='rollback'&&sql.startsWith('INSERT INTO regal_bank_card_openings'))f.handlers.get('playerDeath')(f.p);
+      if(sql.startsWith('INSERT INTO regal_bank_card_openings')){issued=true;if(mode==='rollback')f.handlers.get('playerDeath')(f.p);}
       return row;
     }}));
-    if(mode==='commit')f.handlers.get('playerStartEnterVehicle')(f.p);
+    if(mode==='commit'&&issued)f.handlers.get('playerStartEnterVehicle')(f.p);
     return result;
   }};
-  const h=f.make({db}),first=h.issueOpening(f.p,'fixture-branch','standard');
+  const h=f.make({db}),first=await h.issueOpening(f.p,'fixture-branch','standard');
   f.consent({operationKey:first.operationKey});
   assert.equal((await h.payOpening(f.p,first.operationKey)).code,'denied');
   assert.equal(await readCash(f.c,f.a.owner,f.a.characterId),'100');
   assert.deepEqual(await b.readAccount(f.c,f.a),{kind:'unopened'});
   f.handlers.get('playerSpawn')(f.p);f.lease(f.p);mode='commit';
-  const second=h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:second.operationKey});
+  const second=await h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:second.operationKey});
   assert.equal((await h.payOpening(f.p,second.operationKey)).code,'unknown');
   f.handlers.get('playerEnterVehicle')(f.p);f.p.vehicle={};
   assert.equal((await h.recoverOpening(f.p,second.operationKey)).code,'settled');
@@ -106,58 +107,74 @@ test('consent proof replacement during debit revokes transaction and mode switch
     if(sql.startsWith('INSERT INTO regal_cash_ledger'))f.consent({operationKey:quoteKey});
     return row;
   }}))};
-  const h=f.make({db}),q=h.issueOpening(f.p,'fixture-branch','standard');quoteKey=q.operationKey;
+  const h=f.make({db}),q=await h.issueOpening(f.p,'fixture-branch','standard');quoteKey=q.operationKey;
   f.consent({operationKey:quoteKey});
   assert.equal((await h.payOpening(f.p,quoteKey)).code,'denied');
   assert.equal(await readCash(f.c,f.a.owner,f.a.characterId),'100');
   assert.equal(await b.readCardOpeningReceipt(f.c,{...f.a,operationKey:quoteKey}),null);
-  f.lease(f.p);const newer=h.issueOpening(f.p,'fixture-branch','standard');
+  f.lease(f.p);const newer=await h.issueOpening(f.p,'fixture-branch','standard');
   assert.equal((await h.openBank(f.p,'fixture-branch')).code,'unopened');
   f.consent({operationKey:newer.operationKey});
   assert.equal((await h.payOpening(f.p,newer.operationKey)).code,'denied');
 });
 test('uncertain opening locks exact actor/key across lease and player replacement until exact receipt recovery',async t=>{
   const f=await fixture(t);
-  const db={query:(...args)=>f.c.query(...args),tx:async fn=>{await f.c.tx(fn);throw Error('fixture lost COMMIT response');}};
-  const h=f.make({db}),first=h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:first.operationKey});
+  const db={query:(...args)=>f.c.query(...args),tx:async fn=>{
+    let issued=false;
+    const result=await f.c.tx(t=>fn({query:async(sql,args)=>{
+      const row=await t.query(sql,args);if(sql.startsWith('INSERT INTO regal_bank_card_openings'))issued=true;return row;
+    }}));
+    if(issued)throw Error('fixture lost COMMIT response');return result;
+  }};
+  const h=f.make({db}),first=await h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:first.operationKey});
   assert.equal((await h.payOpening(f.p,first.operationKey)).code,'unknown');
   h.invalidate(f.p);f.lease(f.p);
-  assert.deepEqual(h.issueOpening(f.p,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
+  assert.deepEqual(await h.issueOpening(f.p,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
   assert.equal((await h.openBank(f.p,'fixture-branch')).code,'ready'); // read only, not reconciliation
-  assert.deepEqual(h.issueOpening(f.p,'fixture-branch','premium'),{code:'recoveryRequired',operationKey:first.operationKey});
+  assert.deepEqual(await h.issueOpening(f.p,'fixture-branch','premium'),{code:'recoveryRequired',operationKey:first.operationKey});
   const replacement={...f.p,id:3};f.players.set(3,replacement);f.identities.set(replacement,{...f.a});f.lease(replacement);
-  assert.deepEqual(h.issueOpening(replacement,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
+  assert.deepEqual(await h.issueOpening(replacement,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
   assert.deepEqual(await h.recoverOpening(replacement,'bank:open:'+'0'.repeat(32)),{code:'recoveryRequired',operationKey:first.operationKey});
   assert.equal((await h.recoverOpening(f.other,first.operationKey)).code,'unknown');
-  assert.equal((await h.recoverOpening(replacement,first.operationKey)).code,'settled');
-  const second=h.issueOpening(replacement,'fixture-branch','standard');assert.equal(second.code,'quoted');
+  h.dispose();
+  const fresh=createNativeFleecaHost({...f.mp,events:{add(){},remove(){}}},f.config);t.after(()=>fresh.dispose());
+  assert.deepEqual(await fresh.pendingOpening(replacement),{code:'recoveryRequired',operationKey:first.operationKey});
+  assert.deepEqual(await fresh.issueOpening(replacement,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
+  assert.equal((await fresh.recoverOpening(replacement,first.operationKey)).code,'settled');
+  const second=await fresh.issueOpening(replacement,'fixture-branch','standard');assert.equal(second.code,'exists');
   // No actual second debit possible; exact historical success remains.
   assert.equal(await readCash(f.c,f.a.owner,f.a.characterId),'90');
   assert.equal((await f.c.query("SELECT count(*)::int AS n FROM regal_cash_ledger WHERE source='bank:open'")).rows[0].n,1);
 });
 test('absence of receipt after ambiguous error is not evidence of failure and lock survives host reinstall',async t=>{
-  const f=await fixture(t),db={query:(...args)=>f.c.query(...args),tx:()=>{throw Error('fixture unknown transport');}};
-  const h=f.make({db}),quote=h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:quote.operationKey});
+  const f=await fixture(t);let txCount=0;
+  const db={query:(...args)=>f.c.query(...args),tx:fn=>{if(++txCount===1)return f.c.tx(fn);throw Error('fixture unknown transport');}};
+  const h=f.make({db}),quote=await h.issueOpening(f.p,'fixture-branch','standard');f.consent({operationKey:quote.operationKey});
   assert.equal((await h.payOpening(f.p,quote.operationKey)).code,'unknown');
   assert.equal((await h.recoverOpening(f.p,quote.operationKey)).code,'unknown');
-  assert.deepEqual(h.issueOpening(f.p,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:quote.operationKey});
+  assert.deepEqual(await h.issueOpening(f.p,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:quote.operationKey});
   h.dispose();f.lease(f.p);
   const second=f.make();
-  assert.deepEqual(second.issueOpening(f.p,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:quote.operationKey});
+  assert.deepEqual(await second.issueOpening(f.p,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:quote.operationKey});
+  second.dispose();
+  const events={add(){},remove(){}},fresh=createNativeFleecaHost({...f.mp,events},f.config);t.after(()=>fresh.dispose());
+  assert.deepEqual(await fresh.pendingOpening(f.p),{code:'recoveryRequired',operationKey:quote.operationKey});
+  assert.deepEqual(await fresh.issueOpening(f.p,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:quote.operationKey});
+  assert.deepEqual(await fresh.recoverOpening(f.p,quote.operationKey),{code:'unknown'});
   assert.equal(await readCash(f.c,f.a.owner,f.a.characterId),'100');
   assert.deepEqual(await b.readAccount(f.c,f.a),{kind:'unopened'});
 });
 test('unresolved capacity fails closed instead of evicting an unknown intent',async t=>{
   const f=await fixture(t),db={query:(...args)=>f.c.query(...args),tx:()=>{throw Error('fixture transport');}};
-  const h=f.make({db});let first;
+  const h=f.make({db});let first;const store=new Store(f.c);
   for(let i=0;i<64;i++){
     const player={...f.p,id:100+i};
-    f.players.set(player.id,player);f.identities.set(player,{owner:'fixture-'+i,characterId:String(100+i)});f.lease(player);
-    const quote=h.issueOpening(player,'fixture-branch','standard');
+    f.players.set(player.id,player);const owner='fixture-'+i;f.identities.set(player,{owner,characterId:(await store.create(owner,'first','Иван','Тест'+'абвгдежзийклмнопрстуфхцчшщэюя'[Math.floor(i/26)]+'абвгдежзийклмнопрстуфхцчшщэюя'[i%26])).id});f.lease(player);
+    const quote=await h.issueOpening(player,'fixture-branch','standard');
     assert.equal(quote.code,'quoted');f.consent({operationKey:quote.operationKey});
     assert.equal((await h.payOpening(player,quote.operationKey)).code,'unknown');
     if(i===0)first={player,operationKey:quote.operationKey};
   }
-  assert.deepEqual(h.issueOpening(f.p,'fixture-branch','standard'),{code:'busy'});
-  assert.deepEqual(h.issueOpening(first.player,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
+  assert.deepEqual(await h.issueOpening(f.p,'fixture-branch','standard'),{code:'busy'});
+  assert.deepEqual(await h.issueOpening(first.player,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
 });

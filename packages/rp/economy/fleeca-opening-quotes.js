@@ -37,7 +37,7 @@ function createOpeningQuotes(config){
     if(policy()!==s.policy||!s.bound.current()){s.revoked=true;return false;}
     return true;
   }
-  async function pay(player,operationKey,...extra){
+  async function payInternal(player,operationKey,attemptToken,...extra){
     if(extra.length||!object(player)||!key(operationKey))return {code:'invalid'};
     const s=sessions.get(player);
     if(!s||s.terms.operationKey!==operationKey)return {code:'denied'};
@@ -46,9 +46,14 @@ function createOpeningQuotes(config){
     if(s.claimed)return {code:'unknown'};
     if(!current(player,s))return {code:'denied'};
     s.claimed=true;pendingPlayers.add(player);pendingActors.add(owner);
-    try{return await openWithCardAt(db,s.policy,s.terms,()=>current(player,s));}
+    try{return await openWithCardAt(db,s.policy,s.terms,()=>current(player,s),attemptToken);}
     catch(_){return {code:'unknown'};}
     finally{pendingPlayers.delete(player);pendingActors.delete(owner);}
+  }
+  function pay(player,operationKey,...extra){return payInternal(player,operationKey,undefined,...extra);}
+  function payReserved(player,operationKey,attemptToken,...extra){
+    if(typeof attemptToken!=='string'||!/^[0-9a-f]{32}$/.test(attemptToken)||attemptToken.length!==32)return {code:'invalid'};
+    return payInternal(player,operationKey,attemptToken,...extra);
   }
   async function recover(player,operationKey,...extra){
     if(extra.length||!object(player)||!key(operationKey))return {code:'invalid'};
@@ -61,6 +66,6 @@ function createOpeningQuotes(config){
     }catch(_){return {code:'unknown'};}
   }
   function invalidate(player){if(object(player)){sessions.delete(player);access.invalidate(player);}}
-  return Object.freeze({available:access.available,issue,pay,recover,invalidate});
+  return Object.freeze({available:access.available,issue,pay,payReserved,recover,invalidate});
 }
 module.exports={createOpeningQuotes};

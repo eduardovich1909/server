@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Тринадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): migration 98 durable original pre-debit opening intent and exact owner/receipt reconciliation, immutable pending/settled/released, bounded pending budget; absent receipt stays unknown, not retry. [Vehicles](packages/rp/vehicles/README.md): explicit digest-bound model/slot/option catalog and actual selected owner/garage driver, accepted installed revision, nonredeemable exact read/estimate. [Phone](packages/rp/phone/README.md): existing private presenter adds trusted own thread/history views and exact latest-message unread marker; no automatic acknowledgement or enabled compose/send. No native installation/activation/boot changes.
+
 ## Двенадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): private native host composes exact selected owner, actual player/NPC pool, site/focus/consent and existing paid opening/read; bounded unresolved actor/key lock persists through same-process lease/host replacement until exact receipt read, not restart durable. [АЗС](client_packages/regal/refuel/README.md): approved A private presenter/bridge, exact typed quote/revision/payment, no repeat while uncertain, closed same-host read recovery. [Phone](packages/rp/phone/README.md): approved private shell/Garage A presenter immutable generation/sequence and actual own scoped list/row, read-only refresh. Both CEFs browser fixture checked, native transport/boot/activation absent. No migration.

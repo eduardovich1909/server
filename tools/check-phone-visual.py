@@ -1,4 +1,4 @@
-"""Synthetic, browser-only Garage A CEF matrix. No GTA, server, DB or actual player data."""
+"""Synthetic, browser-only Garage A / Messages A CEF matrix. No GTA, server, DB or actual player data."""
 import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -37,6 +37,14 @@ with sync_playwright() as pw:
         draw('detail',vehicle=VEHICLE,remainingMs=8000);fit();bounds('.inline',x+30*scale,y+307*scale,354*scale,254*scale);assert p.locator('button:enabled').filter(has_text='Доставить').count()==0;shot('detail');p.locator('#close-detail').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']
         draw('list',vehicles=[],hasMore=False,remainingMs=8000);assert p.locator('#message-title').inner_text()=='Нет личного транспорта';shot('empty')
         draw('error');assert p.locator('#message-title').inner_text()=='Транспорт недоступен';shot('unknown');p.locator('#retry').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'refresh']
+        draw('home',messagesEnabled=True);assert p.locator('.app:enabled').count()==2;p.locator('#open-messages').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'messages']
+        draw('messagesLoading');shot('messages-loading')
+        message=dict(text='Пример входящего сообщения',timestamp='2026-12-26T03:00:00.000Z',direction='incoming')
+        outgoing=dict(text='Пример исходящего',timestamp='2026-12-26T03:02:00.000Z',direction='outgoing')
+        draw('threads',threads=[dict(nickname='Контакт 01',unread=True,**message),dict(nickname='Контакт 02',unread=False,**outgoing),dict(nickname='Контакт 03',unread=None,**message)],hasOlder=True,remainingMs=8000);fit();assert p.locator('.unread-dot').count()==1;bounds('.thread-row:first-child .thread-avatar',x+38*scale,y+141*scale,45*scale,45*scale);shot('messages-list');p.locator('.thread-row').first.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'thread',0]
+        draw('dialogue',nickname='Контакт 01',messages=[outgoing,message],hasOlder=True,remainingMs=8000);fit();bounds('#dialogue-avatar',x+177*scale,y+70*scale,60*scale,60*scale);assert p.locator('#message-composer button').is_disabled();assert p.locator('.bubble').all_inner_texts()==[message['text'],outgoing['text']];shot('messages-dialogue')
+        draw('threads',threads=[],hasOlder=False,remainingMs=8000);assert p.locator('#messages-notice').inner_text()=='Нет переписки';shot('messages-empty')
+        draw('messagesError');assert p.locator('#message-history').inner_text()=='';assert p.locator('#messages-notice').inner_text()=='Не удалось подтвердить переписку';shot('messages-unknown')
         p.evaluate("g=>handlers['regal:phoneUI:hide'](g)",GEN);assert p.locator('#phone').is_hidden();assert not errors,errors;p.close()
     br.close()
 print('phone matrix OK:',OUT)

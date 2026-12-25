@@ -4,6 +4,7 @@ const {createMessageSession}=require('./message-session');
 const {createConversationView}=require('./conversation-view');
 const {listContacts,mutateContactAt}=require('./contacts');
 const {listConversations}=require('./messages');
+const {listUnreadConversations}=require('./message-read');
 const {readRelatedTarget}=require('./related-target');
 const {readGaragePage,readGarageVehicle}=require('./garage-read');
 const MAX_PENDING=4,MAX_RATE=256,COOLDOWN=1000,READ_TTL=8000,BOOK_TTL=30000;
@@ -190,14 +191,21 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     if(!threadLive(p,x))return {code:'denied'};if(busy(p,x.s.owner))return {code:'busy'};
     const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'threadRead',t))return {code:'rate'};
     x.l.snapshot=null;x.s.target=null;enter(p,x.s.owner);
-    try{const data=await listConversations(db,x.s,before),end=time();
+    try{const data=await listConversations(db,x.s,before);
+      const middle=time();if(!threadLive(p,x)||middle===null||middle>=t+READ_TTL)return {code:'denied'};if(!data)return {code:'unavailable'};
+      const unread=x.l.withUnread?await listUnreadConversations(db,x.s,before):null,end=time();
       if(!threadLive(p,x)||end===null||end>=t+READ_TTL)return {code:'denied'};if(!data)return {code:'unavailable'};
-      const rows=data.conversations.map(r=>Object.freeze({row:opaque(),phoneId:r.phoneId,nickname:r.nickname,message:Object.freeze({...r.message})}));
+      const rows=data.conversations.map(r=>{
+        const marker=unread?.conversations.find(u=>u.phoneId===r.phoneId&&u.lastMessageId===r.message.id);
+        return Object.freeze({row:opaque(),phoneId:r.phoneId,nickname:r.nickname,message:Object.freeze({...r.message}),...(x.l.withUnread?{unread:marker&&Number.isSafeInteger(marker.unreadCount)&&marker.unreadCount>=0?marker.unreadCount>0:null}:{})});
+      });
       const snap={handle:opaque(),rows:Object.freeze(rows),nextCursor:data.nextCursor,expiresAt:end+BOOK_TTL};x.l.snapshot=snap;
       return {code:'threads',list:x.l.handle,snapshot:snap.handle,conversations:rows.map(r=>({...r,message:{...r.message}})),hasOlder:snap.nextCursor!==null};
     }catch(_){return {code:'unknown'};}finally{leavePending(p,x.s.owner);}
   }
-  async function openThreads(p,h,...extra){if(extra.length)return {code:'invalid'};const s=phone(p,h);if(!s)return {code:'denied'};clear(p,s);if(busy(p,s.owner))return {code:'busy'};const l={handle:opaque(),snapshot:null};s.threads=l;const result=await readThreads(p,{s,l},null);if(!threadLive(p,{s,l}))return {code:'denied'};if(result.code!=='threads')s.threads=null;return result;}
+  async function openThreads(p,h,...extra){if(extra.length)return {code:'invalid'};return openThreadMode(p,h,false);}
+  async function openMessageThreads(p,h,...extra){if(extra.length)return {code:'invalid'};return openThreadMode(p,h,true);}
+  async function openThreadMode(p,h,withUnread){const s=phone(p,h);if(!s)return {code:'denied'};clear(p,s);if(busy(p,s.owner))return {code:'busy'};const l={handle:opaque(),snapshot:null,withUnread};s.threads=l;const result=await readThreads(p,{s,l},null);if(!threadLive(p,{s,l}))return {code:'denied'};if(result.code!=='threads')s.threads=null;return result;}
   async function olderThreads(p,h,snapshot,...extra){if(extra.length)return {code:'invalid'};const x=threadContext(p,h),snap=x&&x.l.snapshot;if(!snap||snap.handle!==snapshot||!threadSnapLive(p,x,snap))return {code:'denied'};return snap.nextCursor===null?{code:'end'}:readThreads(p,x,snap.nextCursor);}
   function leaveThreads(p,h){const x=threadContext(p,h);if(!x)return false;clear(p,x.s);return true;}
   function mintTarget(p,s,snap,row,source,liveSource){
@@ -248,6 +256,6 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     try{const out=await readGarageVehicle(db,x.s,found,current,typeof readGarageRegistryState==='function'?(o,ch,id)=>readGarageRegistryState(o,ch,id,p,x.s.identity):undefined);return current()?out:{code:'denied'};}
     catch(_){return current()?{code:'unknown'}:{code:'denied'};}finally{leavePending(p,x.s.owner);}
   }
-  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
+  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,openMessageThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
 }
 module.exports={createPhoneLifecycle};

@@ -4,7 +4,7 @@
 const {createFleecaAccess}=require('./fleeca-access');
 const {createBankReadSession}=require('./fleeca-bank-read');
 const {createOpeningQuotes}=require('./fleeca-opening-quotes');
-const {readCardOpeningReceipt}=require('./fleeca');
+const {readAccount,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent}=require('./fleeca');
 const installed=new WeakSet();
 // Bounded per native event bus, retained across host disposal/reinstall in
 // the same process. Never evict unresolved payments or infer failure by time.
@@ -110,7 +110,7 @@ function createNativeFleecaHost(mp,config={}){
       return current(p)===s?read:{code:'unknown'};
     });
   }
-  function issueOpening(p,siteId,tariff,...extra){
+  async function issueOpening(p,siteId,tariff,...extra){
     if(extra.length||!object(p)||typeof siteId!=='string'||!['standard','premium','luxury'].includes(tariff))return {code:'invalid'};
     const identity=selected(p);
     if(!identity)return {code:'denied'};
@@ -118,10 +118,22 @@ function createNativeFleecaHost(mp,config={}){
     if(lock)return {code:'recoveryRequired',operationKey:lock.operationKey};
     if(unresolved.size>=MAX_UNRESOLVED)return {code:'busy'};
     const result=begin(p,siteId,'opening');if(!result.s)return result;
-    const s=result.s,quote=opening.issue(p,siteId,tariff);
-    if(current(p)!==s)return {code:'denied'};
-    if(quote.code==='quoted')s.quote=quote;
-    return quote;
+    const s=result.s;
+    return run(p,s,async()=>{
+      try{
+        const durable=await readPendingOpeningIntent(db,s);
+        if(current(p)!==s)return {code:'unknown'};
+        if(durable)return {code:'recoveryRequired',operationKey:durable.operationKey};
+        const account=await readAccount(db,s);
+        if(current(p)!==s)return {code:'unknown'};
+        if(!account)return {code:'denied'};
+        if(account.kind==='account')return {code:'exists',accountNumber:account.accountNumber};
+        const quote=opening.issue(p,siteId,tariff);
+        if(current(p)!==s)return {code:'denied'};
+        if(quote.code==='quoted')s.quote=quote;
+        return quote;
+      }catch(_){return {code:'unknown'};}
+    });
   }
   async function payOpening(p,operationKey,...extra){
     if(extra.length||!object(p)||!key(operationKey))return {code:'invalid'};
@@ -140,12 +152,23 @@ function createNativeFleecaHost(mp,config={}){
         // start another attempt while an outcome might be ambiguous.
         const entry={operationKey};unresolved.set(a,entry);
         try{
-          const result=await opening.pay(p,operationKey);
-          const outcome=result.code==='denied'||current(p)===s?result:{code:'unknown'};
-          if(outcome.code!=='unknown'){
+          const terms={owner:s.owner,characterId:s.characterId,...s.quote};
+          const reserved=await reserveOpeningIntent(db,terms);
+          if(reserved.code!=='reserved'){
             if(unresolved.get(a)===entry)unresolved.delete(a);
-            if(outcome.code!=='busy')s.outcome=Object.freeze({...outcome,...(outcome.receipt?{receipt:Object.freeze({...outcome.receipt})}:{})});
+            return current(p)===s?reserved:{code:'unknown'};
           }
+          const result=current(p)===s?await opening.payReserved(p,operationKey,reserved.attemptToken):{code:'denied'};
+          const outcome=result.code==='denied'||current(p)===s?result:{code:'unknown'};
+          if(outcome.code==='unknown'||outcome.code==='recoveryRequired')return {code:'unknown'};
+          // Only definitive returned refusals can release the reservation.
+          // Positive receipt reconciliation is bookkeeping, not another debit.
+          const resolution=['opened','replayed'].includes(outcome.code)?
+            await reconcileOpeningIntent(db,s,operationKey):await releaseOpeningIntent(db,terms,reserved.attemptToken,outcome.code);
+          if(!['settled','released'].includes(resolution.code))return {code:'unknown'};
+          if(unresolved.get(a)===entry)unresolved.delete(a);
+          if(outcome.code!=='denied'&&current(p)!==s)return {code:'unknown'};
+          if(outcome.code!=='busy')s.outcome=Object.freeze({...outcome,...(outcome.receipt?{receipt:Object.freeze({...outcome.receipt})}:{})});
           return outcome;
         }catch(_){return {code:'unknown'};}
       });
@@ -160,7 +183,8 @@ function createNativeFleecaHost(mp,config={}){
     if(lock&&lock.operationKey!==operationKey)return {code:'recoveryRequired',operationKey:lock.operationKey};
     return run(p,identity,async entry=>{
       try{
-        const receipt=await readCardOpeningReceipt(db,{owner,characterId,operationKey}),after=selected(p);
+        const resolved=await reconcileOpeningIntent(db,{owner,characterId},operationKey),after=selected(p);
+        const receipt=resolved.receipt;
         if(!entry.revoked&&after===identity&&after.owner===owner&&after.characterId===characterId&&receipt){
           // Exact read-only evidence settles the lock; a missing receipt,
           // stale identity or unreadable DB never authorizes retry.
@@ -170,7 +194,19 @@ function createNativeFleecaHost(mp,config={}){
             s.outcome=Object.freeze({code:'replayed',receipt:Object.freeze({...receipt})});
           return {code:'settled',receipt};
         }
-        return {code:'unknown'};
+        return !entry.revoked&&after===identity&&resolved.code==='recoveryRequired'?resolved:{code:'unknown'};
+      }catch(_){return {code:'unknown'};}
+    });
+  }
+  async function pendingOpening(p,...extra){
+    if(extra.length||!object(p))return {code:'invalid'};
+    const identity=selected(p);if(!identity)return {code:'denied'};
+    const owner=identity.owner,characterId=identity.characterId;
+    return run(p,identity,async entry=>{
+      try{const row=await readPendingOpeningIntent(db,{owner,characterId}),after=selected(p);
+        return !entry.revoked&&after===identity&&after.owner===owner&&after.characterId===characterId?
+          row?{code:'recoveryRequired',operationKey:row.operationKey}:
+            unresolved.has(actor(identity))?{code:'recoveryRequired',operationKey:unresolved.get(actor(identity)).operationKey}:{code:'none'}:{code:'unknown'};
       }catch(_){return {code:'unknown'};}
     });
   }
@@ -195,6 +231,6 @@ function createNativeFleecaHost(mp,config={}){
   function dispose(){if(!active)return;active=false;for(const [name,fn] of registered)try{events.remove(name,fn);}catch(_){}installed.delete(events);}
   installed.add(events);
   try{for(const [name,fn] of handlers){registered.push([name,fn]);events.add(name,fn);}}catch(err){dispose();throw err;}
-  return Object.freeze({openBank,pageBank,issueOpening,payOpening,recoverOpening,invalidateAccess,invalidate,dispose});
+  return Object.freeze({openBank,pageBank,issueOpening,payOpening,recoverOpening,pendingOpening,invalidateAccess,invalidate,dispose});
 }
 module.exports={createNativeFleecaHost};
