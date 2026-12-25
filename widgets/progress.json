@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
+  "phase": "done",
   "task": "Серверное наблюдение движения",
-  "detail": "PR №112; 535 тестов прошли, проверяется CI",
-  "updatedAt": "2026-12-25T04:05:57.494Z"
+  "detail": "PR №112 в main, 535 тестов и CI прошли",
+  "updatedAt": "2026-12-25T04:09:39.705Z"
 }
