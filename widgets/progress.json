@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "testing",
+  "phase": "reviewing",
   "task": "Открытие счёта Fleeca",
-  "detail": "Проверяю первую оплату карты, откат и повтор операции",
-  "updatedAt": "2026-12-25T08:04:35.603Z"
+  "detail": "PR №116, 547 локальных тестов прошли; ожидается CI",
+  "updatedAt": "2026-12-25T08:07:22.802Z"
 }
