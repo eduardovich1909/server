@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## Параллельная серверная основа
+
+Fleeca: versioned period quote 62, explicit clock/window and three fees only; no debit or active card. Fuel: validated explicit station profile + guarded quote of real fuel headroom and agreed price, no payment or remote. Phone: durable owner-scoped internal opaque identity 64 and exact contact lookup, not dialable number or SIM; no public UI or issuance. All remain closed, native GTA not tested.
+
 ## Fleeca: первая карта и платное открытие
 
 Внутренний versioned opening quote, three explicit positive fees, никакого тарифа по умолчанию. Счёт, первичная оплата наличными и запись выдачи карты в одной транзакции; при отказе номер не расходуется. Owner-scoped read и exact historical replay. Нет billing period, реальной активации карты, NPC/ATM/CEF или начислений игрокам.
