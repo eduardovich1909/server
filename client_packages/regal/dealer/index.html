@@ -11,38 +11,52 @@
 <body>
 <main id="shop" role="dialog" aria-modal="true" aria-labelledby="dealer-title" hidden>
   <header class="panel masthead">
-    <p class="eyebrow">АВТОСАЛОН</p>
     <h1 id="dealer-title"></h1>
+    <p class="eyebrow">Автосалон</p>
   </header>
   <button type="button" class="close" id="close"><span>ESC</span> Закрыть</button>
-  <section class="panel selection" id="selection" aria-labelledby="vehicle" hidden>
-    <p class="eyebrow">АВТОМОБИЛЬ</p>
-    <h2 id="vehicle"></h2>
-    <div class="navigation" role="group" aria-label="Выбор автомобиля">
-      <button id="prev" type="button" aria-label="Предыдущий автомобиль">‹</button>
-      <output id="index" aria-live="polite"></output>
-      <button id="next" type="button" aria-label="Следующий автомобиль">›</button>
-    </div>
-  </section>
   <section class="panel preview-controls" id="preview-controls" aria-label="Управление предпросмотром" hidden>
     <div class="preview-group" role="group" aria-label="Поворот автомобиля">
-      <p class="eyebrow">ПОВОРОТ</p>
+      <p class="eyebrow">Поворот</p>
       <div class="preview-buttons"><button id="rotate-left" type="button" aria-label="Повернуть влево">‹</button><button id="rotate-right" type="button" aria-label="Повернуть вправо">›</button></div>
     </div>
     <div class="preview-group" role="group" aria-label="Масштаб">
-      <p class="eyebrow">МАСШТАБ</p>
+      <p class="eyebrow">Масштаб</p>
       <div class="preview-buttons"><button id="zoom-out" type="button" aria-label="Отдалить">−</button><button id="zoom-in" type="button" aria-label="Приблизить">+</button></div>
     </div>
-  </section>
-  <section class="panel details" id="details" aria-labelledby="state-title" aria-live="polite">
-    <h2 id="state-title"></h2>
-    <p class="model" id="state-model" hidden></p>
-    <p class="price" id="price" hidden></p>
-    <p class="balance" id="balance" hidden></p>
     <p class="lifetime" id="lifetime" aria-live="off" hidden></p>
-    <p class="note" id="note" hidden></p>
-    <button id="primary" type="button" class="primary" hidden></button>
-    <button id="secondary" type="button" hidden>Отмена</button>
+  </section>
+  <section class="panel cockpit" id="cockpit" aria-label="Предложение автосалона">
+    <section class="selection" id="selection" aria-labelledby="vehicle" hidden>
+      <h2 id="vehicle"></h2>
+      <p class="eyebrow" id="selection-label"></p>
+      <div class="navigation" id="navigation" role="group" aria-label="Выбор автомобиля" hidden>
+        <button id="prev" type="button" aria-label="Предыдущий автомобиль">‹</button>
+        <output id="index" aria-live="polite"></output>
+        <div id="dots" aria-hidden="true"></div>
+        <button id="next" type="button" aria-label="Следующий автомобиль">›</button>
+      </div>
+      <p class="receipt-label" id="receipt-label" hidden>Квитанция</p>
+    </section>
+    <section class="specs" id="specs" aria-label="Характеристики" hidden>
+      <h2>Характеристики</h2>
+      <dl>
+        <div><dt>Макс. скорость</dt><dd aria-label="Не подтверждено">—</dd></div>
+        <div><dt>Багажник</dt><dd aria-label="Не подтверждено">—</dd></div>
+        <div><dt>Тип топлива</dt><dd aria-label="Не подтверждено">—</dd></div>
+        <div><dt>Ёмкость бака</dt><dd aria-label="Не подтверждено">—</dd></div>
+      </dl>
+      <p>Цвет кузова · Недоступен</p>
+    </section>
+    <section class="details" id="details" aria-live="polite">
+      <h2 id="state-title" hidden></h2>
+      <p class="note" id="note" hidden></p>
+      <p id="price-label" class="eyebrow" hidden></p>
+      <p class="price" id="price" hidden></p>
+      <p class="balance" id="balance" hidden></p>
+      <button id="primary" type="button" class="primary" hidden></button>
+      <button id="secondary" type="button" hidden>Отмена</button>
+    </section>
   </section>
 </main>
 </body>
