@@ -5,9 +5,9 @@
 - **Fleeca**: migration 104 exact mature principal return, explicit principal-only-interest-pending policy and time/owner/account guards, immutable one-return receipt and unique deposit, exact rational interest estimate remains unsettled; read-only position/receipt recovery, no actual interest funding or production activation. Next verify actual rates, funding and policy before any interest settlement.
 - **Транспорт**: approved LS Customs A2 closed CEF read/estimate, actual session snapshot and exact nonredeemable estimate, current compatible options only, expired/stale cleared and read-only refresh. No native preview/installation/payment; no invented model/prices. Next verify actual native state/preview and retention before transfer/installation.
 - **Телефон**: approved Messages A private composer and send against current own observed thread; explicit trusted related recipient, server issue/send/receipt, one-shot operation, unknown locked/read-only recovery, green persisted only. No public number/SIM/first-contact/delivery/read or native focus proof. Closing discards private unresolved presentation; no automatic replay. Next safe durable reconnect recovery and trusted native focus.
-- **Дизайн**: exact approved Messages A and Customs A2 reviewed before implementation; 140 phone, 40 Customs, 60 refuel browser fixtures pending independent acceptance. Fleeca choice remains pending.
+- **Дизайн**: exact approved Messages A and Customs A2 reviewed before implementation; [Chrome matrix](https://github.com/eduardovich1909/server/actions/runs/51855844476) 140 phone, 40 Customs, 60 refuel; all 10 Customs and 8 new Messages 1080p states plus representative smaller/ultrawide checked by designer and coordinator PASS. Earlier 168 fixtures: 150 byte-identical, 18 minor raster/expected composer changes, regressions PASS. Fleeca choice remains pending.
 
-Migration 104 only (105–106 unused); combined regression and exact-head CI pending. No native GTA or production activation.
+Migration 104 only (105–106 unused); 740 local tests passed, 24 disposable PostgreSQL opt-in skips, 0 failures; actual PostgreSQL and Node14 [CI](https://github.com/eduardovich1909/server/actions/runs/51855844425) and all three browser jobs passed at verified code. No native GTA or production activation.
 
 ## 26.12 04:00: четырнадцатая параллельная интеграция
 
