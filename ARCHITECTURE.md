@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Третья параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): guarded branch-only paid opening, existing cash/card/account transaction and exact scoped receipt; no duplicate debit. [Vehicles](packages/rp/vehicles/README.md): explicit validated metadata catalogue, exact gcd/budget capacity bound; capacity ≠ max payable, no rounding or typed sale. [Phone](packages/rp/phone/README.md): migration 70, sorted participant character locks before ID, globally unique operation key, messages and thread pointers atomic, stable bounded history; no delivery claims. No native boot/CEF activation.
+
 ## Серверные контракты второй параллельной интеграции
 
 [Economy](packages/rp/economy/README.md): private selected/ped/branch NPC + explicit clock binding, no opening from ATM; location check not financial access. [Vehicles](packages/rp/vehicles/README.md): existing refuel/cash transaction guarded each async SQL and callback boundary, no duplicate payment on revoke, unknown if session lost during COMMIT, exact read-only scoped recovery. [Phone](packages/rp/phone/README.md): 67 contact book, owner-character serializes, monotonic CAS revision and stable single snapshot, immutable identities and current nicknames. No new native boot or CEF.

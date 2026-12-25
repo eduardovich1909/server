@@ -273,6 +273,34 @@ async function openWithCard(c,policy,input){
     throw err;
   }
 }
+// Read-only exact-key recovery, joined to the original paid issuance, account
+// and cash debit. Scope in SQL before returning historical values.
+async function readCardOpeningReceipt(c,p){
+  if(!identity(p)||!key(p.operationKey,'bank:open:'))return null;
+  return (await c.query('SELECT '+issuanceColumns+',l.balance_after::text AS "cashAfter"'+issuanceJoin+
+    'JOIN regal_characters ch ON ch.id=i.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND i.operation_key=$3',
+    [p.owner,p.characterId,p.operationKey])).rows[0]??null;
+}
+// Wrap the original atomic domain, including its nested cash operations.
+// Revocation must throw inside the transaction, never return a successful
+// callback after any partial write. COMMIT itself cannot be reversed.
+async function openWithCardAt(c,policy,p,current){
+  if(typeof current!=='function')return {code:'invalid'};
+  const revoked=new Error('Card opening authorization revoked');
+  function live(){try{return current()===true;}catch(_){return false;}}
+  function check(){if(!live())throw revoked;}
+  try{
+    check();
+    const result=await openWithCard({tx:fn=>c.tx(async t=>{
+      check();
+      const result=await fn({query:async(...args)=>{
+        check();const row=await t.query(...args);check();return row;
+      }});
+      check();return result;
+    })},policy,p);
+    return live()?result:{code:'unknown'};
+  }catch(err){if(err===revoked)return {code:'denied'};throw err;}
+}
 // A closed quotation ledger, not the service payment or access authority.
 const billingPolicies=new WeakSet();
 const tick=v=>v==='0'||positiveId(v,9223372036854775807n);
@@ -353,4 +381,4 @@ async function recordCardPeriod(c,policy,input){
   });
 }
 module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,
-  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};
+  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};

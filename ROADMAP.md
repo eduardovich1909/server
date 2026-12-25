@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: третий параллельный срез
+
+Fleeca guarded paid branch opening/recovery, next guarded account cash access. Fuel: explicit five-type metadata and exact quantity bounds, next trusted driver/station data binding and approved typed policies. Phone 70 private text messaging and paged history, next selected-session/rate and durable unread. Design: owner selects variants before CEF; wide AЗС concept expanding requested fields; no public boot/activation.
+
 ## P3: второй параллельный срез
 
 Fleeca: explicit branch/ATM access context and schedule, next guarded paid opening and native verified points. Fuel: private atomic guarded settlement/recovery, next lifecycle/consumption with explicit rates. Phone 67: revisioned durable contacts, next private messages and confirmed phone/SIM/CEF rules. No activation before actual GTA/profile validation.

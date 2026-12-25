@@ -1,0 +1,50 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {Client}=require('pg');
+const {testConfig}=require('../packages/rp/characters/domain');
+const {connect}=require('../packages/rp/characters/database');
+const url=process.env.REGAL_DISPOSABLE_MESSAGES_PG_URL,conf={bind:'127.0.0.1',announce:false};
+const uid=n=>'12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');
+const id=n=>'phone:'+uid(n),key=n=>'message:'+uid(n);
+const send=(p,n,k,text='Привет')=>({...p,recipientPhoneId:id(n),operationKey:key(k),text});
+test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, reconnect privacy',{skip:!url},async()=>{
+  const m=require('../packages/rp/phone/messages'),{issueIdentity}=require('../packages/rp/phone/identity');
+  const probe=new Client(testConfig(url,conf));await probe.connect();
+  try{assert.equal((await probe.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public'")).rows[0].n,0,'Expected a new disposable database');}finally{await probe.end();}
+  const x=connect(url,conf),y=connect(url,conf);let a,b,alt,d,first;
+  try{
+    const [s,t]=await Promise.all([x.store(),y.store()]),c=s.connection,e=t.connection;
+    await Promise.all([m.prepareMessages(c),m.prepareMessages(e)]);
+    a={owner:'alice',characterId:(await s.create('alice','a','Анна','Зорина')).id};
+    b={owner:'bob',characterId:(await t.create('bob','b','Борис','Денисов')).id};
+    alt={owner:'alice',characterId:(await s.create('alice','alt','Лена','Зорина')).id};
+    d={owner:'david',characterId:(await t.create('david','d','Давид','Кимов')).id};
+    for(const [p,n] of [[a,1],[b,2],[alt,3],[d,4]])await issueIdentity(c,{...p,phoneId:id(n)});
+    const duplicate=await Promise.all([m.sendMessage(c,send(a,2,1)),m.sendMessage(e,send(a,2,1))]);
+    assert.deepEqual(duplicate.map(r=>r.code).sort(),['persisted','replayed']);first=duplicate[0].receipt;
+    assert.deepEqual(duplicate[1].receipt,first);
+    const reciprocal=await Promise.all([m.sendMessage(c,send(a,2,2)),m.sendMessage(e,send(b,1,3))]);
+    assert.deepEqual(reciprocal.map(r=>r.code),['persisted','persisted']);
+    const contested=await Promise.all([m.sendMessage(c,send(a,2,4)),m.sendMessage(e,send(alt,4,4))]);
+    assert.deepEqual(contested.map(r=>r.code).sort(),['conflict','persisted']);
+    assert.deepEqual(contested.find(r=>r.code==='conflict'),{code:'conflict'});
+    assert.deepEqual(await m.sendMessage(c,send(a,2,1,'different')),{code:'conflict'});
+    const before=await m.listHistory(c,a,id(2));
+    const rollback={tx:f=>c.tx(async tx=>{await f(tx);throw Error('fixture rollback');})};
+    await assert.rejects(m.sendMessage(rollback,send(a,2,5)),/fixture rollback/);
+    assert.deepEqual(await m.listHistory(e,a,id(2)),before);
+    assert.deepEqual(await m.sendMessage(e,send(a,2,5)).then(r=>r.code),'persisted');
+  }finally{await Promise.all([x.close(),y.close()]);}
+  const fresh=connect(url,conf);
+  try{
+    const c=(await fresh.store()).connection;await m.prepareMessages(c);
+    assert.deepEqual(await m.sendMessage(c,send(a,2,1)),{code:'replayed',receipt:first});
+    const history=await m.listHistory(c,a,id(2));assert.equal(history.messages.length>=4,true);
+    assert.deepEqual(history.messages.map(r=>BigInt(r.id)),history.messages.map(r=>BigInt(r.id)).sort((a,b)=>a>b?-1:1));
+    assert.deepEqual(await m.listHistory(c,alt,id(2)),{messages:[],nextCursor:null});
+    assert.equal(await m.listHistory(c,{...a,owner:'bob'},id(2)),null);
+    assert.equal((await m.listConversations(c,b)).conversations[0].message.direction,'incoming');
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_messages')).rows[0].n,5);
+  }finally{await fresh.close();}
+});

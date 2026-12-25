@@ -54,5 +54,31 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
     assert.equal((await a.connection.query('SELECT last_number::text AS n FROM regal_bank_counter')).rows[0].n,'3');
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_bank_card_openings')).rows[0].n,3);
     assert.deepEqual((await a.connection.query("SELECT count(*)::int AS n,sum(delta)::text AS delta FROM regal_cash_ledger WHERE source='bank:open'")).rows[0],{n:3,delta:'-30'});
+    const guard={owner:'guard',characterId:(await a.create('guard','guard','Иван','Иванов')).id};
+    await applyCash(a.connection,{...guard,operationKey:'fixture:guard',source:'fixture:credit',delta:'10'});
+    let live=true,mode='rollback';
+    const db={query:(...args)=>a.connection.query(...args),tx:async fn=>{
+      const result=await a.connection.tx(t=>fn({query:async(sql,params)=>{
+        const result=await t.query(sql,params);
+        if(mode==='rollback'&&sql.startsWith('INSERT INTO regal_bank_card_openings'))live=false;
+        return result;
+      }}));
+      if(mode==='commit')live=false;
+      return result;
+    }};
+    const request=req(guard,'guarded');
+    assert.deepEqual(await b.openWithCardAt(db,policy(),request,()=>live),{code:'denied'});
+    assert.equal(await readCash(a.connection,guard.owner,guard.characterId),'10');
+    assert.deepEqual(await b.readAccount(a.connection,guard),{kind:'unopened'});
+    assert.equal((await a.connection.query('SELECT last_number::text AS n FROM regal_bank_counter')).rows[0].n,'3');
+    assert.equal(await b.readCardOpeningReceipt(a.connection,request),null);
+    mode='commit';live=true;
+    assert.deepEqual(await b.openWithCardAt(db,policy(),request,()=>live),{code:'unknown'});
+    const exact=await b.readCardOpeningReceipt(a.connection,request);
+    assert.deepEqual(exact,{accountNumber:'4',tariff:'standard',policyVersion:'fixture-v1',initialFee:'10',cashAfter:'0'});
+    assert.equal(await b.readCardOpeningReceipt(a.connection,{...request,...alice}),null);
+    assert.equal(await readCash(a.connection,guard.owner,guard.characterId),'0');
+    assert.deepEqual(await b.openWithCard(a.connection,policy(),request),{code:'replayed',receipt:exact});
+
   }finally{await n.close();}
 });

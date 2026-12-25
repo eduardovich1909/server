@@ -1,5 +1,13 @@
 # Regal RP: дизайн-система
 
+## АЗС: варианты на согласовании
+
+Owner-approved scope from earlier [source updated with slider and original four item images](https://www.figma.com/design/jpUkR8EwKBsPCV4L02Yr4Z?node-id=25-2). Owner on 25.12 дополнительно указал пять видов Regular, Plus, Premium, Diesel, Electro и иконки наличия, название/порядковый номер/логотип АЗС, сведения об автомобиле и рекомендованном топливе/логотип производителя. [Расширенный A](https://www.figma.com/design/Q9e1foHY01xXgkJvOjWgDh?node-id=18-79) и [расширенный B](https://www.figma.com/design/Q9e1foHY01xXgkJvOjWgDh?node-id=18-197) на отдельной странице, варианты отправлены владельцу без финального выбора; A2 only baseline. Four original goods image atlas/crops verified in concept, car logo is neutral placeholder pending actual authorized asset. Each new design presents 2–3 editable alternatives for explicit owner selection before CEF. No fake live prices/availability/logo/model, Electro ≠ litres, no unsupported purchase. Exact liquidity contract: remaining headroom is not necessarily maximum payable, refresh quote on quantity/time changes, unknown payment only scoped receipt, no silent rounding. Existing broader goods/slider and source assets preserved.
+
+## Телефон: проверенный ранее утверждённый источник
+
+Owner's phone design in [file](https://www.figma.com/design/8z4A9iNKwJPKoIuTyQ2Maz?node-id=35-118), lock 35:71, contacts 35:769, messages 35:699, dialogue 35:742, compose 51:232. Read-only designer audit verified editable 410×864 shell / 390×844 screen, Inter black apps, scoped original glass gradients and avatar styling; do not replace with generic red layout. Original frames unchanged. Missing empty/loading/unavailable/unknown/sent states and unread/outgoing controls need truthful data/approved new variants, no fake delivery, attachments or calls. UI not implemented.
+
 ## HUD: подтверждённые наличные
 
 [Редактируемая Figma](https://www.figma.com/design/acZimp9UxqaAoVL4VNqnhY?node-id=23-6): отдельная страница, 4 состояния. 154×52/270×52, Inter 12/20, графит 30%, тонкий контур, без банковской карты. Внизу map-context выше резервированной зоны радара, после адреса и времени; скрытие возвращает геометрию. [Сравнение с CEF](docs/design/comparisons/cash-hud/README.md). Флаг false, реальные safe-zone и GTA ожидают проверки.

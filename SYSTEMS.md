@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## Закрытые оплата открытия счёта, каталог топлива, сообщения
+
+Fleeca: one-shot guarded paid opening and historical receipt, no real activated terms. Fuel: configuration-only five types Regular/Plus/Premium/Diesel/Electro, available/price optional, station and vehicle metadata, gcd exact liquid portion bounds; no typed sale or Electro charging logic. Phone 70: private durable messages/thread pointers and bounded scoped history, no public events/voice/attachments/fake delivery. GTA pending.
+
 ## Закрытые банковские точки, оплата топлива, контакты
 
 Fleeca branch 09–13/14–22 and ATM24h access only, actual NPC/clock/coordinates pending. Fuel quote pay through existing atomic transaction; rollback on loss of authority, exact scoped receipt recovery; no native controls. Phone 67 owner-scoped CAS address book and bounded nickname snapshot, no dialable number/remote/CEF. CI fresh contacts and existing refuel suites. GTA untested.
