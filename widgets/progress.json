@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
-  "task": "Баланс наличных для HUD",
-  "detail": "PR №108: 522 теста прошли, ожидается CI",
-  "updatedAt": "2026-12-25T00:06:10.890Z"
+  "phase": "done",
+  "task": "Серверный баланс наличных",
+  "detail": "PR №108 в main, 522 теста и CI прошли; далее клиент HUD",
+  "updatedAt": "2026-12-25T00:08:44.258Z"
 }
