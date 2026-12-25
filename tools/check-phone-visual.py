@@ -61,7 +61,8 @@ with sync_playwright() as pw:
         draw('contactsLoading');fit();assert p.locator('#contact-notice-title').inner_text()=='Загрузка контактов…';shot('contacts-loading')
         draw('contacts',contacts=[],remainingMs=8000);assert p.locator('#contact-notice-title').inner_text()=='Нет контактов';shot('contacts-empty');p.locator('#contacts-plus').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactNoTarget']
         draw('contactNoTarget');assert p.locator('#contact-notice-title').inner_text()=='Добавление недоступно';shot('contacts-no-target');p.locator('#contact-main-action').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactDone']
-        names=['Алекс Миллер','Борис Денисов','Очень Длинный Никнейм Персонажа Для Проверки']
+        long_name='Ж'*95+'а'
+        names=['Алекс Миллер','Борис Денисов',long_name]
         draw('contacts',contacts=names,remainingMs=8000);fit();bounds('#contacts-search',x+28*scale,y+134*scale,358*scale,48*scale);bounds('#contacts-list .contact-row:first-child .thread-avatar',x+28*scale,y+232*scale,45*scale,45*scale)
         assert p.locator('#contacts-list .contact-name').all_inner_texts()==names;shot('contacts-list')
         sent_count=p.evaluate('sent.length');p.locator('#contacts-search').fill('БОРИС');assert p.locator('#contacts-list .contact-name').all_inner_texts()==[names[1]];assert p.evaluate('sent.length')==sent_count;shot('contacts-search')
@@ -73,6 +74,11 @@ with sync_playwright() as pw:
             bounds('#contact-sheet-cancel',x+40*scale,y+(660 if recovery else 706)*scale,334*scale,48*scale)
             assert p.locator('#contact-background').get_attribute('inert') is not None
         draw('contactConfirm',contacts=names,nickname=names[1],operation='remove',remainingMs=8000);contact_sheet();assert p.locator('#contact-sheet-primary').inner_text()=='Удалить';assert p.locator('#contact-sheet-target .contact-name').inner_text()==names[1];shot('contacts-remove');p.locator('#contact-sheet-cancel').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactCancel']
+        draw('contacts',contacts=names,remainingMs=8000);p.locator('#contacts-search').fill(long_name[-3:]);row=p.get_by_role('button',name='Удалить из контактов: '+long_name,exact=True);assert row.count()==1;assert row.get_attribute('title')==long_name;row.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactRemove',2]
+        draw('contactConfirm',contacts=names,nickname=long_name,operation='remove',remainingMs=8000);contact_sheet()
+        full=p.locator('#contact-sheet-target .contact-name');assert full.inner_text()==long_name;assert full.get_attribute('aria-label')==long_name;assert full.get_attribute('tabindex')=='0'
+        assert full.evaluate("e=>{const b=e.getBoundingClientRect(),t=document.getElementById('contact-sheet-target').getBoundingClientRect(),a=document.getElementById('contact-sheet-primary').getBoundingClientRect();return b.top>=t.top&&b.bottom<=t.bottom&&b.left>=t.left&&b.right<=t.right&&b.bottom<a.top&&e.scrollWidth<=e.clientWidth&&e.scrollHeight>e.clientHeight}")
+        full.focus();full.evaluate("e=>e.scrollTop=e.scrollHeight");assert full.evaluate('e=>e.scrollTop>0');shot('contacts-long-confirm');p.locator('#contact-sheet-cancel').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactCancel']
         draw('contactConfirm',contacts=[],nickname=names[0],operation='add',remainingMs=8000);contact_sheet();assert p.locator('#contact-sheet-primary').inner_text()=='Добавить';shot('contacts-add');p.locator('#contact-sheet-primary').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactApply']
         draw('contactPending');assert p.locator('#contact-main-action').is_disabled();assert p.locator('#contacts-back').is_disabled();assert p.locator('#home-button').is_disabled();shot('contacts-pending')
         draw('contactRecovery',reason='stale',contacts=names,remainingMs=8000);contact_sheet(True);assert p.locator('#contact-sheet-primary').inner_text()=='Обновить';shot('contacts-stale')

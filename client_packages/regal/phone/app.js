@@ -21,7 +21,7 @@
   if(s.kind==='threads'||d)timer=setTimeout(()=>{if(state===s)render({kind:'messagesError',seq:s.seq});},s.remainingMs);
  }
  function resetContacts(){$('contacts-list').replaceChildren();$('contact-sheet-target').replaceChildren();$('contacts-search').value='';$('contact-background').removeAttribute('inert');}
- function contactRow(name,index){const row=element(index===undefined?'div':'button','contact-row','');row.append(element('span','thread-avatar',avatar(name)),element('span','contact-name',name));if(index!==undefined){row.setAttribute('aria-label','Удалить из контактов: '+name);row.addEventListener('click',()=>send('contactRemove',index));}return row;}
+ function contactRow(name,index,confirmation=false){const row=element(index===undefined?'div':'button','contact-row','');const label=element('span','contact-name',confirmation?'':name);row.append(element('span','thread-avatar',avatar(name)),label);if(confirmation){label.tabIndex=0;label.setAttribute('role','group');label.setAttribute('aria-label',name);label.append(element('span','contact-name-content',name));}if(index!==undefined){row.title=name;row.setAttribute('aria-label','Удалить из контактов: '+name);row.addEventListener('click',()=>send('contactRemove',index));}return row;}
  function contactNotice(title,copy){$('contact-notice').hidden=false;$('contact-notice-title').textContent=title;$('contact-notice-copy').textContent=copy;}
  function contactRows(s,query=''){const list=$('contacts-list');list.replaceChildren();const q=query.toLocaleLowerCase('ru-RU');const modal=s.kind!=='contacts';let previous='';
   for(const [i,name] of s.contacts.entries()){if(!modal&&!name.toLocaleLowerCase('ru-RU').includes(q))continue;
@@ -38,7 +38,7 @@
   if(modal){const confirm=s.kind==='contactConfirm',add=confirm&&s.operation==='add';$('contact-sheet').classList.toggle('recovery',!confirm);$('contact-sheet-target').hidden=!confirm;
     $('contact-sheet-title').textContent=confirm?(add?'Добавить контакт?':'Удалить контакт?'):(s.reason==='stale'?'Список изменился':'Не удалось подтвердить');
     $('contact-sheet-copy').textContent=confirm?(add?'Сохранить этот контакт в вашей адресной книге.':'Контакт будет удалён только из вашей адресной книги.'):(s.reason==='stale'?'Обновите контакты перед новым действием. Изменение не будет повторено.':'Обновите список, чтобы проверить его текущее состояние.');
-    if(confirm)$('contact-sheet-target').append(contactRow(s.nickname));$('contact-sheet-primary').textContent=confirm?(add?'Добавить':'Удалить'):'Обновить';$('contact-sheet-primary').classList.toggle('destructive',confirm&&!add);
+    if(confirm)$('contact-sheet-target').append(contactRow(s.nickname,undefined,true));$('contact-sheet-primary').textContent=confirm?(add?'Добавить':'Удалить'):'Обновить';$('contact-sheet-primary').classList.toggle('destructive',confirm&&!add);
   }else if(!list){const button=$('contact-main-action');const mode=s.kind;
     if(mode==='contactsLoading')contactNotice('Загрузка контактов…','Подождите немного.');
     else if(mode==='contactsError'){contactNotice('Не удалось загрузить','Проверьте подключение и обновите список.');$('contact-notice').className='read-error';button.textContent='Обновить';button.className='read-error';button.hidden=false;}
