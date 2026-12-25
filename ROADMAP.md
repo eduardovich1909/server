@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 25.12 20:00: шестая параллельная интеграция
+
+Fleeca — partial committed usage ledger; next verified full coverage and actual policy. АЗС — immutable typed liquid storage, no typed sale; next quote/storage alignment and guarded typed receipt. Телефон — exact trusted view acknowledgement; next actual selected-session adapter and approved Messages interface. Messages A approved; Contacts B approved; 12 selected states delivered. Gameplay closed, native GTA acceptance pending.
+
 ## 25.12 19:00: пятая параллельная интеграция
 
 Fleeca — точная оценка комиссии/квоты по явной политике, без списания. АЗС — закрытая оценка совместимости топлива и актуальная котировка, не разрешение на покупку. Телефон — приватный постоянный маркер входящих и ограниченный счётчик непрочитанных. Вариант АЗС A утверждён, дополнительные состояния готовы; фактическое подключение следует после достоверных серверных данных и адаптера. GTA не проверена.

@@ -58,5 +58,42 @@ test('real PostgreSQL Fleeca transfers: opposite locks, duplicate and disjoint g
     assert.equal(total,390n); // Only the explicit fees 2+1+3+4 leave accounts.
     const rows=(await a.connection.query('SELECT count(*)::int AS n,sum(fee)::text AS fee FROM regal_bank_transfers')).rows[0];
     assert.ok([5,6].includes(rows.n));assert.equal(rows.fee,'10');
+    const second=connect(url,conf);
+    try{
+      const z=await second.store();
+      await Promise.all([b.prepareTransferUsage(a.connection),b.prepareTransferUsage(z.connection)]);
+      const tracked=[];
+      for(const [owner,given] of [['tracka','Алексей'],['trackb','Илья']]){
+        const p={owner,characterId:(await a.create(owner,'first',given,'Иванов')).id};
+        p.number=(await b.openAccount(a.connection,{...p,branchId:'fixture',operationKey:'bank:open:'+owner})).accountNumber;
+        await applyCash(a.connection,{...p,operationKey:'fixture:credit:'+owner,source:'fixture:credit',delta:'100'});
+        await b.moveCash(a.connection,{...p,operationKey:'bank:cash:'+owner,kind:'deposit',amount:'100'});
+        tracked.push(p);
+      }
+      const [sender,recipient]=tracked,w={policyVersion:'fixture-v1',timeBasis:'fixture-clock',usageScope:'fixture-outgoing',
+        usageBasis:'principal',periodId:'p1',startTick:'10',endTick:'20',observedTick:'11'};
+      const old=q(sender,recipient,'untracked-old','10','2');
+      assert.equal((await b.transfer(a.connection,old)).code,'applied');
+      assert.deepEqual(await b.transfer(a.connection,old,w),{code:'usage_conflict'});
+      const request=q(sender,recipient,'tracked-dup','10','2');
+      const dup=await Promise.all([b.transfer(a.connection,request,w),b.transfer(z.connection,request,w)]);
+      assert.deepEqual(dup.map(v=>v.code).sort(),['applied','replayed']);
+      const next=[{...w,periodId:'p2',startTick:'20',endTick:'30',observedTick:'20'},
+        {...w,periodId:'p3',startTick:'25',endTick:'35',observedTick:'25'}];
+      const overlap=await Promise.all([b.transfer(a.connection,q(sender,recipient,'tracked-p2','5','1'),next[0]),
+        b.transfer(z.connection,q(sender,recipient,'tracked-p3','5','1'),next[1])]);
+      assert.deepEqual(overlap.map(v=>v.code).sort(),['applied','usage_conflict']);
+      const latest=next[overlap[0].code==='applied'?0:1];
+      const inspect=connect(url,conf);
+      try{
+        const fresh=await inspect.store();
+        const first=await b.readTrackedTransferUsage(fresh.connection,sender,w);
+        assert.equal(first.coverage,'partial');assert.equal(first.trackedPrincipal,'10');assert.equal(first.trackedCount,'1');
+        assert.equal((await b.readTrackedTransferUsage(fresh.connection,sender,latest)).trackedPrincipal,'5');
+        assert.equal(await b.readTrackedTransferUsage(fresh.connection,recipient,w),null);
+        assert.equal((await b.readAccount(fresh.connection,sender)).balance,'70');
+      }finally{await inspect.close();}
+    }finally{await second.close();}
+
   }finally{await n.close();}
 });

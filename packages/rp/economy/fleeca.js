@@ -152,11 +152,77 @@ function replayTransfer(row,p,sender){
     row.amount!==p.amount||row.fee!==p.fee)return {code:'conflict'};
   return {code:'replayed',receipt:transferReceipt(row)};
 }
+// Explicit future-only usage observation. Legacy recorded_at is not a game
+// clock and cannot be backfilled. These marks are always partial coverage.
+const usageTick=v=>v==='0'||positiveId(v,9223372036854775807n);
+const usageFields=['policyVersion','timeBasis','usageScope','periodId','startTick','endTick'];
+const validUsagePeriod=w=>w&&w.usageBasis==='principal'&&
+  ['policyVersion','timeBasis','usageScope','periodId'].every(k=>policyVersion(w[k]))&&
+  ['startTick','endTick'].every(k=>usageTick(w[k]))&&BigInt(w.startTick)<BigInt(w.endTick);
+const validUsageWindow=w=>validUsagePeriod(w)&&usageTick(w.observedTick)&&
+  BigInt(w.observedTick)>=BigInt(w.startTick)&&BigInt(w.observedTick)<BigInt(w.endTick);
+const sameUsage=(a,b)=>usageFields.every(k=>a[k]===b[k]);
+const windowColumns='p.policy_version AS "policyVersion",p.time_basis AS "timeBasis",p.usage_scope AS "usageScope",'+
+  'p.period_id AS "periodId",p.start_tick::text AS "startTick",p.end_tick::text AS "endTick"';
+async function prepareTransferUsage(c){
+  await prepareTransfers(c);
+  const sql=fs.readFileSync(path.join(__dirname,'077_fleeca_transfer_usage.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=77')).rows.length)return;
+    for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(77)');
+  });
+}
+async function replayTrackedTransfer(t,prev,p,sender,w){
+  const result=replayTransfer(prev,p,sender);
+  if(!w||result.code!=='replayed')return result;
+  const mark=(await t.query('SELECT '+windowColumns+',m.observed_tick::text AS "observedTick" FROM regal_bank_transfer_usage_marks m '+
+    'JOIN regal_bank_transfer_usage_periods p USING(account_number,usage_scope,period_id,start_tick,end_tick) WHERE m.operation_key=$1 AND m.account_number=$2',
+    [p.operationKey,sender.accountNumber])).rows[0];
+  return mark&&sameUsage(mark,w)&&mark.observedTick===w.observedTick?result:{code:'usage_conflict'};
+}
+// Called only after the existing numeric character/account locks. No period
+// is created unless a newly applied transfer wins its unique receipt key.
+async function checkUsagePeriod(t,account,w){
+  const latest=(await t.query('SELECT '+windowColumns+', (SELECT max(m.observed_tick)::text FROM regal_bank_transfer_usage_marks m '+
+    'WHERE m.account_number=p.account_number AND m.usage_scope=p.usage_scope AND m.period_id=p.period_id) AS "lastTick" '+
+    'FROM regal_bank_transfer_usage_periods p WHERE p.account_number=$1 AND p.usage_scope=$2 ORDER BY p.start_tick DESC LIMIT 1',
+    [account,w.usageScope])).rows[0];
+  if(!latest)return 'new';
+  if(sameUsage(latest,w))return latest.lastTick!==null&&BigInt(w.observedTick)>=BigInt(latest.lastTick)?'existing':null;
+  if(latest.periodId===w.periodId||latest.timeBasis!==w.timeBasis||BigInt(w.startTick)<BigInt(latest.endTick))return null;
+  // Earlier period IDs never get recycled, even with a later nonoverlapping window.
+  if((await t.query('SELECT 1 FROM regal_bank_transfer_usage_periods WHERE account_number=$1 AND usage_scope=$2 AND period_id=$3',
+    [account,w.usageScope,w.periodId])).rows.length)return null;
+  return 'new';
+}
+async function markTransferUsage(t,p,sender,w,period){
+  if(period==='new')await t.query('INSERT INTO regal_bank_transfer_usage_periods(account_number,usage_scope,period_id,policy_version,time_basis,start_tick,end_tick) VALUES($1,$2,$3,$4,$5,$6,$7)',
+    [sender.accountNumber,w.usageScope,w.periodId,w.policyVersion,w.timeBasis,w.startTick,w.endTick]);
+  await t.query('INSERT INTO regal_bank_transfer_usage_marks(operation_key,account_number,usage_scope,period_id,start_tick,end_tick,observed_tick) VALUES($1,$2,$3,$4,$5,$6,$7)',
+    [p.operationKey,sender.accountNumber,w.usageScope,w.periodId,w.startTick,w.endTick,w.observedTick]);
+}
+// All tracked receipts in the exact window, not an as-of-clock snapshot.
+// Unknown/empty/untracked window returns null, never fabricated zero usage.
+async function readTrackedTransferUsage(c,p,w){
+  if(!identity(p)||!validUsagePeriod(w))return null;
+  const row=(await c.query('SELECT p.account_number::text AS "accountNumber",'+windowColumns+
+    ',sum(r.amount)::text AS "trackedPrincipal",count(*)::text AS "trackedCount" FROM regal_bank_transfer_usage_periods p '+
+    'JOIN regal_bank_accounts a ON a.account_number=p.account_number JOIN regal_characters ch ON ch.id=a.character_id '+
+    'JOIN regal_bank_transfer_usage_marks m ON m.account_number=p.account_number AND m.usage_scope=p.usage_scope AND m.period_id=p.period_id AND m.start_tick=p.start_tick AND m.end_tick=p.end_tick '+
+    'JOIN regal_bank_transfers r ON r.operation_key=m.operation_key AND r.sender_account=p.account_number '+
+    'WHERE ch.owner_id=$1 AND ch.id=$2 AND p.usage_scope=$3 AND p.period_id=$4 AND p.policy_version=$5 AND p.time_basis=$6 AND p.start_tick=$7 AND p.end_tick=$8 '+
+    'GROUP BY p.account_number,p.usage_scope,p.period_id,p.policy_version,p.time_basis,p.start_tick,p.end_tick',
+    [p.owner,p.characterId,w.usageScope,w.periodId,w.policyVersion,w.timeBasis,w.startTick,w.endTick])).rows[0];
+  return row?{coverage:'partial',usageBasis:'principal',...row}:null;
+}
 // Internal trusted quotation only: the native adapter must bind the resolved
 // recipient, exact amount and explicit current tariff/fee to the selected
 // session and consent. No guessed zero fee, remote invocation or free credit.
-async function transfer(c,input){
-  if(!validTransfer(input))return {code:'invalid'};
+async function transfer(c,input,tracking){
+  if(!validTransfer(input)||tracking!==undefined&&!validUsageWindow(tracking))return {code:'invalid'};
+  const w=tracking===undefined?null:Object.fromEntries([...usageFields,'observedTick'].map(k=>[k,tracking[k]]));
   const p={...scope(input),operationKey:input.operationKey,recipientCharacterId:input.recipientCharacterId,
     recipientAccountNumber:input.recipientAccountNumber,amount:input.amount,fee:input.fee};
   return c.tx(async t=>{
@@ -175,13 +241,15 @@ async function transfer(c,input){
     for(const id of ids)accounts.set(id,await lockedAccount(t,{characterId:id}));
     const sender=accounts.get(p.characterId),recipient=accounts.get(p.recipientCharacterId);
     if(!sender)return {code:'unopened'};
-    const prev=await previousTransfer(t,p.operationKey);if(prev)return replayTransfer(prev,p,sender);
+    const prev=await previousTransfer(t,p.operationKey);if(prev)return replayTrackedTransfer(t,prev,p,sender,w);
     if(p.characterId===p.recipientCharacterId||!recipient||recipient.accountNumber!==p.recipientAccountNumber||
       !chars.has(p.recipientCharacterId))return {code:'unavailable'};
     const debit=BigInt(p.amount)+BigInt(p.fee),after=BigInt(sender.balance)-debit,
       recipientAfter=BigInt(recipient.balance)+BigInt(p.amount);
     if(after<0n)return {code:'insufficient'};
     if(recipientAfter>MAX)return {code:'overflow'};
+    const period=w?await checkUsagePeriod(t,sender.accountNumber,w):null;
+    if(w&&!period)return {code:'usage_conflict'};
     const row={senderAccount:sender.accountNumber,senderCharacter:p.characterId,recipientAccount:recipient.accountNumber,
       recipientCharacter:p.recipientCharacterId,name:chars.get(p.recipientCharacterId).name,amount:p.amount,fee:p.fee,bankAfter:after.toString()};
     // Receipt is the globally unique claim, including when two disjoint
@@ -190,11 +258,12 @@ async function transfer(c,input){
       'recipient_name,amount,fee,sender_after,recipient_after) VALUES($1,$2::bigint,$3,$4::bigint,$5,$6,$7::bigint,$8::bigint,$9::bigint,$10::bigint) '+
       'ON CONFLICT(operation_key) DO NOTHING RETURNING operation_key',
       [p.operationKey,row.senderAccount,row.senderCharacter,row.recipientAccount,row.recipientCharacter,row.name,p.amount,p.fee,row.bankAfter,recipientAfter.toString()])).rows[0];
-    if(!inserted)return replayTransfer(await previousTransfer(t,p.operationKey),p,sender);
+    if(!inserted)return replayTrackedTransfer(t,await previousTransfer(t,p.operationKey),p,sender,w);
     for(const [number,balance] of [[row.senderAccount,row.bankAfter],[row.recipientAccount,recipientAfter.toString()]]){
       if(!(await t.query('UPDATE regal_bank_accounts SET balance=$2::bigint WHERE account_number=$1::bigint RETURNING account_number',[number,balance])).rows[0])
         throw Error('Bank account lost inside transfer transaction');
     }
+    if(w)await markTransferUsage(t,p,sender,w,period);
     return {code:'applied',receipt:transferReceipt(row)};
   });
 }
@@ -395,5 +464,5 @@ async function recordCardPeriod(c,policy,input){
     return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,
+module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,
   prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};

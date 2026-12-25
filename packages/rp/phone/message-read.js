@@ -76,4 +76,25 @@ async function listUnreadConversations(c,p,before){
   const actual=rows.filter(r=>r.phoneId!==null);
   return {conversations:actual.slice(0,PAGE).map(r=>({phoneId:r.phoneId,nickname:r.nickname,lastMessageId:r.lastMessageId,...state(r)})),nextCursor:actual.length>PAGE?actual[PAGE-1].lastMessageId:null};
 }
-module.exports={prepareMessageReads,markSeenAt,readUnread,listUnreadConversations};
+// Trusted frozen page proof. Check the exact unseen prefix through its newest
+// presented incoming ID, not just the number on the newest history page.
+// Per-recipient message IDs are allocated after the recipient lock; later
+// inserts are higher, and concurrent markers can only shorten this prefix.
+async function provePresentedBoundary(c,p,peer,incoming){
+  if(!isScope(p)||!isPhoneId(peer)||!Array.isArray(incoming)||incoming.length<1||incoming.length>PAGE||!incoming.every(idOk)||new Set(incoming).size!==incoming.length)return {code:'invalid'};
+  const boundary=incoming.reduce((a,b)=>BigInt(a)>BigInt(b)?a:b);
+  const rows=(await c.query(`WITH own AS (${owned}) SELECT r.seen_message_id::text AS "seenThrough",q.id::text AS id FROM own `+
+    'JOIN regal_phone_message_threads th ON th.own_phone_id=own.phone_id AND th.peer_phone_id=$3 '+
+    'JOIN regal_phone_messages target ON target.id=$4::bigint AND target.recipient_phone_id=own.phone_id AND target.sender_phone_id=$3 '+
+    'LEFT JOIN regal_phone_message_reads r ON r.own_phone_id=own.phone_id AND r.peer_phone_id=$3 '+
+    'LEFT JOIN LATERAL (SELECT m.id FROM regal_phone_messages m WHERE m.sender_phone_id=$3 AND m.recipient_phone_id=own.phone_id '+
+    'AND m.id>COALESCE(r.seen_message_id,0) AND m.id<=$4::bigint ORDER BY m.id LIMIT $5) q ON true',
+    [p.owner,p.characterId,peer,boundary,PAGE+1])).rows;
+  if(!rows.length)return {code:'unavailable'};
+  const seenThrough=rows[0].seenThrough;
+  if(seenThrough!==null&&BigInt(seenThrough)>=BigInt(boundary))return {code:'unchanged',seenThrough};
+  const ids=new Set(incoming),actual=rows.filter(r=>r.id!==null);
+  if(!actual.length||actual.length>PAGE||actual.some(r=>!ids.has(r.id)))return {code:'gap'};
+  return {code:'proved',boundary};
+}
+module.exports={prepareMessageReads,markSeenAt,readUnread,listUnreadConversations,provePresentedBoundary};
