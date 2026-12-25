@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "Вторая параллельная интеграция",
-  "detail": "PR №118 в main, 572 теста и CI прошли по трём направлениям",
-  "updatedAt": "2026-12-25T09:13:12.433Z"
+  "phase": "coding",
+  "task": "UI/UX REGAL RP в Figma",
+  "detail": "Четвёртый агент готовит дизайн АЗС; три серверных контракта уже в main",
+  "updatedAt": "2026-12-25T09:21:54.860Z"
 }
