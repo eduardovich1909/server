@@ -8,7 +8,7 @@ const url=process.env.REGAL_DISPOSABLE_CONTACTS_PG_URL,conf={bind:'127.0.0.1',an
 const id=n=>'phone:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');
 const input=(p,n,revision)=>({...p,targetPhoneId:id(n),revision});
 test('real PostgreSQL: same-book revision race, reverse direction and reconnect',{skip:!url},async()=>{
-  const {prepareContacts,listContacts,addContact,removeContact}=require('../packages/rp/phone/contacts');
+  const {prepareContacts,listContacts,addContact,removeContact,mutateContactAt}=require('../packages/rp/phone/contacts');
   const {issueIdentity}=require('../packages/rp/phone/identity');
   const probe=new Client(testConfig(url,conf)); await probe.connect();
   try{assert.equal((await probe.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public'")).rows[0].n,0,'Expected a new disposable database');}
@@ -42,5 +42,16 @@ test('real PostgreSQL: same-book revision race, reverse direction and reconnect'
     assert.equal(await listContacts(c,{...a,owner:'bob'}),null);
     assert.deepEqual(await addContact(c,input(a,2,'3')),{code:'added',revision:'4'});
     assert.deepEqual(await removeContact(c,input(a,2,'2')),{code:'stale'});
+    let live=true;
+    const revoke={tx:f=>c.tx(tx=>f({query:async(...args)=>{
+      const result=await tx.query(...args);if(args[0].startsWith('DELETE FROM regal_phone_contacts'))live=false;return result;
+    }}))};
+    assert.deepEqual(await mutateContactAt(revoke,input(a,2,'4'),'remove',()=>live),{code:'denied'});
+    assert.equal((await listContacts(c,a)).revision,'4');
+    live=true;
+    const lost={tx:async f=>{await c.tx(f);throw Error('lost commit response');}};
+    assert.deepEqual(await mutateContactAt(lost,input(a,2,'4'),'remove',()=>live),{code:'unknown'});
+    assert.deepEqual(await listContacts(c,a),{revision:'5',contacts:[{phoneId:id(3),nickname:'Лена Зорина'}]});
+    assert.deepEqual(await mutateContactAt(c,input(a,2,'4'),'add',()=>true),{code:'stale'});
   }finally{await fresh.close();}
 });

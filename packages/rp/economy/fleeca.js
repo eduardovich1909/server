@@ -234,9 +234,9 @@ const managedColumns=windowColumns+',e.baseline_count::text AS "baselineCount",e
 const managedJoin=' FROM regal_bank_managed_usage e JOIN regal_bank_transfer_usage_periods p USING(account_number,usage_scope,period_id,start_tick,end_tick) ';
 const totalsSql='SELECT count(*)::text AS count,COALESCE(sum(amount),0)::text AS principal FROM regal_bank_transfers WHERE sender_account=$1';
 async function managedEnrollment(t,account){
-  return (await t.query('SELECT '+managedColumns+managedJoin+'WHERE e.account_number=$1',[account])).rows[0];
+  return (await t.query('SELECT '+managedColumns+managedJoin+'WHERE e.account_number=$1 ORDER BY e.start_tick DESC LIMIT 1',[account])).rows[0];
 }
-async function managedSnapshot(c,p){
+async function managedSnapshot(c,p,w){
   // One SQL statement for both aggregates and enrollment, not a pair of
   // reads that could observe different committed transfers.
   return (await c.query('SELECT e.account_number::text AS "accountNumber",'+managedColumns+
@@ -245,7 +245,7 @@ async function managedSnapshot(c,p){
     'CROSS JOIN LATERAL (SELECT count(*) AS count,COALESCE(sum(amount),0) AS principal FROM regal_bank_transfers WHERE sender_account=e.account_number) total '+
     'CROSS JOIN LATERAL (SELECT count(*) AS count,COALESCE(sum(r.amount),0) AS principal FROM regal_bank_transfer_usage_marks m '+
     'JOIN regal_bank_transfers r ON r.operation_key=m.operation_key AND r.sender_account=m.account_number WHERE m.account_number=e.account_number AND m.usage_scope=e.usage_scope AND m.period_id=e.period_id) marks '+
-    'WHERE ch.owner_id=$1 AND ch.id=$2',[p.owner,p.characterId])).rows[0];
+    'WHERE ch.owner_id=$1 AND ch.id=$2 AND e.usage_scope=$3 AND e.period_id=$4',[p.owner,p.characterId,w.usageScope,w.periodId])).rows[0];
 }
 function managedProof(row){
   const count=row.closedTick===null?row.totalCount:row.closedCount,principal=row.closedTick===null?row.totalPrincipal:row.closedPrincipal;
@@ -257,8 +257,13 @@ async function enrollManagedTransferUsage(c,p,w){
   return c.tx(async t=>{
     if(!await lockCharacter(t,p))return {code:'denied'};
     const account=await lockedAccount(t,p);if(!account)return {code:'unopened'};
+    const exact=await managedSnapshot(t,p,w);
+    if(exact){
+      const root=(await t.query('SELECT '+windowColumns+managedJoin+'WHERE e.account_number=$1 ORDER BY e.start_tick ASC LIMIT 1',[account.accountNumber])).rows[0];
+      return root&&sameUsage(root,w)&&sameUsage(exact,w)&&managedProof(exact)?{code:'replayed'}:{code:'conflict'};
+    }
     const old=await managedEnrollment(t,account.accountNumber);
-    if(old)return sameUsage(old,w)?{code:'replayed'}:{code:'conflict'};
+    if(old)return {code:'conflict'};
     if(await checkUsagePeriod(t,account.accountNumber,w)!=='new')return {code:'conflict'};
     const baseline=(await t.query(totalsSql,[account.accountNumber])).rows[0];
     await t.query('INSERT INTO regal_bank_transfer_usage_periods(account_number,usage_scope,period_id,policy_version,time_basis,start_tick,end_tick) VALUES($1,$2,$3,$4,$5,$6,$7)',
@@ -270,7 +275,7 @@ async function enrollManagedTransferUsage(c,p,w){
 }
 async function readManagedTransferUsage(c,p,w){
   if(!identity(p)||!validUsagePeriod(w))return null;
-  const row=await managedSnapshot(c,p);
+  const row=await managedSnapshot(c,p,w);
   if(!row||!sameUsage(row,w)||!managedProof(row))return null;
   return {coverage:'managed-since-enrollment',clockVerified:false,settlementAllowed:false,status:row.closedTick===null?'active':'closed',
     accountNumber:row.accountNumber,...Object.fromEntries(usageFields.map(k=>[k,row[k]])),usageBasis:'principal',
@@ -282,12 +287,52 @@ async function closeManagedTransferUsage(c,p,w){
   return c.tx(async t=>{
     if(!await lockCharacter(t,p))return {code:'denied'};
     const account=await lockedAccount(t,p);if(!account)return {code:'unopened'};
-    const row=await managedSnapshot(t,p);
+    const row=await managedSnapshot(t,p,w);
     if(!row||!sameUsage(row,w)||!managedProof(row))return {code:'conflict'};
     if(row.closedTick!==null)return {code:'replayed'};
-    await t.query('UPDATE regal_bank_managed_usage SET closed_tick=end_tick,closed_count=$2,closed_principal=$3 WHERE account_number=$1',
-      [account.accountNumber,row.totalCount,row.totalPrincipal]);
+    await t.query('UPDATE regal_bank_managed_usage SET closed_tick=end_tick,closed_count=$2,closed_principal=$3 WHERE account_number=$1 AND usage_scope=$4 AND period_id=$5',
+      [account.accountNumber,row.totalCount,row.totalPrincipal,w.usageScope,w.periodId]);
     return {code:'closed'};
+  });
+}
+// Explicit durable renewal only. Existing migration 80 rows become roots
+// untouched; old closed proof remains addressable by its original identity.
+async function prepareRenewableManagedTransferUsage(c){
+  await prepareManagedTransferUsage(c);
+  const sql=fs.readFileSync(path.join(__dirname,'083_fleeca_managed_renewal.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=83')).rows.length)return;
+    for(const stmt of sql.split('-- statement').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(83)');
+  });
+}
+async function renewManagedTransferUsage(c,p,previous,next){
+  if(!identity(p)||!validUsagePeriod(previous)||!validUsageWindow(next)||next.observedTick!==next.startTick||
+    previous.timeBasis!==next.timeBasis||previous.usageScope!==next.usageScope||
+    previous.endTick!==next.startTick||previous.periodId===next.periodId)return {code:'invalid'};
+  p=scope(p);previous=Object.fromEntries(usageFields.map(k=>[k,previous[k]]));
+  next=Object.fromEntries([...usageFields,'observedTick'].map(k=>[k,next[k]]));
+  return c.tx(async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const account=await lockedAccount(t,p);if(!account)return {code:'unopened'};
+    const prior=await managedSnapshot(t,p,previous);
+    if(!prior||!sameUsage(prior,previous)||prior.closedTick===null||!managedProof(prior))return {code:'conflict'};
+    const existing=await managedSnapshot(t,p,next);
+    if(existing){
+      const link=(await t.query('SELECT predecessor_period_id AS predecessor FROM regal_bank_managed_usage WHERE account_number=$1 AND usage_scope=$2 AND period_id=$3',
+        [account.accountNumber,next.usageScope,next.periodId])).rows[0];
+      return sameUsage(existing,next)&&managedProof(existing)&&link&&link.predecessor===previous.periodId?{code:'replayed'}:{code:'conflict'};
+    }
+    const latest=await managedEnrollment(t,account.accountNumber);
+    if(!latest||!sameUsage(latest,previous)||latest.closedTick===null||
+      await checkUsagePeriod(t,account.accountNumber,next)!=='new')return {code:'conflict'};
+    const baseline=(await t.query(totalsSql,[account.accountNumber])).rows[0];
+    await t.query('INSERT INTO regal_bank_transfer_usage_periods(account_number,usage_scope,period_id,policy_version,time_basis,start_tick,end_tick) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [account.accountNumber,next.usageScope,next.periodId,next.policyVersion,next.timeBasis,next.startTick,next.endTick]);
+    await t.query('INSERT INTO regal_bank_managed_usage(account_number,usage_scope,period_id,start_tick,end_tick,baseline_count,baseline_principal,predecessor_period_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
+      [account.accountNumber,next.usageScope,next.periodId,next.startTick,next.endTick,baseline.count,baseline.principal,previous.periodId]);
+    return {code:'renewed'};
   });
 }
 async function managedTransferGuard(t,sender,w){
@@ -548,5 +593,5 @@ async function recordCardPeriod(c,policy,input){
     return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,
+module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
   prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};
