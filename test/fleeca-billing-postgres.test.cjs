@@ -62,5 +62,29 @@ test('real PostgreSQL Fleeca period quotes: concurrent prepare, duplicate and ov
       assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_bank_billing_policies')).rows[0].n,2);
       assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,4);
       assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_bank_card_periods')).rows[0].n,latest.periodId==='p4'?4:3);
+      // Current access is not implied by any valid period quotation, even
+      // when the initial opening receipt is confirmed after reconnect.
+      const ent=require('../packages/rp/economy/fleeca-card-entitlement');
+      const accessPolicy=ent.createCardEntitlementPolicy({version:'fixture-access',timeBasis:'fixture-clock',
+        evidenceSource:'fixture-observer',initialCoverage:'explicit-window',renewalCoverage:'unsupported'});
+      const proof=ent.createInitialCardEvidence(accessPolicy,{...alice,policyVersion:'fixture-access',timeBasis:'fixture-clock',
+        evidenceSource:'fixture-observer',source:'paid-initial',accountNumber:'1',operationKey:'bank:open:'+alice.characterId,
+        tariff:'standard',openingPolicyVersion:'opening-v1',initialFee:'10',windowId:'fixture-window',startTick:'10',endTick:'20'});
+      const player={},foreign={};let selected=alice,tick='10';
+      const make=db=>ent.createCardAccessAssessment({db,getSelectedIdentity:p=>p===player?selected:bob,
+        getPolicy:()=>accessPolicy,readEvidence:()=>proof,readClock:()=>({timeBasis:'fixture-clock',tick})});
+      const assessment=make(a.connection),inside=await assessment.inspect(player);
+      assert.equal(inside.paidInitialVerified,true);assert.equal(inside.renewalPaidVerified,false);
+      assert.equal(inside.billingQuoteStatus,'quoted');assert.equal(inside.currentCardAccess,'unverified');
+      assert.equal(inside.active,false);assert.equal(inside.clockVerified,false);assert.equal(inside.settlementAllowed,false);
+      assert.deepEqual(inside.operations,[]);
+      tick='20';assert.equal((await assessment.inspect(player)).declaredWindowStatus,'outside');
+      assert.deepEqual(await assessment.inspect(foreign),{code:'unverified'});
+      tick='10';const stale=make({query:async(...args)=>{
+        const result=await a.connection.query(...args);selected={...alice};return result;
+      }});
+      assert.deepEqual(await stale.inspect(player),{code:'denied'});
+      assert.equal(await readCash(a.connection,alice.owner,alice.characterId),'90');
+
     }finally{await n.close();}
   });

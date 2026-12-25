@@ -46,6 +46,41 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
     return same&&exists===true?'present':!same&&exists===false?'absent':'uncertain';
   }
 
+  function readDriver(handle,claim,player){
+    try{
+      const record=handles.get(handle);
+      if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||
+        record.vehicleId!==claim.id||status(record)!=='present')return null;
+      const {entity}=record;
+      if(!player||!Number.isFinite(player.health)||player.health<=0||player.vehicle!==entity||
+        player.seat!==0||entity.getOccupant(0)!==player||!sameModel(entity.model,record.model))return null;
+      const dimension=entity.dimension,position=snapshot(entity.position,dimension);
+      if(![position.x,position.y,position.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||
+        !isWithin(snapshot(player.position,player.dimension),position,5))return null;
+      if(status(record)!=='present'||player.vehicle!==entity||player.seat!==0||entity.getOccupant(0)!==player||
+        !sameModel(entity.model,record.model)||entity.dimension!==dimension||player.dimension!==dimension)return null;
+      return Object.freeze({position:Object.freeze({x:position.x,y:position.y,z:position.z}),dimension});
+    }catch(_err){return null;}
+  }
+
+  // Strict conservative stop: documented server Vehicle.engine/velocity,
+  // no client report, no engine-health surrogate or guessed speed tolerance.
+  function stopped(entity){
+    const velocity=entity.velocity;
+    return entity.engine===false&&!!velocity&&[velocity.x,velocity.y,velocity.z].every(n=>typeof n==='number'&&n===0);
+  }
+  function readRefuelDriver(handle,claim,player){
+    try{
+      const record=handles.get(handle),before=readDriver(handle,claim,player);
+      if(!record||!before||!stopped(record.entity))return null;
+      const after=readDriver(handle,claim,player);
+      if(!after||!stopped(record.entity))return null;
+      const last=readDriver(handle,claim,player);
+      const equal=(a,b)=>b&&a.dimension===b.dimension&&a.position.x===b.position.x&&a.position.y===b.position.y&&a.position.z===b.position.z;
+      return equal(before,after)&&equal(before,last)?last:null;
+    }catch(_err){return null;}
+  }
+
   return {
     spawn(vehicle,claim){
       let point,hash;
@@ -72,22 +107,8 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
     },
     // Independent of the one-shot kiosk request: called only by the private
     // lifecycle observer after verifying the current selected identity.
-    readDriver(handle,claim,player){
-      try{
-        const record=handles.get(handle);
-        if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||
-          record.vehicleId!==claim.id||status(record)!=='present')return null;
-        const {entity}=record;
-        if(!player||!Number.isFinite(player.health)||player.health<=0||player.vehicle!==entity||
-          player.seat!==0||entity.getOccupant(0)!==player||!sameModel(entity.model,record.model))return null;
-        const dimension=entity.dimension,position=snapshot(entity.position,dimension);
-        if(![position.x,position.y,position.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||
-          !isWithin(snapshot(player.position,player.dimension),position,5))return null;
-        if(status(record)!=='present'||player.vehicle!==entity||player.seat!==0||entity.getOccupant(0)!==player||
-          !sameModel(entity.model,record.model)||entity.dimension!==dimension||player.dimension!==dimension)return null;
-        return Object.freeze({position:Object.freeze({x:position.x,y:position.y,z:position.z}),dimension});
-      }catch(_err){return null;}
-    },
+    readDriver,
+    readRefuelDriver,
     destroy(handle,claim){
       const record=handles.get(handle);
       if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||!nearKiosk(claim))return false;

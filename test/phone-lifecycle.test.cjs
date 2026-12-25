@@ -22,14 +22,16 @@ async function fixture(t){
     isPhoneAllowed:p=>contexts.get(p)?.allowed===true,hasPresented:(p,proof)=>presented.has(proof),now:()=>now};
   return {c,a,b,alt,pa,pb,contexts,config,presented,tick:ms=>now+=ms};
 }
+async function fromThread(l,p,h){const list=await l.openThreads(p,h);assert.equal(list.code,'threads');const cap=l.targetFromThread(p,list.list,list.snapshot,list.conversations[0].row);assert.equal(cap.code,'target');return cap.target;}
+async function choose(l,p,h){return l.select(p,h,await fromThread(l,p,h));}
 test('issued owner opens, trusted exact page presentation required, no auto acknowledgement',async t=>{
   const {c,a,b,pa,pb,contexts,alt,config,presented,tick}=await fixture(t);
   let observed;const l=factory()({...config,hasPresented:(p,ticket,proof)=>{observed=proof;return presented.has(ticket);}});
   const first=(await m.sendMessage(c,send(b,1,1))).receipt.id;
   contexts.get(pb).identity=alt;assert.deepEqual(await l.open(pb),{code:'unavailable'});tick(1000);
   const opened=await l.open(pa);assert.equal(opened.code,'opened');
-  assert.deepEqual(await l.select(pa,{},id(2)),{code:'denied'});
-  const chosen=await l.select(pa,opened.handle,id(2));assert.equal(chosen.code,'selected');
+  assert.deepEqual(await l.select(pa,{},{}),{code:'denied'});
+  const chosen=await choose(l,pa,opened.handle);assert.equal(chosen.code,'selected');
   const page=await l.read(pa,chosen.conversation);assert.equal(page.code,'view');assert.equal(page.messages[0].id,first);
   assert.equal('viewId' in page,false);
   assert.equal((await r.readUnread(c,a,id(2))).unreadCount,1);
@@ -44,10 +46,10 @@ test('issued owner opens, trusted exact page presentation required, no auto ackn
 test('exact close/switch handles, stale tickets and intent cannot affect replacement',async t=>{
   const {c,a,b,pa,contexts,config,presented,tick}=await fixture(t),l=factory()(config);
   await m.sendMessage(c,send(b,1,1));
-  const one=await l.open(pa),first=await l.select(pa,one.handle,id(2)),page=await l.read(pa,first.conversation);
+  const one=await l.open(pa),first=await choose(l,pa,one.handle),page=await l.read(pa,first.conversation);
   const draft=l.issueMessage(pa,first.conversation,'old');assert.equal(draft.code,'issued');
   assert.equal(l.close(pa,one.handle),true);tick(1000);
-  const two=await l.open(pa),second=await l.select(pa,two.handle,id(2));
+  const two=await l.open(pa),second=await choose(l,pa,two.handle);
   assert.equal(l.close(pa,one.handle),false);assert.equal(l.leave(pa,first.conversation),false);
   presented.add(page.ticket);assert.deepEqual(await l.acknowledgePresented(pa,first.conversation,page.ticket),{code:'denied'});
   assert.deepEqual(await l.sendMessage(pa,second.conversation,draft.operationKey),{code:'denied'});
@@ -64,26 +66,26 @@ test('close or live generation revocation during awaited read/write, unknown COM
     const out=await c.tx(tx=>f({query:async(...args)=>{const result=await tx.query(...args);if(revokeWrite&&args[0].startsWith('INSERT INTO regal_phone_message_reads'))contexts.get(pa).allowed=false;return result;}}));
     if(loseCommit){contexts.get(pa).generation={};}return out;
   }};
-  l=factory()({...config,db});phone=await l.open(pa);let selected=await l.select(pa,phone.handle,id(2));
+  l=factory()({...config,db});phone=await l.open(pa);let selected=await choose(l,pa,phone.handle);
   revokeRead=true;assert.deepEqual(await l.read(pa,selected.conversation),{code:'denied'});tick(1000);
-  phone=await l.open(pa);selected=await l.select(pa,phone.handle,id(2));let page=await l.read(pa,selected.conversation);presented.add(page.ticket);
+  phone=await l.open(pa);selected=await choose(l,pa,phone.handle);let page=await l.read(pa,selected.conversation);presented.add(page.ticket);
   revokeWrite=true;assert.deepEqual(await l.acknowledgePresented(pa,selected.conversation,page.ticket),{code:'denied'});
   assert.equal((await r.readUnread(c,a,id(2))).unreadCount,1);contexts.get(pa).allowed=true;revokeWrite=false;tick(1000);
-  phone=await l.open(pa);selected=await l.select(pa,phone.handle,id(2));page=await l.read(pa,selected.conversation);presented.add(page.ticket);
+  phone=await l.open(pa);selected=await choose(l,pa,phone.handle);page=await l.read(pa,selected.conversation);presented.add(page.ticket);
   loseCommit=true;assert.deepEqual(await l.acknowledgePresented(pa,selected.conversation,page.ticket),{code:'unknown'});
   assert.equal((await r.readUnread(c,a,id(2))).unreadCount,0);
   assert.deepEqual(await l.recoverView(pa,selected.conversation,page.ticket),{code:'denied'});
 });
 
 test('superseded pending selection cannot revive after newer selection request',async t=>{
-  const {c,pa,config,tick}=await fixture(t);let release,entered,block=false;
+  const {c,b,pa,config,tick}=await fixture(t);await m.sendMessage(c,send(b,1,1));let release,entered,block=false;
   const gate=new Promise(r=>release=r),started=new Promise(r=>entered=r);
   const db={tx:c.tx,query:async(...args)=>{const out=await c.query(...args);if(block){entered();await gate;}return out;}};
-  const l=factory()({...config,db});const phone=await l.open(pa);block=true;
-  const pending=l.select(pa,phone.handle,id(2));await started;
-  assert.deepEqual(await l.select(pa,phone.handle,id(1)),{code:'busy'});
+  const l=factory()({...config,db});const phone=await l.open(pa);const target=await fromThread(l,pa,phone.handle);block=true;
+  const pending=l.select(pa,phone.handle,target);await started;
+  assert.deepEqual(await l.openThreads(pa,phone.handle),{code:'busy'});
   block=false;release();assert.deepEqual(await pending,{code:'denied'});
-  tick(1000);assert.equal((await l.select(pa,phone.handle,id(2))).code,'selected');
+  tick(1000);assert.equal((await choose(l,pa,phone.handle)).code,'selected');
 });
 
 test('global pending and same owner bound include open, no stale opening after native revoke',async()=>{

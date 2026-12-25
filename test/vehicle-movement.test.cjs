@@ -37,7 +37,7 @@ async function fixture(t){
   await call('spawn');assert.deepEqual(outputs.pop(),['regal:garage:result',['op0','spawned']]);
   const drive=(v=vehicles.get(1))=>{p.vehicle=v;p.seat=0;v.occupants=[p];p.dimension=v.dimension;p.position={...v.position};};
   const walk=()=>{if(p.vehicle)p.vehicle.occupants=[];p.vehicle=null;p.seat=null;p.position=new Vector3(0,0,30);p.dimension=0;};
-  return {garage,p,stranger,vehicles,events,outputs,car,alt,getIdentity,drive,walk,call,
+  return {c,garage,p,stranger,vehicles,events,outputs,car,alt,getIdentity,drive,walk,call,
     advance:n=>{time+=n;},now:()=>time,select:x=>{identity=x;},get queries(){return queries;}};
 }
 test('real garage lifecycle observes only current owned driver, never a passenger, stale identity or foreign native handle',async t=>{
@@ -106,4 +106,76 @@ test('return and respawn at recycled ID never inherit prior movement; guarded id
   assert.throws(()=>movement().createMovementObserver({readDriver:garage.observeDriver,now:f.now,...policy,maxGapMs:0}));
   const r=movement().createMovementObserver({readDriver:()=>{throw Error('native lost');},now:f.now,...policy});
   assert.equal(r.sample(p),null);
+});
+test('private garage refuel observation requires exact owned driver, documented engine=false and zero finite velocity',async t=>{
+  const f=await fixture(t),{garage,p,vehicles}=f;f.drive();const v=vehicles.get(1),before=f.queries;
+  assert.ok(garage.observeDriver(p));assert.equal(garage.observeRefuelDriver(p),null);
+  v.engine=false;v.velocity={x:0,y:0,z:0};
+  const d=garage.observeRefuelDriver(p);assert.ok(d);assert.equal(d.generation,garage.observeDriver(p).generation);
+  assert.equal(d.entity,undefined);assert.equal(d.engine,undefined);assert.equal(d.velocity,undefined);
+  for(const engine of [true,undefined,null,0,'false']){v.engine=engine;assert.equal(garage.observeRefuelDriver(p),null);}
+  v.engine=false;
+  for(const velocity of [undefined,null,{x:0,y:0},{x:NaN,y:0,z:0},{x:0,y:0,z:Infinity},{x:'0',y:0,z:0},{x:0.000001,y:0,z:0}]){
+    v.velocity=velocity;assert.equal(garage.observeRefuelDriver(p),null);
+  }
+  v.velocity={x:0,y:0,z:0};
+  p.seat=1;assert.equal(garage.observeRefuelDriver(p),null);p.seat=0;
+  const other={...v};vehicles.set(v.id,other);p.vehicle=other;assert.equal(garage.observeRefuelDriver(p),null);
+  vehicles.set(v.id,v);f.drive();
+  Object.defineProperty(v,'engine',{configurable:true,get(){p.seat=1;return false;}});
+  assert.equal(garage.observeRefuelDriver(p),null);assert.equal(f.queries,before);
+});
+test('closed native station host: actual garage observation, start-exit invalidates pending/old context, verified native gate and exact handler cleanup',async t=>{
+  const {createNativeStationHost}=require('../packages/rp/vehicles/native-station-host');
+  const typed=require('../packages/rp/vehicles/typed-refuel'),contents=require('../packages/rp/vehicles/typed-fuel-contents');
+  const {applyCash,readCash}=require('../packages/rp/economy/cash');
+  const f=await fixture(t),{c,garage,p,vehicles}=f;await typed.prepareTypedRefuel(c);
+  const scope={...f.getIdentity(p),vehicleId:f.car.id};
+  await contents.bindTypedContents(c,contents.createLiquidPolicy({version:'fixture-v1',models:[{model:'sultan',storage:'liquid-ml',types:['Regular']}]}),
+    {...scope,operationKey:'fueltype:fixture',mode:'new',policyVersion:'fixture-v1',type:'Regular',capacityMl:5000,initialMl:500});
+  await applyCash(c,{owner:scope.owner,characterId:scope.characterId,operationKey:'fixture:credit',source:'fixture:credit',delta:'100'});
+  f.drive();const v=vehicles.get(1);v.engine=false;v.velocity={x:0,y:0,z:0};
+  const events=new Map(),unrelated=()=>{},removed=[];
+  events.set('playerQuit',new Set([unrelated]));
+  const mp={events:{add:(name,handler)=>{if(!events.has(name))events.set(name,new Set());events.get(name).add(handler);},
+    remove:(name,handler)=>{removed.push([name,handler]);events.get(name).delete(handler);}}};
+  const fire=(name,...args)=>{for(const handler of events.get(name)||[])handler(...args);};
+  const config={garage,getIdentity:f.getIdentity,db:c,now:f.now,
+    catalog:{stations:[{id:'fixture',name:'Fixture',displayNumber:1,logoKey:'fixture',
+      fuels:['Regular','Plus','Premium','Diesel','Electro'].map(type=>({type,available:true,pricePerLitre:type==='Regular'?'21':null}))}],
+      models:[{model:'sultan',name:'Fixture',manufacturerLogoKey:'fixture',recommendedFuel:'Regular'}]},
+    locations:[{id:'fixture',point:{x:8,y:0,z:30,dimension:0},radius:4}],policy:{version:'fixture-v1',
+      models:[{model:'sultan',storage:'typed-liquid-ml',eligibleTypes:['Regular']}],stations:[{stationId:'fixture',offers:[{type:'Regular',pricePerLitre:'21'}]}]}};
+  assert.throws(()=>createNativeStationHost(mp,config),/accepted native/);assert.equal(events.size,1);
+  const host=createNativeStationHost(mp,{...config,nativeReadAccepted:true});t.after(()=>host.dispose());
+  const o=await host.open(p);assert.equal(o.code,'opened');
+  const q=await host.quote(p,o.sessionId,'Regular',1000);assert.equal(q.code,'quoted');
+  fire('playerStartExitVehicle',p);
+  assert.equal((await host.pay(p,o.sessionId,q.quoteId)).code,'denied');assert.equal((await host.open(p)).code,'denied');
+  f.walk();fire('playerExitVehicle',p,v);assert.equal((await host.open(p)).code,'denied');
+  f.drive();fire('playerEnterVehicle',p,v,0);
+  const next=await host.open(p);assert.equal(next.code,'opened');
+  v.engine=true;assert.equal((await host.refresh(p,next.sessionId)).code,'denied');v.engine=false;
+  const fresh=await host.open(p);assert.equal(fresh.code,'opened');host.invalidate(p);
+  assert.equal((await host.refresh(p,fresh.sessionId)).code,'denied');
+  const final=await host.open(p);assert.equal(final.code,'opened');
+  fire('playerDeath',p);assert.equal((await host.open(p)).code,'denied');fire('playerSpawn',p);
+  assert.equal((await host.refresh(p,final.sessionId)).code,'denied');
+  const paying=await host.open(p),sale=await host.quote(p,paying.sessionId,'Regular',1000);
+  const tx=c.tx;c.tx=fn=>tx(t=>fn({query:async(sql,args)=>{
+    const result=await t.query(sql,args);
+    if(sql.includes('INSERT INTO regal_cash_ledger'))fire('playerStartExitVehicle',p);
+    return result;
+  }}));
+  const lost=await host.pay(p,paying.sessionId,sale.quoteId);
+  assert.ok(['denied','unknown'].includes(lost.code));c.tx=tx;
+  assert.equal(await readCash(c,scope.owner,scope.characterId),'100');
+  assert.equal((await host.recover(p,sale.quoteId)).code,'unknown');
+  fire('playerEnterVehicle',p,v,0);
+  const reopened=await host.open(p),q2=await host.quote(p,reopened.sessionId,'Regular',1000);
+  assert.equal((await host.pay(p,reopened.sessionId,q2.quoteId)).code,'applied');
+  assert.equal(await readCash(c,scope.owner,scope.characterId),'79');
+  assert.equal((await host.recover(p,q2.quoteId)).code,'settled');
+  host.dispose();assert.equal((await host.open(p)).code,'denied');assert.ok(events.get('playerQuit').has(unrelated));
+  assert.ok(removed.length>=6&&removed.every(([name])=>!name.includes(':')));
 });

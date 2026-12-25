@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Девятая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): exact actual initial paid card proof + explicit candidate window, always nonredeemable/unverified current access. [Vehicles](packages/rp/vehicles/README.md): conservative native driver engine-off/zero-velocity observer and explicit acceptance gate, private transition invalidation, no actual GTA proof. [Phone](packages/rp/phone/README.md): private capability from observed real own contact/thread row, no arbitrary peer; actual relation revalidated; scoped contact add and message lifecycle. No migration or activation.
+
 ## Восьмая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): 83 immutable managed predecessor chain, exact adjacent scope/clock basis, closed proof and real committed baseline; no verified clock/card/fee. [Vehicles](packages/rp/vehicles/README.md): typed session with mandatory actual driver identity and native eligibility predicate, 30s scope, typed snapshot and one-shot payment, exact owner-scoped token recovery after reconnect. [Phone](packages/rp/phone/README.md): private lifecycle address-book observed snapshot/row and trusted target CAS guarded through commit. Explicit preparation only, no boot/CEF activation.
