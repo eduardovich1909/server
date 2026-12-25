@@ -1,0 +1,42 @@
+"""Synthetic, browser-only Garage A CEF matrix. No GTA, server, DB or actual player data."""
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT=Path(__file__).resolve().parents[1]
+TARGET=(ROOT/'client_packages/regal/phone/index.html').as_uri()
+OUT=Path(os.environ.get('REGAL_VISUAL_OUTPUT','/tmp/regal-phone-garage-a'));OUT.mkdir(parents=True,exist_ok=True)
+GEN='a'*32;NS='regal:phoneUI:'
+VEHICLE={'model':'sultan','label':'Sultan','registryState':'active'}
+with sync_playwright() as pw:
+    br=pw.chromium.launch(executable_path=os.environ.get('REGAL_CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox','--disable-dev-shm-usage'])
+    bare=br.new_page();bare.goto(TARGET);assert bare.locator('#phone').is_hidden();bare.close()
+    for w,h in [(1920,1080),(1280,720),(1366,768),(2560,1080)]:
+        p=br.new_page(viewport={'width':w,'height':h});errors=[];p.on('pageerror',lambda e:errors.append(str(e)))
+        p.add_init_script('window.handlers={};window.sent=[];window.mp={events:{add:(k,v)=>handlers[k]=v},trigger:(...a)=>sent.push(a)}')
+        p.goto(TARGET);assert p.locator('#phone').is_hidden();assert p.evaluate('sent')==[]
+        p.evaluate("d=>handlers['regal:phoneUI:state']('b'.repeat(32),JSON.stringify(d))",{'kind':'lock','seq':1});assert p.locator('#phone').is_hidden()
+        p.evaluate("g=>handlers['regal:phoneUI:bind'](g)",GEN)
+        p.evaluate("handlers['regal:phoneUI:bind']('b'.repeat(32))")
+        assert p.evaluate("getComputedStyle(document.body).backgroundColor")=="rgba(0, 0, 0, 0)"
+        p.evaluate("""night=>{document.body.style.background=night?'#27292c':'#50545b';const m=document.createElement('div');m.textContent='СИНТЕТИЧЕСКИЕ ДАННЫЕ · НЕ GTA';m.style.cssText='position:fixed;left:30px;top:25px;font:12px RegalInter;color:#ccc';document.body.append(m)}""",w in (1920,1280))
+        seq=0
+        def draw(kind,**data):
+            global seq
+            seq+=1;p.evaluate("([g,d])=>handlers['regal:phoneUI:state'](g,JSON.stringify(d))",[GEN,{'kind':kind,'seq':seq,**data}])
+        def shot(name):p.screenshot(path=str(OUT/f'{name}-{w}x{h}.png'))
+        def bounds(sel,x,y,ww,hh):
+            b=p.locator(sel).bounding_box();assert b and all(abs(b[k]-v)<=1.6 for k,v in zip(('x','y','width','height'),(x,y,ww,hh))),(sel,w,h,b)
+        scale=min(w/1920,h/1080);x=w-(48+410)*scale;y=h-(32+864)*scale
+        def fit():
+            bounds('#phone',x,y,410*scale,864*scale);bounds('#screen',x+12*scale,y+12*scale,390*scale,844*scale)
+            assert p.evaluate("""()=>[...document.images].every(i=>i.complete&&i.naturalWidth>0&&i.naturalHeight>0)""")
+        draw('lock');p.evaluate('document.fonts.ready');p.wait_for_function('[...document.images].every(i=>i.complete)');fit();shot('lock');p.locator('#unlock').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'unlock']
+        draw('home');fit();assert p.locator('.app:enabled').count()==1;shot('home');p.locator('#open-garage').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'garage']
+        draw('loading');fit();bounds('.categories',x+30*scale,y+116*scale,354*scale,44*scale);shot('loading')
+        draw('list',vehicles=[VEHICLE,{'model':'blista','label':'Blista','registryState':'unknown'}],hasMore=True,remainingMs=8000);fit();bounds('.card:first-child',x+30*scale,y+199*scale,354*scale,98*scale);assert p.locator('.car-name').all_inner_texts()==['Sultan','Blista'];shot('list');p.locator('.card').first.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'inspect',0]
+        draw('detail',vehicle=VEHICLE,remainingMs=8000);fit();bounds('.inline',x+30*scale,y+307*scale,354*scale,254*scale);assert p.locator('button:enabled').filter(has_text='Доставить').count()==0;shot('detail');p.locator('#close-detail').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']
+        draw('list',vehicles=[],hasMore=False,remainingMs=8000);assert p.locator('#message-title').inner_text()=='Нет личного транспорта';shot('empty')
+        draw('error');assert p.locator('#message-title').inner_text()=='Транспорт недоступен';shot('unknown');p.locator('#retry').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'refresh']
+        p.evaluate("g=>handlers['regal:phoneUI:hide'](g)",GEN);assert p.locator('#phone').is_hidden();assert not errors,errors;p.close()
+    br.close()
+print('phone matrix OK:',OUT)

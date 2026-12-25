@@ -1,0 +1,26 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="60" height="60" viewBox="0 0 60 60" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Modern icon / news" clip-path="url(#clip0_0_155)">
+<path id="Vector" d="M45 0H15C6.71573 0 0 6.71573 0 15V45C0 53.2843 6.71573 60 15 60H45C53.2843 60 60 53.2843 60 45V15C60 6.71573 53.2843 0 45 0Z" fill="url(#paint0_linear_0_155)"/>
+<path id="Vector_2" d="M15.05 0.65H44.95C52.9029 0.65 59.35 7.0971 59.35 15.05V44.95C59.35 52.9029 52.9029 59.35 44.95 59.35H15.05C7.0971 59.35 0.65 52.9029 0.65 44.95V15.05C0.65 7.0971 7.0971 0.65 15.05 0.65Z" stroke-width="1.1" stroke="white" stroke-opacity="0.29"/>
+<path id="Vector_3" opacity="0.23" d="M38.2389 10.5148L14.4725 13.855C10.6441 14.393 7.97679 17.9327 8.51483 21.7611L11.855 45.5275C12.393 49.3559 15.9327 52.0232 19.7611 51.4852L43.5275 48.145C47.3559 47.607 50.0232 44.0673 49.4852 40.2389L46.145 16.4725C45.607 12.6441 42.0673 9.97679 38.2389 10.5148Z" fill="#741426"/>
+<path id="Vector_4" d="M43 9H18C15.2386 9 13 11.2386 13 14V45C13 47.7614 15.2386 50 18 50H43C45.7614 50 48 47.7614 48 45V14C48 11.2386 45.7614 9 43 9Z" fill="url(#paint1_linear_0_155)"/>
+<path id="Vector_5" d="M41 14H20C18.8954 14 18 14.8954 18 16V22C18 23.1046 18.8954 24 20 24H41C42.1046 24 43 23.1046 43 22V16C43 14.8954 42.1046 14 41 14Z" fill="#E74050"/>
+<g id="Vector_6">
+<path d="M19 29H42ZM19 34H42ZM19 39H36ZM19 44H39Z" fill="black"/>
+<path d="M19 29H42M19 34H42M19 39H36M19 44H39" stroke-width="2" stroke-linecap="round" stroke="#9C3A47"/>
+</g>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_155" x1="0" y1="0" x2="15" y2="60" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FB6E74"/>
+<stop offset="1" stop-color="#B01D33"/>
+</linearGradient>
+<linearGradient id="paint1_linear_0_155" x1="13" y1="9" x2="13" y2="50" gradientUnits="userSpaceOnUse">
+<stop stop-color="white"/>
+<stop offset="1" stop-color="#E4EBF4"/>
+</linearGradient>
+<clipPath id="clip0_0_155">
+<rect width="60" height="60" fill="white"/>
+</clipPath>
+</defs>
+</svg>

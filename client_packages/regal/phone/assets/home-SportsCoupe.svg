@@ -1,0 +1,19 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="39.3" height="15.3" viewBox="0 0 39.3 15.3" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="sports-coupe">
+<path id="Vector" d="M1.65 8.65L6.65 7.15L12.65 1.65C13.65 0.65 15.15 0.15 17.15 0.15H21.65C23.65 0.15 25.15 1.15 26.65 2.65L31.65 7.15L37.15 8.65C38.65 9.15 39.15 10.65 39.15 12.65L37.65 15.15H34.65C34.15 11.65 32.65 10.15 30.15 10.15C27.15 10.15 25.65 12.15 25.15 15.15H12.65C12.15 11.65 10.65 10.15 8.15 10.15C5.15 10.15 3.65 12.15 3.15 15.15H1.15L0.15 12.65V10.65C0.15 9.65 0.65 9.15 1.65 8.65Z" fill="url(#paint0_linear_0_145)" stroke-width="0.3" stroke-linejoin="round" stroke="#E6E9ED"/>
+<path id="Vector_2" d="M9.65 6.65L14.15 2.65C14.65 2.15 15.65 2.15 17.15 2.15H21.15C22.65 2.15 23.65 2.65 24.65 3.65L28.15 6.65H9.65Z" fill="#202731"/>
+<path id="Vector_3" d="M19.15 2.15L20.15 6.65" stroke="#AEB6C1"/>
+<path id="Vector_4" d="M3.65 8.65H29.65L35.65 10.15" stroke-width="0.6" stroke-linecap="round" stroke="#F5F7FA"/>
+<path id="Vector_5" d="M14.15 13.15H23.65" stroke-width="0.75" stroke-linecap="round" stroke="#616B78"/>
+<path id="Vector_6" d="M0.65 9.65H3.65V11.15H0.4L0.65 9.65Z" fill="#ED4149"/>
+<path id="Vector_7" d="M34.65 9.15L37.65 10.15L38.15 11.15H34.65V9.15Z" fill="#F8FBFF"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_145" x1="0.15" y1="0.15" x2="1.03192" y2="15.4366" gradientUnits="userSpaceOnUse">
+<stop stop-color="#FAFBFC"/>
+<stop offset="0.38" stop-color="#CDD3DB"/>
+<stop offset="0.66" stop-color="#8B939F"/>
+<stop offset="1" stop-color="#D8DCE2"/>
+</linearGradient>
+</defs>
+</svg>

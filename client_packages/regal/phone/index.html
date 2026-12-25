@@ -1,0 +1,222 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>REGAL PHONE</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head><body>
+<main id="phone" hidden aria-label="REGAL PHONE" role="dialog" aria-modal="true">
+<div class="screen" id="screen">
+<header class="status"><span aria-label="Время недоступно">—</span><div class="island"></div><span aria-label="Сеть недоступна">—</span></header>
+<section id="lock" class="shell-content" hidden><div class="lock-clock"><p>Дата неизвестна</p><strong>—:—</strong></div><div class="weather-card"><span>Погода недоступна</span><strong>—</strong></div><h2>Уведомления</h2><div class="notice"><img src="assets/lock-IconMessages.svg" alt=""><div>Сообщения<small>Недоступно</small></div></div><div class="notice"><img src="assets/lock-IconPhone.svg" alt=""><div>Телефон<small>Недоступно</small></div></div><button id="unlock">Нажмите на экран<small>чтобы разблокировать</small></button></section>
+<section id="home" class="shell-content" hidden><div class="widget"><div>Дата неизвестна<strong>—:—</strong></div><div>Погода<br>—</div></div><div class="apps"><button type="button" class="app" disabled aria-disabled="true" aria-label="Телефон — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:315" data-name="Modern icon / phone">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconPhone.svg" />
+              </div>
+              <span>Телефон</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Сообщения — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:321" data-name="Modern icon / messages">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconMessages.svg" />
+              </div>
+              <span>Сообщения</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Контакты — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:326" data-name="Modern icon / contacts">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconContacts.svg" />
+              </div>
+              <span>Контакты</span></button>
+<button type="button" class="app" id="open-garage" aria-label="Garage">
+              <div class="app-icon" style="overflow:hidden;position:relative;border-radius:15px;width:60px;height:60px" data-node-id="43:336" data-name="Modern icon / garage">
+                <div style="position:absolute;left:0;overflow:hidden;width:60px;height:60px;top:0" data-node-id="50:119" data-name="Generated icon">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-GeneratedIcon.svg" />
+                  <div style="position:absolute;bottom:25%;left:13.33%;right:13.33%;top:19.17%" data-node-id="50:123" data-name="garage-bay">
+                    <div style="position:absolute;inset:0 0 -1.49% 0">
+                      <img alt="" style="" src="assets/home-GarageBay.svg" />
+                    </div>
+                  </div>
+                  <div style="position:absolute;inset:40% 18.33% 35% 16.67%" data-node-id="50:127" data-name="sports-coupe">
+                    <div style="position:absolute;inset:-1% -0.38%">
+                      <img alt="" style="" src="assets/home-SportsCoupe.svg" />
+                    </div>
+                  </div>
+                  <div style="position:absolute;inset:57.5% 63.33% 29.17% 23.33%" data-node-id="50:135" data-name="rear-wheel">
+                    <div style="position:absolute;inset:-4.69%">
+                      <img alt="" style="" src="assets/home-RearWheel.svg" />
+                    </div>
+                  </div>
+                  <div style="position:absolute;inset:57.5% 26.67% 29.17% 60%" data-node-id="50:139" data-name="front-wheel">
+                    <div style="position:absolute;inset:-4.69%">
+                      <img alt="" style="" src="assets/home-RearWheel.svg" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <span>Garage</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Fleeca — недоступно">
+              <div class="app-icon" style="overflow:hidden;position:relative;border-radius:15px;width:60px;height:60px" data-node-id="43:354" data-name="Modern icon / bank">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconBank.svg" />
+                <div style="position:absolute;inset:1.08%" data-node-id="43:356" data-name="Vector">
+                  <div style="position:absolute;inset:-0.94%">
+                    <img alt="" style="" src="assets/home-Vector.svg" />
+                  </div>
+                </div>
+                <div style="position:absolute;height:13.371px;left:6px;overflow:hidden;top:23.31px;width:48px" data-node-id="43:360" data-name="Ресурс / Fleeca Bank">
+                  <div style="position:absolute;display:contents;inset:10.26% 5.87% 35.89% 9.29%" data-node-id="43:361" style={{ containerType: "size" }} data-name="fleeca">
+                    <div style="position:absolute;display:flex;inset:11.54% 77.01% 37.18% 9.35%;align-items:center;justify-content:center" data-node-id="43:362" style={{ containerType: "size" }}>
+                      <div style="flex:none;transform:skewX(-10.2deg)">
+                        <div style="position:relative;width:100%;height:100%" data-name="letter-f">
+                          <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-LetterF.svg" />
+                        </div>
+                      </div>
+                    </div>
+                    <div style="position:absolute;display:flex;inset:11.54% 63.79% 37.18% 22.92%;align-items:center;justify-content:center" data-node-id="43:364" style={{ containerType: "size" }}>
+                      <div style="flex:none;transform:skewX(-10.2deg)">
+                        <div style="position:relative;width:100%;height:100%" data-name="letter-l">
+                          <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-LetterL.svg" />
+                        </div>
+                      </div>
+                    </div>
+                    <div style="position:absolute;display:flex;inset:11.54% 50.22% 37.18% 36.14%;align-items:center;justify-content:center" data-node-id="43:366" style={{ containerType: "size" }}>
+                      <div style="flex:none;transform:skewX(-10.2deg)">
+                        <div style="position:relative;width:100%;height:100%" data-name="letter-e-first">
+                          <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-LetterEFirst.svg" />
+                        </div>
+                      </div>
+                    </div>
+                    <div style="position:absolute;display:flex;inset:11.54% 36.65% 37.18% 49.71%;align-items:center;justify-content:center" data-node-id="43:368" style={{ containerType: "size" }}>
+                      <div style="flex:none;transform:skewX(-10.2deg)">
+                        <div style="position:relative;width:100%;height:100%" data-name="letter-e-second">
+                          <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-LetterESecond.svg" />
+                        </div>
+                      </div>
+                    </div>
+                    <div style="position:absolute;display:flex;inset:10.26% 21.58% 35.89% 63.22%;align-items:center;justify-content:center" data-node-id="43:370" style={{ containerType: "size" }}>
+                      <div style="flex:none;transform:skewX(-10.2deg)">
+                        <div style="position:relative;width:100%;height:100%" data-name="letter-c">
+                          <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-LetterC.svg" />
+                        </div>
+                      </div>
+                    </div>
+                    <div style="position:absolute;display:flex;inset:11.54% 5.94% 37.18% 76.49%;align-items:center;justify-content:center" data-node-id="43:372" style={{ containerType: "size" }}>
+                      <div style="flex:none;transform:skewX(-10.2deg)">
+                        <div style="position:relative;width:100%;height:100%" data-name="letter-a">
+                          <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-LetterA.svg" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div style="position:absolute;display:contents;inset:75.63% 36.21% 10.27% 36.43%" data-node-id="43:374" data-name="bank">
+                    <div style="position:absolute;inset:75.63% 60.21% 10.27% 36.43%" data-node-id="43:375" data-name="bank-b">
+                      <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-BankB.svg" />
+                    </div>
+                    <div style="position:absolute;inset:75.63% 52.14% 10.27% 43.93%" data-node-id="43:377" data-name="bank-a">
+                      <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-BankA.svg" />
+                    </div>
+                    <div style="position:absolute;inset:75.63% 44.43% 10.27% 52.14%" data-node-id="43:379" data-name="bank-n">
+                      <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-BankN.svg" />
+                    </div>
+                    <div style="position:absolute;inset:75.63% 36.21% 10.27% 60.36%" data-node-id="43:381" data-name="bank-k">
+                      <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-BankK.svg" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <span>Fleeca</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Погода — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:383" data-name="Modern icon / weather">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconWeather.svg" />
+              </div>
+              <span>Погода</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Группа — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:390" data-name="Modern icon / group">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconGroup.svg" />
+              </div>
+              <span>Группа</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Driver — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:397" data-name="Modern icon / driver">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconDriver.svg" />
+              </div>
+              <span>Driver</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Настройки — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:406" data-name="Modern icon / settings">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconSettings.svg" />
+              </div>
+              <span>Настройки</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Радио — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:416" data-name="Modern icon / radio">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconRadio.svg" />
+              </div>
+              <span>Радио</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Камера — недоступно">
+              <div class="app-icon" style="overflow:hidden;position:relative;width:60px;height:60px" data-node-id="43:424" data-name="Modern icon / camera">
+                <div style="position:absolute;inset:3.75%" data-node-id="43:425" data-name="housing">
+                  <div style="position:absolute;inset:-0.45%">
+                    <img alt="" style="" src="assets/home-Housing.svg" />
+                  </div>
+                </div>
+                <div style="position:absolute;inset:17.5% 16.67% 15% 16.67%" data-node-id="43:428" data-name="lens">
+                  <div style="position:absolute;inset:-0.62% 0 0 0">
+                    <img alt="" style="" src="assets/home-Lens.svg" />
+                  </div>
+                </div>
+                <div style="position:absolute;inset:26.67% 27.5% 25.83% 29.17%" data-node-id="43:437" data-name="glass-reflections">
+                  <div style="position:absolute;inset:-1.14% -1.15% -1.05% -1.25%">
+                    <img alt="" style="" src="assets/home-GlassReflections.svg" />
+                  </div>
+                </div>
+              </div>
+              <span>Камера</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Фото — недоступно">
+              <div class="app-icon" style="overflow:hidden;position:relative;width:60px;height:60px" data-node-id="43:444" data-name="Modern icon / photos">
+                <div style="position:absolute;inset:3.33%" data-node-id="43:445" data-name="background">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-Background.svg" />
+                </div>
+                <div style="position:absolute;inset:13.33% 38.33% 48.33% 38.33%" data-node-id="43:447" data-name="petal-yellow">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalYellow.svg" />
+                </div>
+                <div style="position:absolute;inset:15.82% 15.82% 40.57% 40.57%" data-node-id="43:449" data-name="petal-orange">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalOrange.svg" />
+                </div>
+                <div style="position:absolute;inset:38.33% 13.33% 38.33% 48.33%" data-node-id="43:451" data-name="petal-red">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalRed.svg" />
+                </div>
+                <div style="position:absolute;inset:40.57% 15.82% 15.82% 40.57%" data-node-id="43:453" data-name="petal-pink">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalPink.svg" />
+                </div>
+                <div style="position:absolute;inset:48.33% 38.33% 13.33% 38.33%" data-node-id="43:455" data-name="petal-purple">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalPurple.svg" />
+                </div>
+                <div style="position:absolute;inset:40.57% 40.57% 15.82% 15.82%" data-node-id="43:457" data-name="petal-blue">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalBlue.svg" />
+                </div>
+                <div style="position:absolute;inset:38.33% 48.33% 38.33% 13.33%" data-node-id="43:459" data-name="petal-cyan">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalCyan.svg" />
+                </div>
+                <div style="position:absolute;inset:15.82% 40.57% 40.57% 15.82%" data-node-id="43:461" data-name="petal-green">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-PetalGreen.svg" />
+                </div>
+              </div>
+              <span>Фото</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Календарь — недоступно">
+              <div class="app-icon" style="overflow:hidden;position:relative;width:60px;height:60px" data-node-id="43:463" data-name="Modern icon / calendar">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconCalendar.svg" />
+                <div style="position:absolute;inset:1.08%" data-node-id="43:465" data-name="Vector">
+                  <div style="position:absolute;inset:-0.94%">
+                    <img alt="" style="" src="assets/home-Vector.svg" />
+                  </div>
+                </div>
+                <div style="position:absolute;inset:0 0 71.67% 0" data-node-id="43:466" data-name="Vector">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-Vector1.svg" />
+                </div>
+                <div style="position:absolute;inset:26.67% 0 71.67% 0" data-node-id="43:467" data-name="Vector">
+                  <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-Vector2.svg" />
+                </div>
+                <p class="calendar-day">—</p>
+                <p class="calendar-number">—</p>
+              </div>
+              <span>Календарь</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Мой тариф — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:470" data-name="Modern icon / tariff">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconTariff.svg" />
+              </div>
+              <span>Мой тариф</span></button>
+<button type="button" class="app" disabled aria-disabled="true" aria-label="Weazel News — недоступно">
+              <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:478" data-name="Modern icon / news">
+                <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconNews.svg" />
+              </div>
+              <span>Weazel News</span></button></div></section>
+<section id="garage" hidden><header class="nav"><button id="back" aria-label="Назад">‹</button><h1>Garage</h1></header><div class="garage-content"><div class="categories" aria-label="Категории транспорта"><button disabled>Все</button><button disabled aria-label="Личный" class="personal"><img alt="" src="assets/category-IconPerson.svg"></button><button disabled aria-label="Аренда"><img alt="" src="assets/category-IconClock.svg"></button><button disabled aria-label="По ключу"><img alt="" src="assets/category-IconKey.svg"></button><button disabled aria-label="Семейный"><img alt="" src="assets/category-IconFamily.svg"></button><button disabled aria-label="Коммерческий"><img alt="" src="assets/category-IconBriefcase.svg"></button></div><h2>Транспорт</h2><div id="rows" class="rows"></div><div id="message" class="message" role="status" hidden><h3 id="message-title"></h3><p id="message-copy"></p><button id="retry" hidden>Обновить сведения</button></div><div id="detail" hidden><div id="selected"></div><div class="inline"><h3>Маршрут недоступен</h3><p id="detail-copy">Не удалось подтвердить местоположение автомобиля. Маршрут не построен. Доставка недоступна.</p><button id="refresh-detail">Обновить сведения</button><button id="close-detail">Закрыть</button></div></div><div class="pages"><button id="refresh" hidden>Обновить сведения</button><button id="next" hidden>Далее</button></div></div></section>
+<button class="home-indicator" id="home-button" aria-label="Домой"><span></span></button></div></main></body></html>

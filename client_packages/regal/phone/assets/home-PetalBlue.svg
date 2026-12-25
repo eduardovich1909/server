@@ -1,0 +1,11 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="26.163" height="26.163" viewBox="0 0 26.163 26.163" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="petal-blue">
+<path id="Vector" opacity="0.84" d="M21.2132 4.94973C18.4795 2.21606 12.6228 3.64069 8.13173 8.13171C3.6407 12.6227 2.21608 18.4795 4.94975 21.2132C7.68342 23.9469 13.5402 22.5222 18.0312 18.0312C22.5223 13.5402 23.9469 7.6834 21.2132 4.94973Z" fill="url(#paint0_linear_0_143)"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_143" x1="9.8995" y1="26.1629" x2="4.24654" y2="2.92302" gradientUnits="userSpaceOnUse">
+<stop stop-color="#59A6EE"/>
+<stop offset="1" stop-color="#347BDF"/>
+</linearGradient>
+</defs>
+</svg>

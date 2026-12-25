@@ -1,0 +1,59 @@
+name: Regal refuel and phone browser checks
+
+on:
+  pull_request:
+    paths:
+      - 'client_packages/regal/refuel/**'
+      - 'client_packages/regal/phone/**'
+      - 'client_packages/regal/characters/fonts.css'
+      - 'client_packages/regal/theme-cinematic.css'
+      - 'tools/check-refuel-visual.py'
+      - 'tools/check-phone-visual.py'
+      - '.github/workflows/private-ui-visual.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'client_packages/regal/refuel/**'
+      - 'client_packages/regal/phone/**'
+      - 'client_packages/regal/characters/fonts.css'
+      - 'client_packages/regal/theme-cinematic.css'
+      - 'tools/check-refuel-visual.py'
+      - 'tools/check-phone-visual.py'
+      - '.github/workflows/private-ui-visual.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        ui: [refuel, phone]
+    name: browser (${{ matrix.ui }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Run isolated UI fixtures
+        env:
+          UI: ${{ matrix.ui }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/ui-visual-venv"
+          "$RUNNER_TEMP/ui-visual-venv/bin/python" -m pip install --disable-pip-version-check playwright==1.62.0
+          export REGAL_CHROMIUM="$(command -v google-chrome || command -v chromium)"
+          export REGAL_VISUAL_OUTPUT="$RUNNER_TEMP/regal-ui-$UI"
+          "$REGAL_CHROMIUM" --version
+          "$RUNNER_TEMP/ui-visual-venv/bin/python" "tools/check-$UI-visual.py"
+      - name: Preserve fixture screenshots for visual review
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ${{ matrix.ui }}-fixture-screenshots
+          path: ${{ runner.temp }}/regal-ui-${{ matrix.ui }}/*.png
+          retention-days: 3
+          if-no-files-found: warn
