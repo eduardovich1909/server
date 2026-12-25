@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Пятая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): explicit immutable transfer fee/free quota estimates, BigInt cap/rounding, no settled debit. [Vehicles](packages/rp/vehicles/README.md): type compatibility distinct from recommendation, exact read-only nonredeemable quote and validation; no typed storage assumption or settlement. [Phone](packages/rp/phone/README.md): migration 76 durable recipient-side incoming marker with composite FK, monotonic recipient lock, bounded per-thread count and own keyset; no sender receipt. No new boot/activation/CEF.
+
 ## Четвёртая параллельная интеграция
 
 Private contracts: [economy](packages/rp/economy/README.md) actual branch/ATM scope and paid issuance read without claiming current card access or exposing cash settlement; [vehicles](packages/rp/vehicles/README.md) same current station/driver guard reused by snapshot and existing quotations, scoped sequential SQL estimates not reservations; [phone](packages/rp/phone/README.md) bounded selected-session one-shot message intent, guarded SQL/rollback and exact read-only recovery. No new migration, activation, CEF or native claims.
