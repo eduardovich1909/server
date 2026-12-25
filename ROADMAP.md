@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 25.12: четвёртая параллельная интеграция
+
+Fleeca: закрытое чтение доступности операций отделения/ATM, текущая активация/тарифы ещё не определены. АЗС: привязанный к водителю приватный снимок топлива и денежных ограничений, только оценка, не продажа. Телефон: проверенная сессия отправки, ограничение частоты и точное восстановление квитанции. Далее — явно заданная политика банка/топлива и достоверный учёт прочтения. Дизайн АЗС правится отдельно на согласование, native GTA ожидается.
+
 ## P3: третий параллельный срез
 
 Fleeca guarded paid branch opening/recovery, next guarded account cash access. Fuel: explicit five-type metadata and exact quantity bounds, next trusted driver/station data binding and approved typed policies. Phone 70 private text messaging and paged history, next selected-session/rate and durable unread. Design: owner selects variants before CEF; wide AЗС concept expanding requested fields; no public boot/activation.

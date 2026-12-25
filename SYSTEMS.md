@@ -1,5 +1,11 @@
 # Regal RP: реестр игровых систем
 
+## 25.12: закрытые серверные контракты (18:00)
+
+- Fleeca — частный снимок признака оплаты первоначальной выдачи карты в актуальном отделении/ATM. Оплата и доступ к снятию/пополнению закрыты до подтверждения актуального доступа и правил.
+- АЗС — частный снимок станции, авто, пяти видов топлива и оценочных границ покупки; нет бронирования, неподтверждённых тарифов, активации покупки или CEF.
+- Сообщения — частная одноразовая отправка с привязкой к сессии, защитой транзакции и восстановлением точного результата. Отметки доставки/прочтения ещё не введены.
+
 ## Закрытые оплата открытия счёта, каталог топлива, сообщения
 
 Fleeca: one-shot guarded paid opening and historical receipt, no real activated terms. Fuel: configuration-only five types Regular/Plus/Premium/Diesel/Electro, available/price optional, station and vehicle metadata, gcd exact liquid portion bounds; no typed sale or Electro charging logic. Phone 70: private durable messages/thread pointers and bounded scoped history, no public events/voice/attachments/fake delivery. GTA pending.

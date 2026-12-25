@@ -46,5 +46,20 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
     assert.equal(await m.listHistory(c,{...a,owner:'bob'},id(2)),null);
     assert.equal((await m.listConversations(c,b)).conversations[0].message.direction,'incoming');
     assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_messages')).rows[0].n,5);
+    assert.deepEqual(await m.readMessageReceipt(c,send(a,2,1)),first);
+    assert.equal(await m.readMessageReceipt(c,send(b,1,1)),null);
+    assert.equal(await m.readMessageReceipt(c,send(a,2,1,'different')),null);
+    let live=true;
+    const guarded={tx:f=>c.tx(tx=>f({query:async(...args)=>{
+      const result=await tx.query(...args);if(args[0].startsWith('INSERT INTO regal_phone_messages'))live=false;return result;
+    }}))};
+    const intent=send(a,2,66);
+    assert.deepEqual(await m.sendMessageAt(guarded,intent,()=>live),{code:'denied'});
+    assert.equal(await m.readMessageReceipt(c,intent),null);
+    live=true;
+    const loseCommit={tx:async f=>{const out=await c.tx(f);live=false;return out;}};
+    assert.deepEqual(await m.sendMessageAt(loseCommit,intent,()=>live),{code:'unknown'});
+    assert.ok(await m.readMessageReceipt(c,intent));
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_messages')).rows[0].n,6);
   }finally{await fresh.close();}
 });

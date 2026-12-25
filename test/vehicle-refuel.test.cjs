@@ -170,3 +170,23 @@ test('station quote cannot reserve capacity/cash; duplicate is read-only and los
   assert.equal(await readCash(c,mine.owner,mine.characterId),'60');
   assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:3000,remainingMl:2500});
 });
+test('private fuel profile snapshot reads actual owned model, tank and cash without SQL writes',async t=>{
+  const {createFuelSnapshot}=require('../packages/rp/vehicles/fuel-snapshot');
+  const {c,mine,theirs}=await fixture(t);await fuel.prepareRefuel(c);
+  const player={},identity=Object.freeze({owner:mine.owner,characterId:mine.characterId}),generation={};
+  let driver={identity,generation,vehicleId:mine.vehicleId,position:{x:1,y:2,z:3},dimension:0};
+  const snapshot=createFuelSnapshot({
+    catalog:{stations:[{id:'fixture',name:'Fixture',displayNumber:1,logoKey:'fixture_station',
+      fuels:['Regular','Plus','Premium','Diesel','Electro'].map(type=>({type,available:true,pricePerLitre:type==='Regular'?'21':null}))}],
+      models:[{model:'sultan',name:'Fixture vehicle',manufacturerLogoKey:'fixture_maker',recommendedFuel:'Regular'}]},
+    locations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4}],readDriver:()=>driver,db:c});
+  let r=await snapshot.read(player);assert.equal(r.code,'ready');assert.equal(r.tank,null);assert.equal(r.balance,'0');
+  await fuel.initialize(c,{...mine,capacityMl:5000,initialMl:500});await credit(c,mine);
+  r=await snapshot.read(player);assert.equal(r.code,'ready');assert.equal(r.vehicle.name,'Fixture vehicle');
+  assert.deepEqual(r.fuels[0].bounds,{headroomMl:4500,stepMl:1000,maxQuantityMl:4000,maxCost:'84',full:false});
+  assert.equal(r.purchaseEnabled,false);assert.equal(r.fuels[4].bounds,null);
+  driver={...driver,vehicleId:theirs.vehicleId};assert.deepEqual(await snapshot.read(player),{code:'denied'});
+  assert.equal(await readCash(c,mine.owner,mine.characterId),'100');
+  assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:5000,remainingMl:500});
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_refuels')).rows[0].n,0);
+});

@@ -301,6 +301,21 @@ async function openWithCardAt(c,policy,p,current){
     return live()?result:{code:'unknown'};
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
 }
+// One owner-scoped snapshot: account existence and proof of initial paid
+// issuance only. A prior quote or issuance is never current card access.
+async function readCashMoveAccount(c,p){
+  if(!identity(p))return null;
+  const row=(await c.query('SELECT a.account_number::text AS "accountNumber",'+
+    'CASE WHEN l.operation_key IS NOT NULL THEN i.tariff ELSE NULL END AS tariff '+
+    'FROM regal_characters ch LEFT JOIN regal_bank_accounts a ON a.character_id=ch.id '+
+    'LEFT JOIN regal_bank_card_openings i ON i.account_number=a.account_number AND i.character_id=ch.id AND i.operation_key=a.opening_key '+
+    "LEFT JOIN regal_cash_ledger l ON l.operation_key=i.operation_key AND l.character_id=ch.id AND l.source='bank:open' AND l.delta=-i.initial_fee "+
+    'WHERE ch.owner_id=$1 AND ch.id=$2',[p.owner,p.characterId])).rows[0];
+  if(!row)return null;
+  if(row.accountNumber===null)return {code:'unopened'};
+  if(row.tariff===null)return {code:'unissued'};
+  return {code:'card_access_unverified',accountNumber:row.accountNumber,tariff:row.tariff};
+}
 // A closed quotation ledger, not the service payment or access authority.
 const billingPolicies=new WeakSet();
 const tick=v=>v==='0'||positiveId(v,9223372036854775807n);
@@ -381,4 +396,4 @@ async function recordCardPeriod(c,policy,input){
   });
 }
 module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,
-  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};
+  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};

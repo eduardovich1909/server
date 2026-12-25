@@ -3,26 +3,16 @@
 // native action or station defaults. Caller supplies already prepared fuel DB.
 const {randomBytes}=require('crypto');
 const {readFuel,refuelCost,refuelAt}=require('./fuel');
-const {vehicleId}=require('./ownership');
-const {isWithin}=require('../inventory/world-proximity');
+const {normalizeStationLocations,createStationObserver,sameStationDriver}=require('./station-context');
 const TTL=30000,MAX_PENDING=4;
-const stationId=v=>typeof v==='string'&&/^[a-z][a-z0-9_.:-]{0,47}$/.test(v)&&!/\s/.test(v);
 const token=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v)&&v.length===32;
 const playerObject=p=>p&&typeof p==='object';
 const ml=(v,min)=>Number.isInteger(v)&&v>=min&&v<=2147483647;
-const validPoint=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(p.dimension)&&p.dimension>=0;
 const clock=()=>Number(process.hrtime.bigint()/1000000n);
 function normalizeStations(raw){
-  if(!Array.isArray(raw)||raw.length<1||raw.length>64)return null;
-  const stations=[],ids=new Set();
-  for(const entry of raw){
-    if(!entry||!stationId(entry.id)||ids.has(entry.id)||!validPoint(entry.point)||
-      !Number.isFinite(entry.radius)||entry.radius<=0||entry.radius>100||refuelCost(1000,entry.pricePerLitre)===null)return null;
-    const {x,y,z,dimension}=entry.point,point=Object.freeze({x,y,z,dimension});
-    if(stations.some(s=>s.point.dimension===dimension&&Math.hypot(s.point.x-x,s.point.y-y,s.point.z-z)<=s.radius+entry.radius))return null;
-    ids.add(entry.id);stations.push(Object.freeze({id:entry.id,point,radius:entry.radius,pricePerLitre:entry.pricePerLitre}));
-  }
-  return Object.freeze(stations);
+  const locations=normalizeStationLocations(raw);
+  if(!locations||raw.some(s=>refuelCost(1000,s.pricePerLitre)===null))return null;
+  return Object.freeze(locations.map((s,i)=>Object.freeze({...s,pricePerLitre:raw[i].pricePerLitre})));
 }
 function createRefuelQuotes({stations:raw,readDriver,db,now=clock}){
   const stations=normalizeStations(raw);
@@ -30,28 +20,14 @@ function createRefuelQuotes({stations:raw,readDriver,db,now=clock}){
   const byId=new Map(stations.map(s=>[s.id,s])),sessions=new WeakMap(),pendingPlayers=new WeakSet(),pendingActors=new Set();
   // readDriver must be the authoritative garage observeDriver, never a remote
   // payload. Identity and generation are opaque references unique per lifetime.
-  function observe(p){
-    try{
-      if(!playerObject(p))return null;
-      const d=readDriver(p);
-      if(!d||!d.identity||typeof d.identity!=='object'||!d.generation||typeof d.generation!=='object'||
-        typeof d.identity.owner!=='string'||d.identity.owner.length<1||d.identity.owner.length>128||
-        typeof d.identity.characterId!=='string'||!/^[1-9][0-9]{0,9}$/.test(d.identity.characterId)||/\s/.test(d.identity.characterId)||
-        Number(d.identity.characterId)>2147483647||!vehicleId(d.vehicleId)||/\s/.test(d.vehicleId))return null;
-      const position={...d.position,dimension:d.dimension};
-      if(!validPoint(position))return null;
-      const station=stations.find(s=>isWithin(position,s.point,s.radius));
-      return station?{identity:d.identity,generation:d.generation,vehicleId:d.vehicleId,owner:d.identity.owner,characterId:d.identity.characterId,station}:null;
-    }catch(_err){return null;}
-  }
+  const observe=createStationObserver(stations,readDriver);
   function time(){
     try{const t=now();return Number.isSafeInteger(t)&&t>=0&&t<=Number.MAX_SAFE_INTEGER-TTL?t:null;}catch(_err){return null;}
   }
   function current(p,s){
     if(sessions.get(p)!==s)return false;
     const t=time(),d=observe(p);
-    if(t===null||t<s.lastTime||t>=s.expiresAt||!d||d.identity!==s.identity||d.generation!==s.generation||
-      d.owner!==s.owner||d.characterId!==s.characterId||d.vehicleId!==s.vehicleId||d.station!==s.station){
+    if(t===null||t<s.lastTime||t>=s.expiresAt||!sameStationDriver(d,s)){
       sessions.delete(p);return false;
     }
     s.lastTime=t;
