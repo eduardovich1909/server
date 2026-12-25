@@ -184,13 +184,13 @@ async function replayTrackedTransfer(t,prev,p,sender,w){
 }
 // Called only after the existing numeric character/account locks. No period
 // is created unless a newly applied transfer wins its unique receipt key.
-async function checkUsagePeriod(t,account,w){
+async function checkUsagePeriod(t,account,w,allowEmpty=false){
   const latest=(await t.query('SELECT '+windowColumns+', (SELECT max(m.observed_tick)::text FROM regal_bank_transfer_usage_marks m '+
     'WHERE m.account_number=p.account_number AND m.usage_scope=p.usage_scope AND m.period_id=p.period_id) AS "lastTick" '+
     'FROM regal_bank_transfer_usage_periods p WHERE p.account_number=$1 AND p.usage_scope=$2 ORDER BY p.start_tick DESC LIMIT 1',
     [account,w.usageScope])).rows[0];
   if(!latest)return 'new';
-  if(sameUsage(latest,w))return latest.lastTick!==null&&BigInt(w.observedTick)>=BigInt(latest.lastTick)?'existing':null;
+  if(sameUsage(latest,w))return (latest.lastTick===null?allowEmpty:BigInt(w.observedTick)>=BigInt(latest.lastTick))?'existing':null;
   if(latest.periodId===w.periodId||latest.timeBasis!==w.timeBasis||BigInt(w.startTick)<BigInt(latest.endTick))return null;
   // Earlier period IDs never get recycled, even with a later nonoverlapping window.
   if((await t.query('SELECT 1 FROM regal_bank_transfer_usage_periods WHERE account_number=$1 AND usage_scope=$2 AND period_id=$3',
@@ -216,6 +216,88 @@ async function readTrackedTransferUsage(c,p,w){
     'GROUP BY p.account_number,p.usage_scope,p.period_id,p.policy_version,p.time_basis,p.start_tick,p.end_tick',
     [p.owner,p.characterId,w.usageScope,w.periodId,w.policyVersion,w.timeBasis,w.startTick,w.endTick])).rows[0];
   return row?{coverage:'partial',usageBasis:'principal',...row}:null;
+}
+// One explicitly enrolled future period per account. No actual clock, fee,
+// card rights or enrollment is inferred from previously tracked receipts.
+async function prepareManagedTransferUsage(c){
+  await prepareTransferUsage(c);
+  const sql=fs.readFileSync(path.join(__dirname,'080_fleeca_managed_usage.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=80')).rows.length)return;
+    for(const stmt of sql.split('-- statement').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(80)');
+  });
+}
+const managedColumns=windowColumns+',e.baseline_count::text AS "baselineCount",e.baseline_principal::text AS "baselinePrincipal",'+
+  'e.closed_tick::text AS "closedTick",e.closed_count::text AS "closedCount",e.closed_principal::text AS "closedPrincipal"';
+const managedJoin=' FROM regal_bank_managed_usage e JOIN regal_bank_transfer_usage_periods p USING(account_number,usage_scope,period_id,start_tick,end_tick) ';
+const totalsSql='SELECT count(*)::text AS count,COALESCE(sum(amount),0)::text AS principal FROM regal_bank_transfers WHERE sender_account=$1';
+async function managedEnrollment(t,account){
+  return (await t.query('SELECT '+managedColumns+managedJoin+'WHERE e.account_number=$1',[account])).rows[0];
+}
+async function managedSnapshot(c,p){
+  // One SQL statement for both aggregates and enrollment, not a pair of
+  // reads that could observe different committed transfers.
+  return (await c.query('SELECT e.account_number::text AS "accountNumber",'+managedColumns+
+    ',total.count::text AS "totalCount",total.principal::text AS "totalPrincipal",marks.count::text AS "trackedCount",marks.principal::text AS "trackedPrincipal"'+managedJoin+
+    'JOIN regal_bank_accounts a ON a.account_number=e.account_number JOIN regal_characters ch ON ch.id=a.character_id '+
+    'CROSS JOIN LATERAL (SELECT count(*) AS count,COALESCE(sum(amount),0) AS principal FROM regal_bank_transfers WHERE sender_account=e.account_number) total '+
+    'CROSS JOIN LATERAL (SELECT count(*) AS count,COALESCE(sum(r.amount),0) AS principal FROM regal_bank_transfer_usage_marks m '+
+    'JOIN regal_bank_transfers r ON r.operation_key=m.operation_key AND r.sender_account=m.account_number WHERE m.account_number=e.account_number AND m.usage_scope=e.usage_scope AND m.period_id=e.period_id) marks '+
+    'WHERE ch.owner_id=$1 AND ch.id=$2',[p.owner,p.characterId])).rows[0];
+}
+function managedProof(row){
+  const count=row.closedTick===null?row.totalCount:row.closedCount,principal=row.closedTick===null?row.totalPrincipal:row.closedPrincipal;
+  return BigInt(count)-BigInt(row.baselineCount)===BigInt(row.trackedCount)&&BigInt(principal)-BigInt(row.baselinePrincipal)===BigInt(row.trackedPrincipal);
+}
+async function enrollManagedTransferUsage(c,p,w){
+  if(!identity(p)||!validUsageWindow(w)||w.observedTick!==w.startTick)return {code:'invalid'};
+  p=scope(p);w=Object.fromEntries([...usageFields,'observedTick'].map(k=>[k,w[k]]));
+  return c.tx(async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const account=await lockedAccount(t,p);if(!account)return {code:'unopened'};
+    const old=await managedEnrollment(t,account.accountNumber);
+    if(old)return sameUsage(old,w)?{code:'replayed'}:{code:'conflict'};
+    if(await checkUsagePeriod(t,account.accountNumber,w)!=='new')return {code:'conflict'};
+    const baseline=(await t.query(totalsSql,[account.accountNumber])).rows[0];
+    await t.query('INSERT INTO regal_bank_transfer_usage_periods(account_number,usage_scope,period_id,policy_version,time_basis,start_tick,end_tick) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [account.accountNumber,w.usageScope,w.periodId,w.policyVersion,w.timeBasis,w.startTick,w.endTick]);
+    await t.query('INSERT INTO regal_bank_managed_usage(account_number,usage_scope,period_id,start_tick,end_tick,baseline_count,baseline_principal) VALUES($1,$2,$3,$4,$5,$6,$7)',
+      [account.accountNumber,w.usageScope,w.periodId,w.startTick,w.endTick,baseline.count,baseline.principal]);
+    return {code:'enrolled'};
+  });
+}
+async function readManagedTransferUsage(c,p,w){
+  if(!identity(p)||!validUsagePeriod(w))return null;
+  const row=await managedSnapshot(c,p);
+  if(!row||!sameUsage(row,w)||!managedProof(row))return null;
+  return {coverage:'managed-since-enrollment',clockVerified:false,settlementAllowed:false,status:row.closedTick===null?'active':'closed',
+    accountNumber:row.accountNumber,...Object.fromEntries(usageFields.map(k=>[k,row[k]])),usageBasis:'principal',
+    baselineCount:row.baselineCount,baselinePrincipal:row.baselinePrincipal,trackedCount:row.trackedCount,trackedPrincipal:row.trackedPrincipal};
+}
+async function closeManagedTransferUsage(c,p,w){
+  if(!identity(p)||!validUsagePeriod(w)||w.observedTick!==w.endTick)return {code:'invalid'};
+  p=scope(p);w=Object.fromEntries(usageFields.map(k=>[k,w[k]]));
+  return c.tx(async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const account=await lockedAccount(t,p);if(!account)return {code:'unopened'};
+    const row=await managedSnapshot(t,p);
+    if(!row||!sameUsage(row,w)||!managedProof(row))return {code:'conflict'};
+    if(row.closedTick!==null)return {code:'replayed'};
+    await t.query('UPDATE regal_bank_managed_usage SET closed_tick=end_tick,closed_count=$2,closed_principal=$3 WHERE account_number=$1',
+      [account.accountNumber,row.totalCount,row.totalPrincipal]);
+    return {code:'closed'};
+  });
+}
+async function managedTransferGuard(t,sender,w){
+  // Legacy schema and unenrolled accounts retain their exact existing path.
+  if(!(await t.query('SELECT version FROM regal_migrations WHERE version=80')).rows.length)return 'unmanaged';
+  const e=await managedEnrollment(t,sender.accountNumber);
+  if(!e)return 'unmanaged';
+  if(e.closedTick!==null)return w&&sameUsage(e,w)?'usage_conflict':'unmanaged';
+  if(!w)return 'usage_required';
+  return sameUsage(e,w)?'managed':'usage_conflict';
 }
 // Internal trusted quotation only: the native adapter must bind the resolved
 // recipient, exact amount and explicit current tariff/fee to the selected
@@ -248,7 +330,9 @@ async function transfer(c,input,tracking){
       recipientAfter=BigInt(recipient.balance)+BigInt(p.amount);
     if(after<0n)return {code:'insufficient'};
     if(recipientAfter>MAX)return {code:'overflow'};
-    const period=w?await checkUsagePeriod(t,sender.accountNumber,w):null;
+    const managed=await managedTransferGuard(t,sender,w);
+    if(managed==='usage_required'||managed==='usage_conflict')return {code:managed};
+    const period=w?await checkUsagePeriod(t,sender.accountNumber,w,managed==='managed'):null;
     if(w&&!period)return {code:'usage_conflict'};
     const row={senderAccount:sender.accountNumber,senderCharacter:p.characterId,recipientAccount:recipient.accountNumber,
       recipientCharacter:p.recipientCharacterId,name:chars.get(p.recipientCharacterId).name,amount:p.amount,fee:p.fee,bankAfter:after.toString()};
@@ -464,5 +548,5 @@ async function recordCardPeriod(c,policy,input){
     return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,
+module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,
   prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};
