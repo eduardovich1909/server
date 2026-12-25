@@ -102,7 +102,7 @@ jobs:
           docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_license_fixture'
           docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
           node --test --test-name-pattern 'real PostgreSQL construction' test/construction-domain.test.cjs
-      - name: Check real PostgreSQL core account, character and inventory transactions
+      - name: Check real PostgreSQL core and fuel transactions
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
           REGAL_CORE_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
@@ -130,6 +130,7 @@ jobs:
           backpack REGAL_DISPOSABLE_BACKPACK_PG_URL test/backpack-postgres.test.cjs
           water REGAL_DISPOSABLE_WATER_PG_URL test/water-postgres.test.cjs
           welcome REGAL_DISPOSABLE_WELCOME_PG_URL test/welcome-postgres.test.cjs
+          fuel REGAL_DISPOSABLE_FUEL_PG_URL test/vehicle-fuel-postgres.test.cjs
           SUITES
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs

@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Топливо личного транспорта — durable domain
+
+Миграция 57 только explicit prepare, без boot/client и автозаполнения. Integer mL int32, unknown ≠ empty, exact init replay не восстанавливает остаток. Character owner → owned vehicle → fuel FOR UPDATE; globally unique consumption receipt до state update, saturating до нуля, historical replay и rollback. Нет rates/prices, native telemetry, paid refuel или служебных ТС. [Контракт](packages/rp/vehicles/README.md#топливо-личной-машины--внутренний-серверный-контракт).
+
 ## Снимок наличных для HUD
 
 `cash-snapshot.js` зарегистрирован только на явном private regal_test с auth, без QA. Stable frozen selectedIdentity сохраняется только на жизнь выбранной серверной сессии, не выдаётся клиенту. Ленивая общая подготовка cash schema 47, readCash с проверкой owner/character; max 4 pending, один на player/character, cooldown 5s, ответ только в ту же сессию <8s. DTO только kind/amount, без mutation или идентификаторов. Selected state advertises cashHud:true только при installed adapter; native bridge sample в ready/active HUD ≥6s, timeout 8s, TTL 12s, max 3 failures с backoff, reset/suspend при смене identity/скрытии. Только validated decimal string cash в HUD context; CEF форматирует точные цифры, очищает на unknown/paused/identity change, не выводит банк, не влияет на ввод. Флаг false.
