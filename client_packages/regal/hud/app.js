@@ -3,6 +3,7 @@
   const node=id=>document.getElementById(id);
   const scene=node('hud'), panel=node('identity'), ground=node('ground'), id=node('session-id');
   const thirstRow=node('thirst-row'), thirstBar=node('thirst-bar');
+  const cashRow=node('cash-row'),cashValue=node('cash-value');
   const label=node('character-name'), online=node('online'), onlineValue=node('online-value');
   const vitals=node('hud-vitals'), location=node('location'), street=node('street'), district=node('district');
   const pin=node('location-pin'), world=node('world-info'), clock=node('game-clock');
@@ -39,7 +40,16 @@
     vitals.hidden=!radarHidden||indicators.every(({row})=>row.hidden);
     groundVisibility();
   }
-  function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden&&thirstRow.hidden; }
+  function groundVisibility() { ground.hidden=vitals.hidden&&location.hidden&&thirstRow.hidden&&(!cashRow||cashRow.hidden); }
+  function renderCash(value) {
+    if(!cashRow||!cashValue)return;
+    const valid=hasIdentity&&!paused&&typeof value==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(value)&&Number(value)<=Number.MAX_SAFE_INTEGER;
+    // Keep digits exact; group the already validated decimal string without a
+    // currency conversion, rounding, fallback zero or optimistic mutation.
+    text(cashValue,valid?'$ '+value.replace(/\B(?=(\d{3})+(?!\d))/g,'\u202f'):undefined);
+    cashRow.hidden=!valid;
+    cashRow.setAttribute?.('data-wide',valid&&value.length>=13?'true':'false');
+  }
   function renderVitals(snapshot) {
     for (const {key,row,bar,number} of indicators) {
       const n=snapshot[key], available=integer(n,100);
@@ -223,8 +233,9 @@
         (value.name!==undefined && (typeof value.name!=='string' || !value.name.length || value.name.length>49))) throw Error();
     } catch (_) {
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
-      renderVitals({});renderCar();renderLocation({});renderCourier();renderProfession();renderConstruction();groundVisibility();show();return;
+      renderCash();renderVitals({});renderCar();renderLocation({});renderCourier();renderProfession();renderConstruction();groundVisibility();show();return;
     }
+    if(!hasIdentity||id.textContent!==String(value.sessionId))renderCash();
     id.textContent=String(value.sessionId);
     text(label,value.name);
     const count=Number.isSafeInteger(value.online)&&value.online>=0;
@@ -248,7 +259,7 @@
     const professional=renderProfession(value.delivery,common);
     const builder=renderConstruction(value.construction,common||value.delivery?.near===true,professional);
     renderCourier(professional||builder.task?null:value.courier,common||builder.action);
-    renderLocation(value);
+    renderLocation(value);renderCash(value.cash);
     syncVitalsVisibility();renderCar(value.vehicle);show();
   });
 }());
