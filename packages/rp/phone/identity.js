@@ -58,4 +58,4 @@ async function lookupContact(c,input,id){
     [input.owner,input.characterId,id])).rows[0];
   return row?{code:'ready',contact:row}:{code:'unavailable'};
 }
-module.exports={preparePhone,readIdentity,issueIdentity,issueInTransaction,lookupContact};
+module.exports={preparePhone,readIdentity,issueIdentity,issueInTransaction,lookupContact,isScope:scope,isPhoneId:phoneId};

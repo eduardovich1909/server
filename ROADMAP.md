@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: второй параллельный срез
+
+Fleeca: explicit branch/ATM access context and schedule, next guarded paid opening and native verified points. Fuel: private atomic guarded settlement/recovery, next lifecycle/consumption with explicit rates. Phone 67: revisioned durable contacts, next private messages and confirmed phone/SIM/CEF rules. No activation before actual GTA/profile validation.
+
 ## P3: параллельная разработка трёх направлений
 
 Economy 62: explicit billing quote/window only (not payment), next verified service settlement/access. Transport: read-only private refuel station quote and one-time guard, next atomic guarded settlement/recovery, actual native rates/points separately. Phone 64: explicit internal routing identity and exact contact lookup, next durable saved contacts, approved dialable numbers/SIM conditions and Figma before UI. Coordinator integrates separate branches/unique migrations, combined regression and exact-head CI, no public activation.

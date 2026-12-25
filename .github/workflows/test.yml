@@ -137,6 +137,7 @@ jobs:
           fleeca_card REGAL_DISPOSABLE_FLEECACARD_PG_URL test/fleeca-card-postgres.test.cjs
           fleeca_billing REGAL_DISPOSABLE_FLEECABILLING_PG_URL test/fleeca-billing-postgres.test.cjs
           phone_identity REGAL_DISPOSABLE_PHONE_PG_URL test/phone-identity-postgres.test.cjs
+          phone_contacts REGAL_DISPOSABLE_CONTACTS_PG_URL test/phone-contacts-postgres.test.cjs
           SUITES
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs

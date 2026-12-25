@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Серверные контракты второй параллельной интеграции
+
+[Economy](packages/rp/economy/README.md): private selected/ped/branch NPC + explicit clock binding, no opening from ATM; location check not financial access. [Vehicles](packages/rp/vehicles/README.md): existing refuel/cash transaction guarded each async SQL and callback boundary, no duplicate payment on revoke, unknown if session lost during COMMIT, exact read-only scoped recovery. [Phone](packages/rp/phone/README.md): 67 contact book, owner-character serializes, monotonic CAS revision and stable single snapshot, immutable identities and current nicknames. No new native boot or CEF.
+
 ## Три независимых внутренних контракта
 
 Fleeca 62 [contract](packages/rp/economy/README.md): paid issuance prerequisite, immutable versioned fee/time basis and observed nonoverlapping period quote, no money mutation/status activation. Vehicles [contract](packages/rp/vehicles/README.md): private station snapshot and short monotonic quote bound to exact garage selected identity/vehicle generation, dimension/radius, current fuel and exact cash cost; one-shot claim with current guard for future transactional adapter. Phone 64 [contract](packages/rp/phone/README.md): explicit trusted UUID internal routing identity, owner-scoped issuance/read and single exact nickname resolution without directory nor dialable number. Neither integration opens remotes, flags or boot. Two independent fresh real PostgreSQL CI fixtures added.

@@ -102,3 +102,71 @@ test('private station quote reads owner-scoped fuel, never initializes, charges 
   assert.equal(await readCash(c,mine.owner,mine.characterId),'100');
   assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_refuels')).rows[0].n,0);
 });
+test('one-shot station payment and exact scoped receipt recovery after lost driver/restart',async t=>{
+  const {createRefuelQuotes}=require('../packages/rp/vehicles/refuel-quotes');
+  const {c,mine,theirs,second,alt}=await fixture(t);await fuel.prepareRefuel(c);
+  await fuel.initialize(c,{...mine,capacityMl:5000,initialMl:500});await credit(c,mine);
+  const player={},identity=Object.freeze({owner:mine.owner,characterId:mine.characterId}),generation={};
+  let driver={identity,generation,vehicleId:mine.vehicleId,position:{x:1,y:2,z:3},dimension:0};
+  const quotes=createRefuelQuotes({stations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4,pricePerLitre:'20'}],readDriver:()=>driver,db:c});
+  const q=await quotes.issue(player,'fixture',1000),key='refuel:station:'+q.quoteId;
+  const result=await quotes.pay(player,q.quoteId);
+  assert.equal(result.code,'applied');assert.equal(result.receipt.balanceAfter,'80');
+  assert.notEqual((await quotes.pay(player,q.quoteId)).code,'applied');
+  driver=null;quotes.close(player);
+  const scope={...mine,operationKey:key};
+  assert.deepEqual(await fuel.readRefuelReceipt(c,scope),result.receipt);
+  for(const p of [{...scope,owner:'bob'},{...scope,characterId:alt.id},{...scope,vehicleId:second.vehicleId},{...theirs,operationKey:key},{...scope,operationKey:'refuel:missing'}])
+    assert.equal(await fuel.readRefuelReceipt(c,p),null);
+  await fuel.consume(c,{...mine,operationKey:'fuel:later',requestedMl:300});
+  assert.deepEqual(await fuel.readRefuelReceipt(c,scope),result.receipt);
+  assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:5000,remainingMl:1200});
+  assert.equal(await readCash(c,mine.owner,mine.characterId),'80');
+});
+test('station payment rolls back on revoked guard after every SQL boundary, even after final UPDATE',async t=>{
+  const {createRefuelQuotes}=require('../packages/rp/vehicles/refuel-quotes');
+  const {c,mine}=await fixture(t);await fuel.prepareRefuel(c);
+  await fuel.initialize(c,{...mine,capacityMl:5000,initialMl:500});await credit(c,mine);
+  const player={},identity=Object.freeze({owner:mine.owner,characterId:mine.characterId}),generation={};
+  const d={identity,generation,vehicleId:mine.vehicleId,position:{x:1,y:2,z:3},dimension:0};
+  const boundaries=['SELECT id FROM regal_characters','SELECT id FROM regal_owned_vehicles','SELECT capacity_ml AS','FROM regal_vehicle_refuels','INSERT INTO regal_cash_ledger','INSERT INTO regal_cash_balances','INSERT INTO regal_vehicle_refuels','UPDATE regal_vehicle_fuel'];
+  for(const boundary of boundaries){
+    let driver=d,time=100,reached=false;
+    const db={query:c.query,tx:fn=>c.tx(t=>fn({query:async(sql,params)=>{
+      const result=await t.query(sql,params);
+      if(sql.includes(boundary)){reached=true;time=30100;}
+      return result;
+    }}))};
+    const quotes=createRefuelQuotes({stations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4,pricePerLitre:'20'}],readDriver:()=>driver,db,now:()=>time});
+    const q=await quotes.issue(player,'fixture',1000);
+    assert.equal((await quotes.pay(player,q.quoteId)).code,'denied',boundary);
+    assert.ok(reached,boundary);
+    assert.equal(await readCash(c,mine.owner,mine.characterId),'100');
+    assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:5000,remainingMl:500});
+    assert.equal(await fuel.readRefuelReceipt(c,{...mine,operationKey:'refuel:station:'+q.quoteId}),null);
+  }
+  assert.equal((await c.query("SELECT count(*)::int AS n FROM regal_cash_ledger WHERE source='vehicle:refuel'")).rows[0].n,0);
+});
+test('station quote cannot reserve capacity/cash; duplicate is read-only and lost COMMIT reply is recoverable',async t=>{
+  const {createRefuelQuotes}=require('../packages/rp/vehicles/refuel-quotes');
+  const {c,mine}=await fixture(t);await fuel.prepareRefuel(c);
+  await fuel.initialize(c,{...mine,capacityMl:3000,initialMl:500});
+  const player={},identity=Object.freeze({owner:mine.owner,characterId:mine.characterId}),generation={};
+  const d={identity,generation,vehicleId:mine.vehicleId,position:{x:1,y:2,z:3},dimension:0};
+  let driver=d,loseReply=false;
+  const db={query:c.query,tx:async fn=>{const result=await c.tx(fn);if(loseReply)driver=null;return result;}};
+  const quotes=createRefuelQuotes({stations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4,pricePerLitre:'20'}],readDriver:()=>driver,db});
+  let q=await quotes.issue(player,'fixture',1000);
+  assert.equal((await quotes.pay(player,q.quoteId)).code,'insufficient');
+  await credit(c,mine);
+  q=await quotes.issue(player,'fixture',2000);
+  assert.equal((await fuel.refuel(c,quote(mine))).code,'applied');
+  assert.equal((await quotes.pay(player,q.quoteId)).code,'capacity');
+  q=await quotes.issue(player,'fixture',1000);loseReply=true;
+  const pending=quotes.pay(player,q.quoteId);
+  assert.equal((await quotes.pay(player,q.quoteId)).code,'busy');
+  assert.equal((await pending).code,'unknown');
+  assert.equal((await fuel.readRefuelReceipt(c,{...mine,operationKey:'refuel:station:'+q.quoteId})).balanceAfter,'60');
+  assert.equal(await readCash(c,mine.owner,mine.characterId),'60');
+  assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:3000,remainingMl:2500});
+});
