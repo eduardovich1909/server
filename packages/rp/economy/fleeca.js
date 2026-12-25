@@ -198,4 +198,80 @@ async function transfer(c,input){
     return {code:'applied',receipt:transferReceipt(row)};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer};
+const tariffs=['standard','premium','luxury'];
+const policyVersion=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,47}$/.test(v)&&!/\s/.test(v);
+const openingPolicies=new WeakSet();
+// Trusted operator supplies an explicit approved version and all fees.
+// No default prices, no config loading on boot, no quote from CEF.
+function createOpeningPolicy(input){
+  if(!input||!policyVersion(input.version)||!input.fees||typeof input.fees!=='object'||
+    Array.isArray(input.fees)||Object.keys(input.fees).length!==tariffs.length||
+    !tariffs.every(k=>Object.prototype.hasOwnProperty.call(input.fees,k)&&money(input.fees[k],false)))return null;
+  const policy=Object.freeze({version:input.version,fees:Object.freeze(Object.fromEntries(tariffs.map(k=>[k,input.fees[k]])))});
+  openingPolicies.add(policy);return policy;
+}
+function quoteOpening(policy,tariff){
+  if(!openingPolicies.has(policy)||!tariffs.includes(tariff))return null;
+  return {policyVersion:policy.version,tariff,initialFee:policy.fees[tariff]};
+}
+async function prepareCardOpening(c){
+  await prepareTransfers(c);
+  const sql=fs.readFileSync(path.join(__dirname,'061_fleeca_card_openings.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=61')).rows.length)return;
+    for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(61)');
+  });
+}
+const issuanceColumns='i.account_number::text AS "accountNumber",i.tariff,i.policy_version AS "policyVersion",i.initial_fee::text AS "initialFee"';
+const issuanceJoin=' FROM regal_bank_card_openings i JOIN regal_bank_accounts a ON a.account_number=i.account_number AND a.character_id=i.character_id AND a.opening_key=i.operation_key '+
+  "JOIN regal_cash_ledger l ON l.operation_key=i.operation_key AND l.character_id=i.character_id AND l.source='bank:open' AND l.delta=-i.initial_fee ";
+async function readInitialCard(c,p){
+  if(!identity(p))return null;
+  return (await c.query('SELECT '+issuanceColumns+issuanceJoin+
+    'JOIN regal_characters ch ON ch.id=i.character_id WHERE ch.owner_id=$1 AND ch.id=$2',[p.owner,p.characterId])).rows[0]??null;
+}
+async function priorCard(t,k){
+  return (await t.query('SELECT '+issuanceColumns+',i.character_id::text AS "characterId",a.branch_id AS "branchId",l.balance_after::text AS "cashAfter"'+
+    issuanceJoin+'WHERE i.operation_key=$1',[k])).rows[0];
+}
+function replayCard(row,p){
+  if(row.characterId!==p.characterId||row.branchId!==p.branchId||row.tariff!==p.tariff||
+    row.policyVersion!==p.policyVersion||row.initialFee!==p.initialFee)return {code:'conflict'};
+  const {accountNumber,tariff,policyVersion,initialFee,cashAfter}=row;
+  return {code:'replayed',receipt:{accountNumber,tariff,policyVersion,initialFee,cashAfter}};
+}
+// Future branch-only integration must verify current selected identity, approved
+// policy, server quote and live branch schedule/location. Issuance is not yet a
+// billing period or proof of active access; never invoke directly from a remote.
+async function openWithCard(c,policy,input){
+  if(!openingPolicies.has(policy)||!validOpen(input)||!tariffs.includes(input.tariff)||
+    !policyVersion(input.policyVersion)||!money(input.initialFee,false))return {code:'invalid'};
+  const p={...scope(input),operationKey:input.operationKey,branchId:input.branchId,tariff:input.tariff,
+    policyVersion:input.policyVersion,initialFee:input.initialFee};
+  const rollback=new Error('Opening rolled back');let refusal;
+  try{
+    return await c.tx(async t=>{
+      if(!await lockCharacter(t,p))return {code:'denied'};
+      const prev=await priorCard(t,p.operationKey);if(prev)return replayCard(prev,p);
+      const quote=quoteOpening(policy,p.tariff);
+      if(quote.policyVersion!==p.policyVersion||quote.initialFee!==p.initialFee)return {code:'quote_changed'};
+      const opened=await openInTransaction(t,p);
+      if(opened.code==='replayed')return {code:'conflict'}; // legacy/unlinked opening is not paid issuance
+      if(opened.code!=='opened')return opened;
+      const cash=await applyInTransaction(t,{...scope(p),operationKey:p.operationKey,source:'bank:open',delta:'-'+p.initialFee});
+      if(cash.code!=='applied'){
+        refusal={code:cash.code==='insufficient'?'insufficient':'conflict'};throw rollback;
+      }
+      await t.query('INSERT INTO regal_bank_card_openings(operation_key,account_number,character_id,tariff,policy_version,initial_fee) VALUES($1,$2::bigint,$3,$4,$5,$6::bigint)',
+        [p.operationKey,opened.accountNumber,p.characterId,p.tariff,p.policyVersion,p.initialFee]);
+      return {code:'opened',receipt:{accountNumber:opened.accountNumber,tariff:p.tariff,policyVersion:p.policyVersion,initialFee:p.initialFee,cashAfter:cash.receipt.balanceAfter}};
+    });
+  }catch(err){
+    if(err===rollback)return refusal;
+    throw err;
+  }
+}
+module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer,
+  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard};

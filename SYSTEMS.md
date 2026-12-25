@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## Fleeca: первая карта и платное открытие
+
+Внутренний versioned opening quote, three explicit positive fees, никакого тарифа по умолчанию. Счёт, первичная оплата наличными и запись выдачи карты в одной транзакции; при отказе номер не расходуется. Owner-scoped read и exact historical replay. Нет billing period, реальной активации карты, NPC/ATM/CEF или начислений игрокам.
+
 ## Fleeca: перевод между счетами
 
 Внутренний ledger 60: lookup получателя по номеру счета или статическому ID, только после подтверждения своего открытого счета. Offline recipient допустим, no self/list/balance exposure. Два счета + receipt одной транзакцией, explicit fee, exact replay, stable lock ordering; CI отдельной disposable PostgreSQL. Не подключены тарифы, лимиты, NPC/ATM/телефон и CEF, flags unchanged.
