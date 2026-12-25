@@ -2,7 +2,7 @@
 
 ## Текущий срез P2: наличные в HUD
 
-Серверный read-only snapshot готов на закрытом профиле; далее коррелированный native sampling и Figma-first CEF. Флаг false до интеграции и native acceptance. После этого P3 транспорт/топливо и Fleeca.
+Серверный read-only snapshot и коррелированный native sampling готовы на закрытом профиле; далее Figma-first CEF. Флаг false до интеграции и native acceptance. После этого P3 транспорт/топливо и Fleeca.
 
 ## Суточный защитный аудит 25.12.2026 06:00 (Кирилл UTC+7)
 

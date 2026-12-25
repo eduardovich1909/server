@@ -59,8 +59,14 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   const createTelemetry=require('./regal/hud-telemetry.js');
   const readSeatbelt=require('./regal/seatbelt-client.js')(mp,()=>locked,createTelemetry.driverVehicle);
   const sampleLocal=createTelemetry(mp,Date.now,readSeatbelt);
+  const cash=require('./regal/cash-hud-client.js')(mp,{available:()=>{
+    const p=mp.players.local;
+    return !!hud&&hudReady&&hud.active!==false&&!locked&&!modals.size&&!browser&&
+      Number.isFinite(p?.health)&&p.health>0&&mp.gui.cursor.visible===false&&mp.game.ui.isPauseMenuActive()===false;
+  }});
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
+    if(!visible)cash?.suspend();
     if(visible){drawHud();drawContext();}
   };
   let contextTimer=null, lastContext=null;
@@ -80,7 +86,8 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
          completed:builder.completed,nextPickup:builder.nextPickup,code:builder.code,action}:undefined;
       const courier=sampleCourier();
       const dealerAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()?dealer.interaction():null;
-      const current=JSON.stringify({...local,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
+      const cashBalance=cash?.sample();
+      const current=JSON.stringify({...local,cash:cashBalance,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
         delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
@@ -92,6 +99,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   }
 
   function resetHud() {
+    cash?.suspend();
     const b=hud;
     hud=null; hudReady=false; snapshot=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);

@@ -152,14 +152,15 @@ if(testUrl) {
   const {install}=require('./characters/session');
   if(authFlag==='1') {
     // Character commands only see an initialized session after server-side authentication.
-    let auth;
-    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled});
+    let auth,cashView;
+    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled,cashHudAvailable:()=>cashView===true});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;
     if(process.env.REGAL_CASH_HUD_ENABLED==='1')try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      if(!require('./economy/cash-snapshot').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity}))
+      cashView=require('./economy/cash-snapshot').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
+      if(!cashView)
         throw new Error('Cash snapshot profile not ready');
     }catch(_){console.warn('[Regal] Баланс HUD выключен: нужен закрытый профиль.');}
     let sharedActivities;

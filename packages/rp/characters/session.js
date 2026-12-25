@@ -2,12 +2,12 @@
 const { RuleError, ownerId, requestId, personName, characterId } = require('./domain');
 const points=require('./spawns');
 const NS = 'regal:characters:', CREATION='regal:creation:';
-function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {spawnSelection=false,creationEnabled=false} = {}) {
+function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {spawnSelection=false,creationEnabled=false,cashHudAvailable=()=>false} = {}) {
   const catalog=creationEnabled ? require('../appearance/catalog') : null;
   const sessions=new Map(), activeOwners=new Map();
   function send(player, s, status, extra) {
     if (sessions.get(player)!==s) return;
-    player.call(NS+'state',[JSON.stringify(Object.assign({status,characters:s.characters}, extra))]);
+    player.call(NS+'state',[JSON.stringify(Object.assign({status,characters:s.characters}, extra, status==='selected'&&cashHudAvailable()===true?{cashHud:true}:{}))]);
   }
   function ready(player) {
     if (sessions.has(player)) return;

@@ -2220,6 +2220,51 @@ module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
 };
 module.exports.driverVehicle=driverVehicle;
   };
+  factories["./regal/cash-hud-client.js"]=function(module,exports,require){
+'use strict';
+// Passive native snapshot. No CEF input or authority over money.
+module.exports=function installCashHud(mp,{now=Date.now,available=()=>false}={}){
+ const NS='regal:cash:',INTERVAL=6000,WAIT=8000,TTL=12000,MAX_FAILURES=3;
+ const character=v=>typeof v==='string'&&/^[1-9][0-9]{0,9}$/.test(v)&&Number(v)<=2147483647;
+ const amount=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(v)&&Number(v)<=9007199254740991;
+ const parse=(v,max)=>{try{return typeof v==='string'&&v.length<=max?JSON.parse(v):null;}catch(_){return null;}};
+ const nonce=Math.random().toString(36).slice(2,12);
+ let selected=null,seq=0,pending=null,value=null,failures=0,nextAt=-Infinity,lastSent=-Infinity;
+ function visible(){try{return available()===true;}catch(_){return false;}}
+ function suspend(){pending=null;value=null;}
+ function reset(){suspend();selected=null;failures=0;nextAt=-Infinity;}
+ function failed(){suspend();failures++;nextAt=now()+INTERVAL*2**Math.min(failures,2);}
+ function sample(){
+  if(!selected||!visible()){suspend();return undefined;}
+  const t=now();
+  if(value&&t>=value.until)value=null;
+  if(pending&&t>=pending.at+WAIT)failed();
+  if(!pending&&failures<MAX_FAILURES&&t>=nextAt&&t-lastSent>=INTERVAL){
+   const key='cash_'+nonce+'_'+t.toString(36)+'_'+(++seq).toString(36);
+   const request={key,at:t,selected};pending=request;lastSent=t;
+   try{mp.events.callRemote(NS+'request',key);}catch(_){if(pending===request)failed();}
+  }
+  return value?.amount;
+ }
+ mp.events.add('regal:characters:state',raw=>{
+  const d=parse(raw,8192);if(d?.status!=='selected')return;
+  if(!character(d.characterId)||d.cashHud!==true){reset();return;}
+  if(selected!==d.characterId){reset();selected=d.characterId;}
+ });
+ for(const event of ['regal:auth:open','regal:characters:open'])mp.events.add(event,reset);
+ mp.events.add('playerDeath',suspend);
+ mp.events.add(NS+'result',(...args)=>{
+  const [key,raw]=args,r=pending;
+  if(!r||key!==r.key||r.selected!==selected)return;
+  if(!visible()){suspend();return;}
+  if(now()>=r.at+WAIT){failed();return;}
+  const d=args.length===2?parse(raw,128):null;
+  if(!d||d.kind!=='balance'||!amount(d.amount)||Object.keys(d).length!==2){failed();return;}
+  pending=null;failures=0;nextAt=-Infinity;value={amount:d.amount,until:r.at+TTL};
+ });
+ return {sample,suspend};
+};
+  };
   function load(id){
     if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);
     if(cache[id])return cache[id].exports;
@@ -2290,8 +2335,14 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   const createTelemetry=require('./regal/hud-telemetry.js');
   const readSeatbelt=require('./regal/seatbelt-client.js')(mp,()=>locked,createTelemetry.driverVehicle);
   const sampleLocal=createTelemetry(mp,Date.now,readSeatbelt);
+  const cash=require('./regal/cash-hud-client.js')(mp,{available:()=>{
+    const p=mp.players.local;
+    return !!hud&&hudReady&&hud.active!==false&&!locked&&!modals.size&&!browser&&
+      Number.isFinite(p?.health)&&p.health>0&&mp.gui.cursor.visible===false&&mp.game.ui.isPauseMenuActive()===false;
+  }});
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
+    if(!visible)cash?.suspend();
     if(visible){drawHud();drawContext();}
   };
   let contextTimer=null, lastContext=null;
@@ -2311,7 +2362,8 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
          completed:builder.completed,nextPickup:builder.nextPickup,code:builder.code,action}:undefined;
       const courier=sampleCourier();
       const dealerAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()?dealer.interaction():null;
-      const current=JSON.stringify({...local,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
+      const cashBalance=cash?.sample();
+      const current=JSON.stringify({...local,cash:cashBalance,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
         delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
       if (current!==lastContext) {
         hud.call('regal:hud:context',current);
@@ -2323,6 +2375,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   }
 
   function resetHud() {
+    cash?.suspend();
     const b=hud;
     hud=null; hudReady=false; snapshot=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
