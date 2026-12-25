@@ -36,7 +36,7 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
     assert.deepEqual(await m.listHistory(e,a,id(2)),before);
     assert.deepEqual(await m.sendMessage(e,send(a,2,5)).then(r=>r.code),'persisted');
   }finally{await Promise.all([x.close(),y.close()]);}
-  const fresh=connect(url,conf);
+  const fresh=connect(url,conf),fresh2=connect(url,conf);
   try{
     const c=(await fresh.store()).connection;await m.prepareMessages(c);
     assert.deepEqual(await m.sendMessage(c,send(a,2,1)),{code:'replayed',receipt:first});
@@ -61,5 +61,29 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
     assert.deepEqual(await m.sendMessageAt(loseCommit,intent,()=>live),{code:'unknown'});
     assert.ok(await m.readMessageReceipt(c,intent));
     assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_messages')).rows[0].n,6);
-  }finally{await fresh.close();}
+    const r=require('../packages/rp/phone/message-read');
+    const e=(await fresh2.store()).connection;
+    await Promise.all([r.prepareMessageReads(c),r.prepareMessageReads(e)]);
+    const older=(await m.sendMessage(c,send(b,1,67))).receipt.id;
+    const newer=(await m.sendMessage(e,send(b,1,68))).receipt.id;
+    const ack=messageId=>({...a,peerPhoneId:id(2),messageId});
+    const [lo,hi,next]=await Promise.all([
+      r.markSeenAt(c,ack(older),()=>true),r.markSeenAt(e,ack(newer),()=>true),m.sendMessage(e,send(b,1,69))]);
+    assert.ok(['advanced','unchanged'].includes(lo.code));assert.equal(hi.code,'advanced');
+    assert.equal(next.code,'persisted');
+    assert.deepEqual(await r.readUnread(e,a,id(2)),{seenThrough:newer,unreadCount:1,unreadOverflow:false});
+    assert.deepEqual(await r.markSeenAt(c,ack(first.id),()=>true),{code:'unavailable'}); // outgoing
+    assert.deepEqual(await r.markSeenAt(c,{...ack(newer),owner:'bob'},()=>true),{code:'unavailable'});
+    live=true;
+    const revokeMarker={tx:f=>c.tx(tx=>f({query:async(...args)=>{
+      const out=await tx.query(...args);if(args[0].startsWith('INSERT INTO regal_phone_message_reads'))live=false;return out;
+    }}))};
+    assert.deepEqual(await r.markSeenAt(revokeMarker,ack(next.receipt.id),()=>live),{code:'denied'});
+    assert.deepEqual(await r.readUnread(e,a,id(2)),{seenThrough:newer,unreadCount:1,unreadOverflow:false});
+    live=true;
+    assert.deepEqual(await r.markSeenAt(loseCommit,ack(next.receipt.id),()=>live),{code:'unknown'});
+    assert.deepEqual(await r.readUnread(e,a,id(2)),{seenThrough:next.receipt.id,unreadCount:0,unreadOverflow:false});
+    assert.equal((await r.listUnreadConversations(e,b)).conversations[0].seenThrough,null); // no recipient proof visibility
+    assert.equal((await r.listUnreadConversations(e,a)).conversations[0].seenThrough,next.receipt.id);
+  }finally{await Promise.all([fresh.close(),fresh2.close()]);}
 });

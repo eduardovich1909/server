@@ -190,3 +190,24 @@ test('private fuel profile snapshot reads actual owned model, tank and cash with
   assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:5000,remainingMl:500});
   assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_refuels')).rows[0].n,0);
 });
+test('typed fuel estimate is read-only against actual owned vehicle, tank and cash; not redeemable',async t=>{
+  const {createTypedFuelQuotes}=require('../packages/rp/vehicles/typed-fuel-quotes');
+  const {c,mine,theirs}=await fixture(t);await fuel.prepareRefuel(c);
+  await fuel.initialize(c,{...mine,capacityMl:5000,initialMl:500});await credit(c,mine);
+  const player={},identity=Object.freeze({owner:mine.owner,characterId:mine.characterId}),generation={};
+  let driver={identity,generation,vehicleId:mine.vehicleId,position:{x:1,y:2,z:3},dimension:0};
+  const quotes=createTypedFuelQuotes({
+    catalog:{stations:[{id:'fixture',name:'Fixture',displayNumber:1,logoKey:'fixture',
+      fuels:['Regular','Plus','Premium','Diesel','Electro'].map(type=>({type,available:true,pricePerLitre:type==='Plus'?'21':null}))}],
+      models:[{model:'sultan',name:'Fixture vehicle',manufacturerLogoKey:'fixture',recommendedFuel:'Regular'}]},
+    locations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4}],
+    policy:{version:'fixture-v1',models:[{model:'sultan',storage:'legacy-liquid-ml',eligibleTypes:['Plus']}],
+      stations:[{stationId:'fixture',offers:[{type:'Plus',pricePerLitre:'21'}]}]},readDriver:()=>driver,db:c});
+  const q=await quotes.issue(player,'Plus',4000);assert.equal(q.code,'quoted');assert.equal(q.recommended,false);
+  assert.equal(q.eligible,true);assert.equal(q.expectedCost,'84');assert.equal(q.bounds.full,false);assert.equal(q.purchaseEnabled,false);
+  assert.equal((await quotes.validate(player,q.quoteId)).code,'quoted');
+  driver={...driver,vehicleId:theirs.vehicleId};assert.equal((await quotes.issue(player,'Plus',1000)).code,'denied');
+  assert.equal(await readCash(c,mine.owner,mine.characterId),'100');
+  assert.deepEqual(await fuel.readFuel(c,mine),{capacityMl:5000,remainingMl:500});
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_vehicle_refuels')).rows[0].n,0);
+});
