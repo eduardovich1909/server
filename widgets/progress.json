@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
-  "task": "Проверка PR №122",
-  "detail": "624 локальных теста прошли; проверка PostgreSQL и Node14",
-  "updatedAt": "2026-12-25T13:09:26.542Z"
+  "phase": "waiting",
+  "task": "Шестая интеграция завершена",
+  "detail": "PR №122 в main: 624 теста, CI PostgreSQL и Node14 прошли; дизайн контактов готов",
+  "updatedAt": "2026-12-25T13:13:25.714Z"
 }
