@@ -13,7 +13,7 @@ test('real PostgreSQL: ownership persists and one acquisition cannot be recorded
     assert.equal((await probe.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public'")).rows[0].n,0,'Expected a new disposable database');
   } finally {await probe.end();}
   const x=connect(url,conf),y=connect(url,conf);
-  let id,otherId,vehicle;
+  let id,otherId,vehicle,observationKey,observationReceipt;
   try{
     const [a,b]=await Promise.all([x.store(),y.store()]);
     await Promise.all([prepareOwnership(a.connection),prepareOwnership(b.connection)]);
@@ -33,6 +33,20 @@ test('real PostgreSQL: ownership persists and one acquisition cannot be recorded
     ]);
     assert.deepEqual(concurrent.map(x=>x.code).sort(),['conflict','recorded']);
     assert.deepEqual(concurrent.find(x=>x.code==='conflict'),{code:'conflict'});
+    // Independent PostgreSQL connections, actual owner/vehicle locks and CAS.
+    const {prepareCustomsObservations,newObservationKey}=require('../packages/rp/vehicles/customs-observed');
+    const {fixtureStore,observation}=require('./vehicle-customs-observed-fixture.cjs');
+    await Promise.all([prepareCustomsObservations(a.connection),prepareCustomsObservations(b.connection)]);
+    const f=fixtureStore(a.connection,'alice',id,vehicle.id),g=fixtureStore(b.connection,'alice',id,vehicle.id);
+    const keys=[newObservationKey(),newObservationKey()];
+    const captures=await Promise.all([f.store.capture(f.p,'0',keys[0]),g.store.capture(g.p,'0',keys[1])]);
+    assert.deepEqual(captures.map(r=>r.code).sort(),['recorded','stale']);
+    observationKey=keys[captures.findIndex(r=>r.code==='recorded')];
+    observationReceipt=captures.find(r=>r.code==='recorded').observation;
+    f.obs(observation('native-b',72));assert.equal((await f.store.capture(f.p,'1',newObservationKey())).code,'recorded');
+    g.obs(observation('native-a'));assert.equal((await g.store.capture(g.p,'2',newObservationKey())).code,'conflict');
+    await assert.rejects(a.connection.query('DELETE FROM regal_customs_observations WHERE vehicle_id=$1',[vehicle.id]),/immutable/i);
+
   } finally {await Promise.all([x.close(),y.close()]);}
   const newPool=connect(url,conf);
   try{
@@ -57,5 +71,12 @@ test('real PostgreSQL: ownership persists and one acquisition cannot be recorded
     assert.equal(nativeCalls,1);
     assert.deepEqual(await lifecycle.returnVehicle(args),{code:'returned'});
     assert.deepEqual(await listOwned(a.connection,'alice',id),mine);
+    const {fixtureStore}=require('./vehicle-customs-observed-fixture.cjs');
+    const current=fixtureStore(a.connection,'alice',id,vehicle.id),foreign=fixtureStore(a.connection,'bob',otherId,vehicle.id);
+    assert.equal((await current.store.readLatest(current.p)).observation.revision,'2');
+    assert.deepEqual((await current.store.recover(current.p,observationKey)).observation,observationReceipt);
+    assert.equal((await foreign.store.recover(foreign.p,observationKey)).code,'unknown');
+    assert.equal((await foreign.store.readLatest(foreign.p)).code,'denied');
+
   } finally {await newPool.close();}
 });

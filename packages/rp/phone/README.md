@@ -159,3 +159,39 @@ hierarchy and disabled search/compose slots; loading/unknown dim the slots.
 Only unknown offers the centered read-only refresh action. Empty copy
 does not invite an unsupported new recipient flow. Browser fixtures verify
 scaled title/subline/refresh geometry, dimmed controls and exact refresh event.
+
+### Contacts B private presenter/CEF (04:00)
+Approved Figma handoff `CApoyT6FdYcz6ui57i1HCP` 11:314 / 11:903,
+11:315/364/404/446/492/534 and 11:576/634/699/759/819/861. Same exclusive
+private shell/focus lifetime as Garage and Messages. A current own book
+snapshot (bounded 100) projects only exact canonical nicknames; browser
+search never leaves the saved list and preserves original observed row
+indices, even when filtered. No owner/phone IDs, revision, snapshot, CAS
+ticket, numbers or directory reach CEF. The generic unavailable own-card
+label is not a profile claim. Tapping a saved row opens the explicit
+bottom removal confirmation. A trusted owning host may call
+`offerContactFromThread(generation,seq,index)` on the actual current
+observed thread page to transfer its exact capability into a confirmed
+add sheet. This method is deliberately **not** routed through the CEF
+action dispatcher; no actual native initiation is installed. The plus
+button offers the approved explanatory unavailable screen and Done only.
+No arbitrary client peer or first-contact lookup.
+
+Apply is one-shot only after explicit confirmation and exact current
+generation/sequence; underlying lifecycle guards the observed CAS through
+SQL/COMMIT and selected identity. Pending prevents second requests;
+cancel never applies. Known successful result is followed only by a
+fresh read, never local optimistic list editing. Stale/unknown displays
+the approved recovery bottom sheet with a dimmed explicitly historical
+snapshot (bounded 8 seconds) and only read-only refresh or cancel.
+Unable to read the current list is not empty or a historical receipt.
+All native focus activation, actual add initiation, SIM/number/calls and
+public remotes remain disabled. No migration.
+Tests: `node --test test/phone-presenter.test.cjs test/phone-contact-lifecycle.test.cjs`
+includes genuine PGlite issued peers/thread transfer/confirmed add,
+cancelled remove, actual remove, unknown recovery with no replay.
+Synthetic `tools/check-phone-visual.py` adds 56 Contacts captures (14
+states × 4 viewports) while keeping 48 prior Garage/Messages captures;
+search has no outgoing request and filtered index maps to exact original
+row, sheet geometry, pending and recovery controls are checked. Local
+Chrome is unavailable; coordinator runs the actual Chromium matrix.
