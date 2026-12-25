@@ -99,3 +99,14 @@ test('global pending and same owner bound include open, no stale opening after n
   players[0].allowed=false;release();const results=await Promise.all(pending);
   assert.deepEqual(results.map(x=>x.code),['denied','opened','opened','opened']);
 });
+
+test('Messages A preview proves unread for matching latest row only and never marks seen',async t=>{
+ const {c,a,b,pa,config,tick}=await fixture(t),l=factory()(config);
+ const id1=(await m.sendMessage(c,send(b,1,1))).receipt.id;
+ const opened=await l.open(pa);let page=await l.openMessageThreads(pa,opened.handle);
+ assert.equal(page.code,'threads');assert.equal(page.conversations[0].unread,true);assert.equal(page.conversations[0].message.id,id1);
+ assert.equal((await r.readUnread(c,a,id(2))).unreadCount,1);
+ tick(1000);
+ const marked=await r.markSeenAt(c,{...a,peerPhoneId:id(2),messageId:id1},()=>true);assert.ok(['advanced','unchanged'].includes(marked.code));
+ page=await l.openMessageThreads(pa,opened.handle);assert.equal(page.conversations[0].unread,false);
+});

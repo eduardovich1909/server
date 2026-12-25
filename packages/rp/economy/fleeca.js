@@ -2,6 +2,7 @@
 
 const fs=require('fs');
 const path=require('path');
+const {randomBytes}=require('crypto');
 const {prepareCash,applyInTransaction}=require('./cash');
 const MAX=9007199254740991n;
 const identity=p=>p&&typeof p.owner==='string'&&p.owner.length>=1&&p.owner.length<=128&&
@@ -493,10 +494,90 @@ function replayCard(row,p){
   const {accountNumber,tariff,policyVersion,initialFee,cashAfter}=row;
   return {code:'replayed',receipt:{accountNumber,tariff,policyVersion,initialFee,cashAfter}};
 }
+// Durable pre-debit reservation only. No timer or fee policy: exact trusted
+// opening quote is retained so unknown cannot become a new payment on restart.
+const intentKey=v=>typeof v==='string'&&/^bank:open:[0-9a-f]{32}$/.test(v)&&v.length===42;
+const attemptKey=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v)&&v.length===32;
+const validIntent=p=>validOpen(p)&&intentKey(p.operationKey)&&tariffs.includes(p.tariff)&&policyVersion(p.policyVersion)&&money(p.initialFee,false);
+const intentTerms=p=>({...scope(p),operationKey:p.operationKey,branchId:p.branchId,tariff:p.tariff,policyVersion:p.policyVersion,initialFee:p.initialFee});
+const intentFields='i.operation_key AS "operationKey",i.branch_id AS "branchId",i.tariff,i.policy_version AS "policyVersion",i.initial_fee::text AS "initialFee"';
+const sameIntent=(a,b)=>['operationKey','branchId','tariff','policyVersion','initialFee'].every(k=>a[k]===b[k]);
+async function prepareOpeningIntents(c){
+  await prepareCardOpening(c);
+  const sql=fs.readFileSync(path.join(__dirname,'098_fleeca_opening_intents.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=98')).rows.length)return;
+    for(const stmt of sql.split('-- statement').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(98)');
+  });
+}
+async function readPendingOpeningIntent(c,p){
+  if(!identity(p))return null;
+  return (await c.query('SELECT '+intentFields+' FROM regal_bank_opening_intents i JOIN regal_characters ch ON ch.id=i.character_id '+
+    "WHERE ch.owner_id=$1 AND ch.id=$2 AND i.state='pending'",[p.owner,p.characterId])).rows[0]??null;
+}
+async function pendingIntent(t,p){
+  return (await t.query('SELECT '+intentFields+',i.attempt_token AS "attemptToken" FROM regal_bank_opening_intents i '+
+    "WHERE i.character_id=$1 AND i.state='pending'",[p.characterId])).rows[0];
+}
+async function reserveOpeningIntent(c,input){
+  if(!validIntent(input))return {code:'invalid'};
+  const p=intentTerms(input);
+  return c.tx(async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const prev=await pendingIntent(t,p);
+    if(prev)return {code:'recoveryRequired',operationKey:prev.operationKey};
+    const account=await lockedAccount(t,p);
+    if(account)return {code:'exists',accountNumber:account.accountNumber};
+    if((await t.query('SELECT 1 FROM regal_bank_accounts WHERE opening_key=$1 UNION ALL SELECT 1 FROM regal_cash_ledger WHERE operation_key=$1',[p.operationKey])).rows.length)
+      return {code:'conflict'};
+    // Global bounded pending budget; no expiry/eviction of uncertain rows.
+    await t.query('SELECT pg_advisory_xact_lock(756721,98)');
+    if((await t.query("SELECT count(*)::int AS n FROM regal_bank_opening_intents WHERE state='pending'")).rows[0].n>=64)return {code:'busy'};
+    const attemptToken=randomBytes(16).toString('hex');
+    const inserted=(await t.query('INSERT INTO regal_bank_opening_intents(operation_key,character_id,branch_id,tariff,policy_version,initial_fee,attempt_token) '+
+      'VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(operation_key) DO NOTHING RETURNING operation_key',
+      [p.operationKey,p.characterId,p.branchId,p.tariff,p.policyVersion,p.initialFee,attemptToken])).rows[0];
+    return inserted?{code:'reserved',attemptToken}:{code:'conflict'};
+  });
+}
+async function reconcileOpeningIntent(c,p,operationKey){
+  if(!identity(p)||!intentKey(operationKey))return {code:'invalid'};
+  p=scope(p);
+  return c.tx(async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const prev=await pendingIntent(t,p);
+    if(prev&&prev.operationKey!==operationKey)return {code:'recoveryRequired',operationKey:prev.operationKey};
+    const receipt=await readCardOpeningReceipt(t,{...p,operationKey});
+    if(!receipt)return {code:'unknown'};
+    if(prev){
+      const row=await priorCard(t,operationKey);
+      if(!row||replayCard(row,{...p,...prev}).code!=='replayed')return {code:'unknown'};
+      await t.query("UPDATE regal_bank_opening_intents SET state='settled',settled_key=operation_key WHERE operation_key=$1 AND state='pending'",[operationKey]);
+    }
+    return {code:'settled',receipt};
+  });
+}
+// Only the original trusted attempt may release on a definitive returned
+// precommit refusal. Never use on unknown, exception or absent receipt alone.
+async function releaseOpeningIntent(c,input,attemptToken,refusalCode){
+  if(!validIntent(input)||!attemptKey(attemptToken)||!['denied','invalid','quote_changed','exists','conflict','insufficient','capacity','busy','unopened'].includes(refusalCode))return {code:'invalid'};
+  const p=intentTerms(input);
+  return c.tx(async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const prev=await pendingIntent(t,p);
+    if(!prev||!sameIntent(prev,p)||prev.attemptToken!==attemptToken)return {code:'unknown'};
+    if((await t.query('SELECT 1 FROM regal_bank_accounts WHERE opening_key=$1 UNION ALL SELECT 1 FROM regal_cash_ledger WHERE operation_key=$1',[p.operationKey])).rows.length)
+      return {code:'unknown'};
+    await t.query("UPDATE regal_bank_opening_intents SET state='released' WHERE operation_key=$1 AND state='pending'",[p.operationKey]);
+    return {code:'released'};
+  });
+}
 // Future branch-only integration must verify current selected identity, approved
 // policy, server quote and live branch schedule/location. Issuance is not yet a
 // billing period or proof of active access; never invoke directly from a remote.
-async function openWithCard(c,policy,input){
+async function openWithCard(c,policy,input,attemptToken){
   if(!openingPolicies.has(policy)||!validOpen(input)||!tariffs.includes(input.tariff)||
     !policyVersion(input.policyVersion)||!money(input.initialFee,false))return {code:'invalid'};
   const p={...scope(input),operationKey:input.operationKey,branchId:input.branchId,tariff:input.tariff,
@@ -506,6 +587,12 @@ async function openWithCard(c,policy,input){
     return await c.tx(async t=>{
       if(!await lockCharacter(t,p))return {code:'denied'};
       const prev=await priorCard(t,p.operationKey);if(prev)return replayCard(prev,p);
+      if((await t.query('SELECT version FROM regal_migrations WHERE version=98')).rows.length){
+        const pending=await pendingIntent(t,p);
+        if(pending&&(!sameIntent(pending,p)||!attemptKey(attemptToken)||pending.attemptToken!==attemptToken))
+          return {code:'recoveryRequired',operationKey:pending.operationKey};
+        if(!pending&&attemptToken!==undefined)return {code:'conflict'};
+      }else if(attemptToken!==undefined)return {code:'conflict'};
       const quote=quoteOpening(policy,p.tariff);
       if(quote.policyVersion!==p.policyVersion||quote.initialFee!==p.initialFee)return {code:'quote_changed'};
       const opened=await openInTransaction(t,p);
@@ -535,7 +622,7 @@ async function readCardOpeningReceipt(c,p){
 // Wrap the original atomic domain, including its nested cash operations.
 // Revocation must throw inside the transaction, never return a successful
 // callback after any partial write. COMMIT itself cannot be reversed.
-async function openWithCardAt(c,policy,p,current){
+async function openWithCardAt(c,policy,p,current,attemptToken){
   if(typeof current!=='function')return {code:'invalid'};
   const revoked=new Error('Card opening authorization revoked');
   function live(){try{return current()===true;}catch(_){return false;}}
@@ -548,7 +635,7 @@ async function openWithCardAt(c,policy,p,current){
         check();const row=await t.query(...args);check();return row;
       }});
       check();return result;
-    })},policy,p);
+    })},policy,p,attemptToken);
     return live()?result:{code:'unknown'};
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
 }
@@ -647,4 +734,4 @@ async function recordCardPeriod(c,policy,input){
   });
 }
 module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
-  prepareCardOpening,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};
+  prepareCardOpening,prepareOpeningIntents,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};

@@ -130,3 +130,32 @@ Coordinated narrow private method `vehicles/session.js` → `garage.readOwnedReg
 `createGaragePresenter({host,player,current,emit,now})` is a private per-browser host adapter. Host is current `createNativePhoneHost` or trusted equivalent existing lifecycle (private read contract); actual selected identity/focus lease current callback is mandatory from owning host, no permissive default. `start()` uses existing issued phone open, emits bind and immutable state. Transport `emit('bind',generation)` / `emit('state',generation,state)` / `emit('hide',generation)` must be wired by trusted native browser owner only to local `regal:phoneUI:bind/state/hide`, serializing state as JSON (no public route). CEF emits local `regal:phoneUI:action(generation,seq,action,index?)` only; future owning integration forwards strictly to its current presenter, no remote registration included. `action` exact current generation and sequence, bounded index mapped only to frozen host opaque row on current page; never serializes ownership ID/owner/row/snapshot or cursor. `start` one lifetime; `pulse`/`invalidate` mandatory on actual focus/identity loss (and host close) before exposing browser; late responses suppressed, no auto retry or mutations. Read-only list/detail snapshot display TTL 8s; CEF expires to unknown and server rejects stale inspections. Trusted host still must confirm actual modal focus/presentation, local CEF binding, event ingress and native GTA; no fake verified focus and no boot/bundle/feature flag changes.
 
 `node --test test/phone-presenter.test.cjs` covers private generation/revision and row index, malformed/unsupported action flags, stale expiry, revoked pending results, actual PGlite issue+ownership+lifecycle read, local assets/no fake data. `tools/check-phone-visual.py` — synthetic browser harness, 1920×1080 / 1280×720 / 1366×768 / 2560×1080, 7 states ×4 screenshots (`REGAL_VISUAL_OUTPUT`, `REGAL_CHROMIUM`). No live server/native needed. Local Chromium unavailable; [CI run 51834821525](https://github.com/eduardovich1909/server/actions/runs/51834821525) 28 PNG, designer compared all 7 1080p states + five other resolutions to approved Figma, PASS. [Corrected combined run 51835388649](https://github.com/eduardovich1909/server/actions/runs/51835388649), code head d7dbff95eb765edfe055a45772933b05cf3d604e, artifact 17866764186 SHA256 7674732b8efa21867b8c522277e47fb2f54d30e4560e6b2ec413b0f8b3a8f9a2: all 28 PNG exact byte matches to reviewed screenshots. Root checked representative states. No actual GTA focus/runtime acceptance. Garage route/delivery and public activation remain disabled.
+
+### Messages A private read-only CEF slice (03:00)
+The approved 410×864 common shell now has a private Messages A list and
+dialogue using the same single presenter as Garage. Figma approved handoff:
+`CApoyT6FdYcz6ui57i1HCP` 5:314, 5:317 (list), 5:384/427 (dialogue),
+5:672 (contract). No actual time/network/battery/number fixtures.
+The selected native host needs the actual issued-identity/focus contract;
+the browser receives only canonical nickname, exact persisted text/direction
+and UTC timestamp, a verified unread dot, bounded paging flags and an
+8-second local view lifetime. The two bounded owner-scoped SQL reads match
+unread proof to exact peer + latest message ID; unmatched proof remains
+unknown (no blue dot claim). No row IDs, cursors, tickets or operation keys
+cross this private boundary. Focus/identity change or close invalidates
+the lifetime. History is displayed oldest-to-newest within each page.
+Search, new recipient and composer/send are disabled: neither actual
+whole-page presentation/explicit acceptance evidence nor a trusted native
+composer/receipt bridge is wired. Browser rendering does not acknowledge
+read markers; outgoing green means an existing persisted message, not
+delivery/read. No native event/remote/boot registration, new migration,
+feature activation or simulated message is added.
+Synthetic browser matrix: existing 28 Garage/shell captures plus
+20 Messages list/dialogue/loading/empty/unknown captures, 4 viewports;
+check avatar bounds, exact dot count, disabled send and opaque actions.
+Visual follow-up to read-only Messages A (5:466/501/536): distinct
+empty/loading/unknown status blocks retain the approved 21px/14px centered
+hierarchy and disabled search/compose slots; loading/unknown dim the slots.
+Only unknown offers the centered read-only refresh action. Empty copy
+does not invite an unsupported new recipient flow. Browser fixtures verify
+scaled title/subline/refresh geometry, dimmed controls and exact refresh event.
