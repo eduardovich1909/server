@@ -84,6 +84,7 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
         try { spawn(player,found,{owner:s.owner,spawnPoint}); }
         catch(e){ player.dimension=player.id+1; throw e; }
         s.selected=found.id;
+        s.identity=Object.freeze({owner:s.owner,characterId:found.id});
         send(player,s,'selected',Object.assign(response,{characterId:found.id}));
       } else {
         const list=await store.list(s.owner);
@@ -171,6 +172,10 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
     const s=sessions.get(player);
     return s && s.selected && !s.blocked ? {owner:s.owner,characterId:s.selected} : null;
   }
-  return {ready,selectedContext};
+  function selectedIdentity(player){
+    const s=sessions.get(player);
+    return s && s.selected && !s.blocked ? s.identity : null;
+  }
+  return {ready,selectedContext,selectedIdentity};
 }
 module.exports={install};

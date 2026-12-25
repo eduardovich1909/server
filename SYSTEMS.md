@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## Баланс наличных для HUD (закрытый серверный срез)
+
+Авторитетный read-only snapshot через существующий cash ledger после выбора персонажа. Флаг false, нативный клиент и CEF ещё не подключены. Ноль подтверждён SQL, недоступность отдельно; без банковских данных.
+
 ## Автосалон: read-only профиль приёмки
 
 [Матрица GTA](docs/DEALER_ACCEPTANCE.md) и `tools/check-dealer-profile.cjs` проверяют конфигурацию отдельной копии без подключения к БД/игре, с реальным boot parser, отличают cash-only от structurally valid scene. Флаг false и nativeAccepted=false. Реальные цены и точки не заданы.

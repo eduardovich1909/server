@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Снимок наличных для HUD
+
+`cash-snapshot.js` зарегистрирован только на явном private regal_test с auth, без QA. Stable frozen selectedIdentity сохраняется только на жизнь выбранной серверной сессии, не выдаётся клиенту. Ленивая общая подготовка cash schema 47, readCash с проверкой owner/character; max 4 pending, один на player/character, cooldown 5s, ответ только в ту же сессию <8s. DTO только kind/amount, без mutation или идентификаторов. Флаг false; далее native bridge и Figma/CEF.
+
 ## Защитный аудит и готовность закрытого профиля
 
 25.12: отдельный CI шаг запускает 8 opt-in real PostgreSQL core suites, ранее пропускавшиеся. Runner-only свежая БД `regal_test` для каждой проверки; предыдущая переименована, не удалена. TAP pass=1/skip=0, coverage inventory regression. Проверка Node14 и существующие PostgreSQL stages сохранены. Dealer config preflight переиспользует `testConfig/resolveProfile`, не выполняет DDL/read DB и не раскрывает исходные значения. [Матрица приёмки](docs/DEALER_ACCEPTANCE.md), release flags unchanged.
