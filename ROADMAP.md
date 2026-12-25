@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 01:00: одиннадцатая параллельная интеграция
+
+Fleeca — closed bank balance/history read, actual card, tariff and clock terms still pending. Телефон — private host and genuine existing garage registry view, native focus/presentation, true parking/location and route/delivery not proven. Автосалон B4 — candidate held outside integration pending browser screenshots and designer review; existing private UI unchanged. Native GTA acceptance pending.
+
 ## 26.12 00:00: десятая параллельная интеграция
 
 Fleeca — internal guard for deposit/withdraw principal, pending verified fees/current card. АЗС — conformance of candidate operator data, actual profile/assets/GTA proof still needed. Телефон — личный гараж read-only, next same-world projection and native route/parking semantics. New showroom B4 and LS Customs A2 final designs approved; priority bounded B4 implementation with existing genuine showroom contract, no actual GTA claim. Fleeca choice pending.

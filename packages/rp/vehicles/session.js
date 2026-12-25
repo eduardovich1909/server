@@ -1,7 +1,7 @@
 'use strict';
 
 const {testConfig}=require('../characters/domain');
-const {prepareOwnership,vehicleId,listOwned}=require('./ownership');
+const {prepareOwnership,vehicleId,listOwned,readOwned}=require('./ownership');
 const {createLifecycle}=require('./lifecycle');
 const {createNativeAdapter,normalizeBay,atKiosk}=require('./native');
 const NS='regal:garage:';
@@ -20,7 +20,7 @@ function options(env,config){
 function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership}){
   const bay=normalizeBay(configuredBay);
   if(!bay)throw new TypeError('Invalid garage bay');
-  const requests=new WeakMap(),actors=new WeakMap(),opens=new WeakMap();
+  const requests=new WeakMap(),actors=new WeakMap(),opens=new WeakMap(),retired=new WeakSet();
   let initialization;
   function connection(){
     if(!initialization){
@@ -93,7 +93,7 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
   mp.events.add(NS+'list',(p,...args)=>handle('list',p,args));
   mp.events.add(NS+'spawn',(p,...args)=>handle('spawn',p,args));
   mp.events.add(NS+'return',(p,...args)=>handle('returnVehicle',p,args));
-  mp.events.add('playerQuit',p=>{requests.delete(p);opens.delete(p);});
+  mp.events.add('playerQuit',p=>{requests.delete(p);opens.delete(p);if(p&&typeof p==='object')retired.add(p);});
   // Private API only, not a remote, timer or player-visible field.
   function observeDriver(player){
     try{
@@ -107,7 +107,23 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
       return identity?lifecycle.observeRefuelDriver(player,identity):null;
     }catch(_err){return null;}
   }
-  return {showPoint,observeDriver,observeRefuelDriver};
+  // Private read-only view of the SAME world registry. Never initializes
+  // storage or grants a vehicle action. Verify exact current selected owner
+  // and actual existing ownership again; no arbitrary registry ID projection.
+  async function readOwnedRegistryState(player,identity,id){
+    if(!player||typeof player!=='object'||!identity||typeof identity!=='object'||!vehicleId(id)||/\s/.test(id))return null;
+    const owner=identity.owner,characterId=identity.characterId,ready=initialization;
+    function current(){try{const c=getContext(player);return !retired.has(player)&&typeof getIdentity==='function'&&getIdentity(player)===identity&&
+      identity.owner===owner&&identity.characterId===characterId&&c&&c.owner===owner&&c.characterId===characterId&&initialization===ready;}catch(_){return false;}}
+    try{
+      if(!ready||!current())return null;
+      const db=await ready;if(!current())return null;
+      const record=await readOwned(db,owner,characterId,id);if(!record||record.id!==id||!current())return null;
+      const state=lifecycle.stateForOwned(owner,characterId,id);
+      return current()&&state===lifecycle.stateForOwned(owner,characterId,id)?state:null;
+    }catch(_){return null;}
+  }
+  return {showPoint,observeDriver,observeRefuelDriver,readOwnedRegistryState};
 }
 
 module.exports={options,install};

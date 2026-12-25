@@ -86,6 +86,41 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
     assert.equal((await b.openAccount(a.connection,{...legacy,operationKey:'bank:open:legacy',branchId:'fixture-branch'})).code,'opened');
     assert.deepEqual(await b.readCashMoveAccount(a.connection,legacy),{code:'unissued'});
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_bank_ledger')).rows[0].n,0);
+    // Actual paid account read, stable bounded cross-ledger history after reconnect.
+    const {createBankReadSession}=require('../packages/rp/economy/fleeca-bank-read');
+    await applyCash(a.connection,{...guard,operationKey:'fixture:history',source:'fixture:credit',delta:'100'});
+    await applyCash(a.connection,{...alice,operationKey:'fixture:history-peer',source:'fixture:credit',delta:'10'});
+    for(let i=0;i<27;i++)assert.equal((await b.moveCash(a.connection,{...guard,kind:'deposit',amount:'1',
+      operationKey:'bank:cash:row'+String(i).padStart(2,'0')})).code,'applied');
+    assert.equal((await b.moveCash(a.connection,{...alice,kind:'deposit',amount:'10',operationKey:'bank:cash:peer'})).code,'applied');
+    const peer=(await b.readAccount(a.connection,alice)).accountNumber;
+    assert.equal((await b.transfer(a.connection,{...guard,recipientCharacterId:alice.characterId,recipientAccountNumber:peer,
+      operationKey:'bank:transfer:sent',amount:'5',fee:'1'})).code,'applied');
+    assert.equal((await b.transfer(a.connection,{...alice,recipientCharacterId:guard.characterId,recipientAccountNumber:'4',
+      operationKey:'bank:transfer:received',amount:'3',fee:'1'})).code,'applied');
+    await a.connection.query("UPDATE regal_bank_ledger SET recorded_at='2020-01-01 00:00:00.123456+00' WHERE account_number=4");
+    await a.connection.query("UPDATE regal_bank_transfers SET recorded_at='2020-01-01 00:00:00.123456+00'");
+    const readback=connect(url,conf);
+    try{
+      const fresh=await readback.store(),player={health:100,dimension:0,position:{x:0,y:0,z:0}},other={...player};
+      const npc={},session=createBankReadSession({db:fresh.connection,
+        locations:[{id:'fixture-branch',kind:'branch',point:{x:0,y:0,z:0,dimension:0},radius:3},
+          {id:'fixture-atm',kind:'atm',point:{x:10,y:0,z:0,dimension:0},radius:2}],
+        getSelectedIdentity:p=>p===player?guard:alice,readGameTime:()=>({hour:10,minute:0}),
+        readBranchNpc:()=>({entity:npc,position:{x:0,y:0,z:0},dimension:0})});
+      const first=await session.open(player,'fixture-branch');
+      assert.equal(first.code,'ready');assert.equal(first.account.bankBalance,'24');assert.equal(first.account.cashBalance,'73');
+      assert.equal(first.account.cardAccess,'unverified');assert.equal(first.account.settlementAllowed,false);
+      assert.equal(first.history.length,25);assert.equal(first.history[0].recordedAt,'2020-01-01T00:00:00.123456Z');
+      assert.deepEqual(first.history.slice(0,2).map(v=>v.kind),['transfer-out','transfer-in']);
+      assert.equal(first.history[0].fee,'1');assert.equal(first.history[1].fee,null);
+      assert.deepEqual(await session.page(other,first.nextToken),{code:'denied'});
+      const second=await session.page(player,first.nextToken);
+      assert.equal(second.history.length,4);assert.equal(second.nextToken,null);
+      assert.equal(new Set([...first.history,...second.history].map(v=>v.receiptKey)).size,29);
+      assert.deepEqual(await session.page(player,first.nextToken),{code:'denied'});
+    }finally{await readback.close();}
+
 
 
   }finally{await n.close();}
