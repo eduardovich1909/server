@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "Переводы Fleeca",
-  "detail": "PR №115 в main, 544 теста и PostgreSQL CI прошли",
-  "updatedAt": "2026-12-25T07:09:01.595Z"
+  "phase": "coding",
+  "task": "Открытие счёта Fleeca",
+  "detail": "Тарифная политика и атомарная первая оплата карты",
+  "updatedAt": "2026-12-25T08:02:39.814Z"
 }
