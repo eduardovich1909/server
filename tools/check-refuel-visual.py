@@ -1,5 +1,6 @@
 """Synthetic-only Figma A closed refuel CEF browser screenshots. No GTA or server."""
 import os
+import base64
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
@@ -33,20 +34,41 @@ with sync_playwright() as pw:
             p.evaluate("document.fonts.ready");p.screenshot(path=str(OUT/f"{name}-{w}x{h}.png"))
         draw(dict(kind="opening"));shot("01-check")
         draw(dict(kind="ready",snapshot=S));shot("initial");assert p.locator("#quantity").is_hidden();assert p.locator(".fuel").count()==5
+        assert p.locator(".fuel .sub").first.inner_text()=="Рекомендуется"
+        assert p.locator(".fuel .sub").nth(1).inner_text()=="Бензин"
+        assert p.locator(".station-logo").get_attribute("aria-label")=="Логотип АЗС не подтверждён"
+        assert p.locator(".logo-slot").get_attribute("aria-label")=="Логотип марки не подтверждён"
         p.locator(".fuel").first.click();assert p.locator("#full").is_disabled();assert p.locator("#range").get_attribute("max")=="4000"
-        p.locator("#range").fill("2000");p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"quote","Regular",2000]
+        rng=p.locator("#range");rng.focus();rng.press("Home");assert rng.input_value()=="1000"
+        rng.press("ArrowRight");assert rng.input_value()=="2000"
+        assert abs(float(rng.evaluate("e=>getComputedStyle(e).getPropertyValue('--range-fill')").rstrip("%"))-100/3)<1e-6
+        gradient=rng.evaluate("e=>getComputedStyle(e).backgroundImage")
+        assert "rgb(214, 41, 62)" in gradient and "rgb(65, 67, 74)" in gradient,gradient
+        assert rng.get_attribute("aria-valuetext")=="2 л"
+        # Sample rendered native thumb and both sides of the actual gradient (not just declarations).
+        data="data:image/png;base64,"+base64.b64encode(rng.screenshot()).decode("ascii")
+        pixels=p.evaluate("""async data=>{const img=new Image();img.src=data;await img.decode();
+          const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+          const g=c.getContext('2d');g.drawImage(img,0,0);
+          const sample=x=>Array.from(g.getImageData(Math.round(x),Math.floor(c.height/2),1,1).data).slice(0,3);
+          return [sample(c.width*.12),sample(c.width*.34),sample(c.width*.8)];}""",data)
+        assert all(max(abs(a-b) for a,b in zip(actual,expected))<=8 for actual,expected in zip(pixels,[[214,41,62],[245,247,250],[65,67,74]])),pixels
+        box=rng.bounding_box();p.mouse.click(box["x"]+box["width"]*.8,box["y"]+box["height"]*.5);assert rng.input_value()=="3000"
+        rng.press("End");assert rng.input_value()=="4000";rng.press("Home");assert rng.input_value()=="1000"
+        rng.press("ArrowRight");assert rng.input_value()=="2000"
+        p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"quote","Regular",2000]
         draw(dict(kind="quoting",snapshot=S,type="Regular",quantityMl=2000));shot("02-quote-loading",True)
         draw(dict(kind="quoteError",snapshot=S,type="Regular",quantityMl=2000));shot("03-quote-error",True)
-        draw(dict(kind="expired",snapshot=S,quote={**Q,"remainingMs":0}));shot("04-expired",True)
-        draw(dict(kind="insufficient",snapshot=S,quote=Q));shot("05-insufficient",True)
-        draw(dict(kind="capacity",snapshot=S,quote=Q));shot("06-capacity",True)
+        draw(dict(kind="expired",snapshot=S,quote={**Q,"remainingMs":0}));assert p.locator("#formula").inner_text()=="—" and p.locator("#total").inner_text()=="—";shot("04-expired",True)
+        draw(dict(kind="insufficient",snapshot=S,quote=Q));assert p.locator("#total-label").inner_text()=="Сумма запроса";shot("05-insufficient",True)
+        draw(dict(kind="capacity",snapshot=S,quote=Q));assert all(p.locator(sel).inner_text()=="—" for sel in ["#amount","#formula","#total","#min","#max"]);shot("06-capacity",True)
         draw(dict(kind="quoted",snapshot=S,quote=Q));shot("selected",True)
         assert p.locator("#total").inner_text()=="$42";p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"pay","1"]
-        draw(dict(kind="paying",snapshot=S,quote=Q));shot("07-paying",True)
-        draw(dict(kind="unknown",snapshot=S,quote=Q));shot("08-unknown",True)
+        draw(dict(kind="paying",snapshot=S,quote=Q));assert p.locator("#total-label").inner_text()=="Сумма запроса" and p.locator("#primary").is_disabled() and p.locator("#primary").inner_text()=="Проверяем оплату…";shot("07-paying",True)
+        draw(dict(kind="unknown",snapshot=S,quote=Q));assert p.locator("#total-label").inner_text()=="Сумма запроса" and p.locator("#total").inner_text()=="$42";assert p.locator("#min").inner_text()=="—" and p.locator("#max").inner_text()=="—";shot("08-unknown",True)
         p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"recover","1"]
-        draw(dict(kind="settled",snapshot=S,quote=Q,receipt=R));shot("09-paid",True)
-        draw(dict(kind="ready",snapshot=fixture(5000,"100",0)));p.locator(".fuel").first.click();shot("10-full",True);assert p.locator("#primary").is_disabled()
+        draw(dict(kind="settled",snapshot=S,quote=Q,receipt=R));assert p.locator("#amount-label").inner_text()=="Заправлено" and p.locator("#amount").inner_text()=="2 л";assert p.locator("#min").inner_text()=="—" and p.locator("#max").inner_text()=="—";shot("09-paid",True)
+        draw(dict(kind="ready",snapshot=fixture(5000,"100",0)));p.locator(".fuel").first.click();shot("10-full",True);assert p.locator("#primary").is_disabled() and p.locator("#primary").inner_text()=="Бак заполнен"
         draw(dict(kind="unavailable"));shot("11-unavailable")
         draw(dict(kind="ready",snapshot=S));assert p.locator(".fuel").last.is_disabled();shot("12-electro")
         p.locator(".fuel").first.click();p.locator("#sum").click();p.locator("#range").fill("2000");draw(dict(kind="quoted",snapshot=S,quote=Q));assert p.locator("#amount").inner_text()=="$42";shot("13-sum",True)
