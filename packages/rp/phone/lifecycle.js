@@ -14,7 +14,7 @@ const opaque=()=>Object.freeze({});
 // Private host contract only, no event registration. All callbacks must read
 // actual server/native-owned state; hasPresented must be trusted evidence of
 // exact whole-page presentation + explicit acceptance, never a remote flag.
-function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,readGarageRegistryState,now=clock}={}){
+function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,readGarageRegistryState,now=clock,durableMessages=false}={}){
   if(!db||typeof db.query!=='function'||typeof db.tx!=='function'||[getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,now].some(f=>typeof f!=='function'))throw TypeError('Invalid phone lifecycle configuration');
   const roots=new WeakMap(),pendingPlayers=new WeakSet(),pendingOwners=new Set(),rates=new Map();let lastTime=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<lastTime||t>Number.MAX_SAFE_INTEGER-BOOK_TTL)return null;lastTime=t;return t;}catch(_){return null;}}
@@ -30,7 +30,7 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     const a=observe(p);if(!a||a.identity!==s.identity||a.generation!==s.generation||a.owner!==s.owner||a.characterId!==s.characterId){drop(p,s);return false;}return true;
   }
   function scenario(p){const s=roots.get(p);return live(p,s)&&s.ready&&s.conversation?s.conversation.scenario:null;}
-  const common={db,getSelectedIdentity,getScenario:scenario,now};
+  const common={db,getSelectedIdentity,getScenario:scenario,now,durableMessages};
   const messages=createMessageSession(common),views=createConversationView(common);
   function busy(p,o){return pendingPlayers.has(p)||pendingOwners.has(o)||pendingOwners.size>=MAX_PENDING;}
   function enter(p,o){pendingPlayers.add(p);pendingOwners.add(o);}function leavePending(p,o){pendingPlayers.delete(p);pendingOwners.delete(o);}
@@ -67,7 +67,7 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     try{const found=await readRelatedTarget(db,s,peer,cap.source),end=time();
       if(!live(p,s)||s.selection!==selection||end===null||end>=t+READ_TTL||end>=cap.expiresAt)return {code:'denied'};
       if(!found)return {code:'unavailable'};
-      const c={handle:opaque(),scenario:Object.freeze({peerPhoneId:peer}),page:null};s.conversation=c;
+      const c={handle:opaque(),scenario:Object.freeze({peerPhoneId:peer,source:cap.source}),page:null};s.conversation=c;
       return {code:'selected',conversation:c.handle,contact:found};
     }catch(_){return {code:'unknown'};}finally{leavePending(p,s.owner);}
   }
@@ -115,6 +115,10 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
   }
   async function sendMessage(p,h,key,...extra){if(extra.length)return {code:'invalid'};const x=conversation(p,h);return x?run(p,x,()=>messages.send(p,key),true):{code:'denied'};}
   async function recoverMessage(p,h,key,text,...extra){if(extra.length)return {code:'invalid'};const x=conversation(p,h);return x?run(p,x,()=>messages.recover(p,key,x.c.scenario.peerPhoneId,text)):{code:'denied'};}
+
+  // Current exact conversation selected from a real observed own relation.
+  // Only the trusted host may request this scoped historical reconciliation.
+  async function recoverPendingMessage(p,h,...extra){if(extra.length)return {code:'invalid'};const x=conversation(p,h);return x?run(p,x,()=>messages.recoverPending(p)):{code:'denied'};}
 
   // Contacts B has its own mutually exclusive private mode. Opaque handles
   // stay server-side; a host must never reconstruct them from client fields.
@@ -256,6 +260,6 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     try{const out=await readGarageVehicle(db,x.s,found,current,typeof readGarageRegistryState==='function'?(o,ch,id)=>readGarageRegistryState(o,ch,id,p,x.s.identity):undefined);return current()?out:{code:'denied'};}
     catch(_){return current()?{code:'unknown'}:{code:'denied'};}finally{leavePending(p,x.s.owner);}
   }
-  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,openMessageThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
+  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,recoverPendingMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,openMessageThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
 }
 module.exports={createPhoneLifecycle};

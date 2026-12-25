@@ -3,6 +3,7 @@ const fs=require('fs');
 const path=require('path');
 const {prepareContacts}=require('./contacts');
 const {readIdentity,isScope,isPhoneId}=require('./identity');
+const {readRelatedTarget}=require('./related-target');
 const PAGE=25, MAX_ID=9223372036854775807n;
 const cursorOk=v=>v===undefined||v===null||(typeof v==='string'&&v.length<=19&&/^[1-9][0-9]*$/.test(v)&&!/\s/.test(v)&&BigInt(v)<=MAX_ID);
 const keyOk=v=>typeof v==='string'&&v.length===44&&v.startsWith('message:')&&isPhoneId('phone:'+v.slice(8));
@@ -28,7 +29,7 @@ const receipt=r=>({id:r.id,timestamp:r.timestamp});
 const replay=(r,own,p)=>r&&r.sender===own&&r.recipient===p.recipientPhoneId&&r.text===p.text?{code:'replayed',receipt:receipt(r)}:{code:'conflict'};
 // Trusted server-only. The future session adapter creates the operation key,
 // binds it to the selected identity and exact intent, and retains it for retries.
-async function sendMessage(c,input){
+async function sendMessage(c,input,attemptToken){
   if(!isScope(input)||!isPhoneId(input.recipientPhoneId)||!keyOk(input.operationKey)||!textOk(input.text))return {code:'invalid'};
   const p={owner:input.owner,characterId:input.characterId,recipientPhoneId:input.recipientPhoneId,operationKey:input.operationKey,text:input.text};
   return c.tx(async t=>{
@@ -42,6 +43,16 @@ async function sendMessage(c,input){
       [own.phoneId,p.recipientPhoneId])).rows;
     if(locked.length!==2||!locked.some(r=>r.phone===own.phoneId&&r.id===p.characterId&&r.owner===p.owner))return {code:'unavailable'};
     const prev=await previous(t,p.operationKey);if(prev)return replay(prev,own.phoneId,p);
+    // Once the additive intent schema is prepared, all NEW writes need the
+    // exact original reservation. Historical exact replay stays read-only.
+    const durable=(await t.query('SELECT version FROM regal_migrations WHERE version=109')).rows.length>0;
+    if(durable){
+      if(typeof attemptToken!=='string'||!/^[0-9a-f]{32}$/.test(attemptToken))return {code:'recoveryRequired'};
+      const intent=(await t.query('SELECT source FROM regal_phone_message_intents WHERE operation_key=$1 AND owner_id=$2 AND character_id=$3 AND sender_phone_id=$4 AND recipient_phone_id=$5 AND body COLLATE "C"=$6 AND attempt_token=$7 AND state=\'pending\'',
+        [p.operationKey,p.owner,p.characterId,own.phoneId,p.recipientPhoneId,p.text,attemptToken])).rows[0];
+      if(!intent)return {code:'recoveryRequired'};
+      if(!await readRelatedTarget(t,p,p.recipientPhoneId,intent.source))return {code:'unavailable'};
+    }else if(attemptToken!==undefined)return {code:'recoveryRequired'};
     const row=(await t.query('INSERT INTO regal_phone_messages AS m(operation_key,sender_phone_id,recipient_phone_id,body) VALUES($1,$2,$3,$4) '+
       `ON CONFLICT(operation_key) DO NOTHING RETURNING m.id::text AS id,${timestamp('m')} AS timestamp`,
       [p.operationKey,own.phoneId,p.recipientPhoneId,p.text])).rows[0];
@@ -49,6 +60,10 @@ async function sendMessage(c,input){
     for(const [a,b] of [[own.phoneId,p.recipientPhoneId],[p.recipientPhoneId,own.phoneId]]){
       await t.query('INSERT INTO regal_phone_message_threads(own_phone_id,peer_phone_id,last_message_id) VALUES($1,$2,$3) '+
         'ON CONFLICT(own_phone_id,peer_phone_id) DO UPDATE SET last_message_id=EXCLUDED.last_message_id',[a,b,row.id]);
+    }
+    if(durable){
+      const settled=(await t.query("UPDATE regal_phone_message_intents SET state='settled',settled_message_id=$2::bigint WHERE operation_key=$1 AND state='pending' RETURNING operation_key",[p.operationKey,row.id])).rows;
+      if(settled.length!==1)throw Error('Message intent settlement lost');
     }
     return {code:'persisted',receipt:receipt(row)};
   });
@@ -84,7 +99,7 @@ async function listConversations(c,p,before){
 // Guard the existing transaction without duplicating persistence or replay.
 // Revocation inside callback aborts the transaction; revocation observed only
 // after COMMIT has an unknown outcome from the former session's perspective.
-async function sendMessageAt(c,input,current){
+async function sendMessageAt(c,input,current,attemptToken){
   if(typeof current!=='function')return {code:'invalid'};
   const revoked=Error('Message scenario revoked');
   function check(){let live=false;try{live=current()===true;}catch(_){}if(!live)throw revoked;}
@@ -95,7 +110,7 @@ async function sendMessageAt(c,input,current){
       check();
       const out=await fn({query:async(...args)=>{check();const rows=await t.query(...args);check();return rows;}});
       check();return out;
-    })},input);
+    })},input,attemptToken);
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
   try{check();return result;}catch(err){if(err===revoked)return {code:'unknown'};throw err;}
 }

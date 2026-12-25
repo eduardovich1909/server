@@ -226,6 +226,37 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
       assert.equal((await term.readTermDepositPosition(other.connection,guard,quote.operationKey)).state,'principal-returned-interest-unsettled');
       assert.equal((await b.readAccount(other.connection,guard)).balance,'24');
       assert.equal(await readCash(other.connection,guard.owner,guard.characterId),'73');
+      // Portfolio page across real committed placement and return receipts,
+      // no chronology inferred from differing clock bases or operation keys.
+      await b.moveCash(a.connection,{...guard,kind:'deposit',amount:'40',operationKey:'bank:cash:portfolio-funds'});
+      const portfolioRule={...rule,minPrincipal:'1'};
+      const portfolioPolicy=term.createTermDepositPolicy({version:'fixture-portfolio',timeBasis:'fixture-clock',fundingSource:'bank-account',
+        tiers:{start:portfolioRule,growth:portfolioRule,capital:portfolioRule}});
+      for(let i=1;i<=27;i++){
+        const q=term.quoteTermDeposit(portfolioPolicy,{...termInput,operationKey:'bank:term:'+i.toString(16).padStart(32,'0'),principal:'1'});
+        assert.equal((await term.placeTermDepositAt(a.connection,portfolioPolicy,q,()=>true,clock)).code,'applied');
+      }
+      const {createTermDepositReadSession}=require('../packages/rp/economy/fleeca-term-portfolio');
+      const portfolioPlayer={health:100,dimension:0,position:{x:0,y:0,z:0}},foreign={...portfolioPlayer},portfolioNpc={},clockSource={};
+      const portfolio=createTermDepositReadSession({db:other.connection,
+        locations:[{id:'fixture-branch',kind:'branch',point:{x:0,y:0,z:0,dimension:0},radius:3},
+          {id:'fixture-atm',kind:'atm',point:{x:10,y:0,z:0,dimension:0},radius:2}],
+        getSelectedIdentity:p=>p===portfolioPlayer?guard:alice,readGameTime:()=>({hour:10,minute:0}),
+        readBranchNpc:()=>({entity:portfolioNpc,position:{x:0,y:0,z:0},dimension:0}),
+        readTermClock:()=>({source:clockSource,timeBasis:'fixture-clock',tick:'130'})});
+      const firstPage=await portfolio.open(portfolioPlayer,'fixture-branch');
+      assert.equal(firstPage.code,'ready');assert.equal(firstPage.positions.length,25);
+      assert.equal(firstPage.settlementAllowed,false);assert.equal(firstPage.positions[0].maturityStatus,'matured');
+      assert.equal((await portfolio.page(foreign,firstPage.nextToken)).code,'denied');
+      const lastPage=await portfolio.page(portfolioPlayer,firstPage.nextToken);
+      assert.equal(lastPage.positions.length,3);assert.equal(lastPage.nextToken,null);
+      const returned=lastPage.positions.find(v=>v.state==='principal-returned-interest-unsettled');
+      assert.equal(returned.returnReceipt.interestEstimate,'1');assert.equal(returned.returnReceipt.bankCredit,'10');
+      assert.equal(returned.returnReceipt.interestSettlement,'unsettled');
+      assert.deepEqual(await portfolio.page(portfolioPlayer,firstPage.nextToken),{code:'denied'});
+      assert.equal((await b.readAccount(other.connection,guard)).balance,'37');
+      assert.equal(await readCash(other.connection,guard.owner,guard.characterId),'33');
+
 
     }finally{await termConnection.close();}
 

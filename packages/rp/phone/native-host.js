@@ -6,7 +6,7 @@ const {isScope}=require('./identity');
 const installed=new WeakSet();
 const object=p=>p!==null&&typeof p==='object';
 function createNativePhoneHost(mp,config={}){
-  const {db,garage,getIdentity,getFocusLease,canUsePhone,hasPresented,now,nativeReadAccepted}=config,events=mp?.events,players=mp?.players;
+  const {db,garage,getIdentity,getFocusLease,canUsePhone,hasPresented,now,nativeReadAccepted,durableMessages}=config,events=mp?.events,players=mp?.players;
   if(nativeReadAccepted!==true||!events||typeof events.add!=='function'||typeof events.remove!=='function'||installed.has(events)||
     !players||typeof players.at!=='function'||typeof players.exists!=='function'||[getIdentity,getFocusLease,canUsePhone,hasPresented].some(f=>typeof f!=='function'))throw TypeError('Missing accepted native phone contract');
   let active=true;
@@ -19,7 +19,7 @@ function createNativePhoneHost(mp,config={}){
   function revoke(p,s){if(!s||sessions.get(p)!==s)return false;sessions.delete(p);blockedLease.set(p,s.lease);return true;}
   function current(p){const s=sessions.get(p);if(!s)return null;const a=observe(p);
     if(!a||a.identity!==s.identity||a.lease!==s.lease||a.owner!==s.owner||a.characterId!==s.characterId){revoke(p,s);return null;}return s;}
-  const life=createPhoneLifecycle({db,now,getSelectedIdentity:p=>current(p)?.identity,getPlayerGeneration:p=>current(p)?.generation,isPhoneAllowed:p=>!!current(p),
+  const life=createPhoneLifecycle({db,now,durableMessages,getSelectedIdentity:p=>current(p)?.identity,getPlayerGeneration:p=>current(p)?.generation,isPhoneAllowed:p=>!!current(p),
     hasPresented:(p,ticket,proof,identity,generation)=>{const s=current(p);return !!s&&s.identity===identity&&s.generation===generation&&hasPresented(p,ticket,proof,identity,generation,s.lease)===true&&current(p)===s;},
     readGarageRegistryState:garage&&typeof garage.readOwnedRegistryState==='function'?async(o,ch,id,p,identity)=>{
       const s=current(p);if(!s||s.identity!==identity||s.owner!==o||s.characterId!==ch)return null;

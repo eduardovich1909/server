@@ -230,3 +230,56 @@ presenter fixture absent receipt stays unknown and rejects re-send/key
 injection. Browser matrix adds 32 captures (8 states ×4) to the prior
 108; long text scrolling/byte bound, pending/unknown lock, exact event
 and positive persisted green checked by coordinator Chrome CI.
+
+### Durable message intent and exact host reconciliation (06:00)
+Explicit additive `prepareMessageIntents(c)` applies migration 109 after
+76. It introduces immutable original owner/character/issued sender,
+exact related recipient, source, NFC text and server UUID key plus
+private random attempt token. The DB has one pending per issued sender
+and a global 64-pending technical bound (serialized reservation lock,
+no expiry/eviction). The same deterministic sorted character locks as
+existing sends/markers protect actual sender/peer identity and relation.
+The host-side closure returns only a fresh opaque attempt after positive
+reservation COMMIT; it consumes that attempt before the first send.
+Concurrent/fresh closures cannot reconstruct it. A lost reservation
+response may leave a pending row but never gives an attempt; no replay.
+
+After preparation, **every new** `sendMessage` write must match an exact
+pending original reservation/token, even through the previous internal
+entry point (historical exact replay only remains read-only). Actual
+current related source is rechecked in the same send transaction. New
+message, both thread pointers and settlement with exact persisted row
+FK commit atomically. Immutable trigger rejects edits/deletes, false
+settlement or release with any linked message. Only the original
+trusted definitive refusal returned by the guarded send, with proven
+absence under the same character locks, can release; exception, scope
+loss, absent receipt or unknown COMMIT never releases. A permanently
+unconfirmed reserved row can block new sends until an independently
+approved reconciliation policy exists; no timeout guessing.
+
+`createPhoneLifecycle({...,durableMessages:true})` (also explicit
+private native-host config) opts in with prepared migration, retaining
+the existing synchronous issue and one-shot send contract; reservation
+occurs before write in the guarded send, not on draft. Fresh
+`recoverPendingMessage(player,conversationHandle)` is host-only,
+requires a current actual selected owned conversation with exact
+observed contact/thread relation and selected generation, bounded
+rate/pending and live SQL/COMMIT checks. It accepts no raw peer/key/text
+and only returns that selected peer's latest original pending text
+(unknown, never persisted claim), released/none, or exact matched
+settled text/receipt marked historical. A previous settled receipt is
+not evidence an arbitrary latest UI attempt committed. Recovery makes
+no write; missing receipt remains unknown. The original presentation
+lock remains unchanged; fresh native/CEF discovery wiring and operator
+handling of permanently unresolved intents are not installed. Legacy
+private callers not opting in fail closed for new sends once migration
+109 is prepared. No production boot/preparation, public remotes,
+SIM/number/first-contact, delivery/read/ACK, or UI design changes.
+
+Tests: `node --test test/phone-message-intents.test.cjs` isolated PGlite
+reservation loss, write loss/transaction rollback, fresh selected
+lifecycle reconciliation, foreign target, exact receipt, no raw send,
+one-shot attempt, immutable history and proven original refusal. Extend
+existing `REGAL_DISPOSABLE_MESSAGES_PG_URL node --test test/phone-messages-postgres.test.cjs`
+disposable PostgreSQL suite with concurrent reservation/process reconnect,
+lost COMMIT and immutable original terms; no new CI workflow.
