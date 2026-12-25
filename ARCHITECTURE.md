@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Одиннадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): private selected-owner branch/ATM balance and committed history projection; actual paid issuance proof, deterministic bounded keyset and one-use page capability, card rights explicitly unverified. [Phone](packages/rp/phone/README.md): private accepted-read host contract binds actual player pool, selected identity, supplied focus lease and generation; existing garage registry projection rechecks ownership, session and context before/after asynchronous read without initialization. No new migration, public remotes or feature activation.
+
 ## Десятая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): guarded existing principal-only cash movement, exact receipt recovery; no card/fee authority. [Vehicles](packages/rp/vehicles/README.md): strict independent operator-profile conformance and asset-role/digest manifest, nativeReady/activationAllowed false. [Phone](packages/rp/phone/README.md): private exclusive personal Garage read, scoped opaque row/keyset, registry projection not native presence. No migration or activation.

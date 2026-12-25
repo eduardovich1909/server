@@ -1,5 +1,13 @@
 # Regal RP: точка продолжения
 
+## 26.12 01:00: одиннадцатая параллельная интеграция
+
+- **Fleeca**: private bank read session, actual owned paid issuance + one scoped SQL for current bank/cash balance and committed linked deposit/withdraw + send/receive perspectives; deterministic timestamp/key keyset max 25, one-use opaque token, branch/ATM access + current identity throughout, unavailable/unopened/unissued/unknown states. No active card rights, fee authority, money mutations or public calls. Next verify actual card/fee/limit/time terms and host accessibility; avoid invented defaults.
+- **Телефон**: private native host bound to actual player registry/selected identity/generation and explicitly supplied verified focus lease/presentation predicate; real transition/death/quit events revoke. Garage installer exposes narrow async owner-scoped state read from existing initialized same-world registry, no auto-preparation or native location proof. Current focus source and GTA acceptance pending; no public remotes, route, parking/delivery claims. Next integrate confirmed focus/presentation and native garage location/route semantics only with proof.
+- **Транспорт/дизайн**: approved B4 16-state Figma remains authoritative; B4 CEF candidate has 54 targeted tests green, local browser unavailable (Chromium binary missing / loopback inaccessible); candidate held out of this PR, original CEF unchanged. Verify via isolated browser runner/screenshots and designer acceptance before merging separately; no native activation. LS Customs A2 approved; Fleeca choice pending. Genuine operator fuel profile and Electro remain blocked.
+
+Migrations 92–94 unused. Existing real PG Fleeca fixture extended. No actual GTA acceptance, no live data. Next unique migration IDs 95+.
+
 ## 26.12 00:00: десятая параллельная интеграция
 
 - **Fleeca**: internal moveCashAt and exact readCashMoveReceiptAt guard existing cash/bank principal transfer before/after each nested SQL and final callback, exact owned account/character/key/kind/amount, rollback on revoke, unknown after COMMIT; scoped read-only receipt (historical balances only), original moveCash unchanged. No fee input/default/entitlement or public caller. Next verify actual owner-defined card+fee/limit terms and clock before guarded one-shot site quote. If blocked, independent bounded contract without fabricated rights.

@@ -1,0 +1,53 @@
+'use strict';
+// Explicit private native lifecycle integration only. No public phone events,
+// boot, timers, client calls or actual focus/presentation integration here.
+const {createPhoneLifecycle}=require('./lifecycle');
+const {isScope}=require('./identity');
+const installed=new WeakSet();
+const object=p=>p!==null&&typeof p==='object';
+function createNativePhoneHost(mp,config={}){
+  const {db,garage,getIdentity,getFocusLease,canUsePhone,hasPresented,now,nativeReadAccepted}=config,events=mp?.events,players=mp?.players;
+  if(nativeReadAccepted!==true||!events||typeof events.add!=='function'||typeof events.remove!=='function'||installed.has(events)||
+    !players||typeof players.at!=='function'||typeof players.exists!=='function'||[getIdentity,getFocusLease,canUsePhone,hasPresented].some(f=>typeof f!=='function'))throw TypeError('Missing accepted native phone contract');
+  let active=true;
+  const sessions=new WeakMap(),blockedLease=new WeakMap(),transition=new WeakSet(),dead=new WeakSet(),retired=new WeakSet();
+  function observe(p){try{
+    if(!active||!object(p)||transition.has(p)||dead.has(p)||retired.has(p)||!Number.isSafeInteger(p.id)||p.id<0||players.at(p.id)!==p||players.exists(p)!==true||!Number.isFinite(p.health)||p.health<=0||canUsePhone(p)!==true)return null;
+    const identity=getIdentity(p),lease=getFocusLease(p);if(!isScope(identity)||!object(lease)||blockedLease.get(p)===lease)return null;
+    return {identity,lease,owner:identity.owner,characterId:identity.characterId};
+  }catch(_){return null;}}
+  function revoke(p,s){if(!s||sessions.get(p)!==s)return false;sessions.delete(p);blockedLease.set(p,s.lease);return true;}
+  function current(p){const s=sessions.get(p);if(!s)return null;const a=observe(p);
+    if(!a||a.identity!==s.identity||a.lease!==s.lease||a.owner!==s.owner||a.characterId!==s.characterId){revoke(p,s);return null;}return s;}
+  const life=createPhoneLifecycle({db,now,getSelectedIdentity:p=>current(p)?.identity,getPlayerGeneration:p=>current(p)?.generation,isPhoneAllowed:p=>!!current(p),
+    hasPresented:(p,ticket,proof,identity,generation)=>{const s=current(p);return !!s&&s.identity===identity&&s.generation===generation&&hasPresented(p,ticket,proof,identity,generation,s.lease)===true&&current(p)===s;},
+    readGarageRegistryState:garage&&typeof garage.readOwnedRegistryState==='function'?async(o,ch,id,p,identity)=>{
+      const s=current(p);if(!s||s.identity!==identity||s.owner!==o||s.characterId!==ch)return null;
+      const state=await garage.readOwnedRegistryState(p,identity,id);return current(p)===s?state:null;
+    }:undefined});
+  async function open(p,...extra){
+    if(extra.length||!object(p))return {code:'invalid'};const a=observe(p);if(!a)return {code:'denied'};
+    const old=current(p);if(old)return {code:'busy'};
+    const s={...a,generation:Object.freeze({}),handle:null};sessions.set(p,s);
+    const result=await life.open(p);
+    if(current(p)!==s){if(result.code==='opened')life.close(p,result.handle);return {code:'denied'};}
+    if(result.code==='opened'){s.handle=result.handle;return result;}
+    sessions.delete(p);return result;
+  }
+  function close(p,handle){const s=current(p);if(!s||s.handle!==handle||!life.close(p,handle))return false;return revoke(p,s);}
+  // Owning focus system must pass exact lease; stale close cannot cancel a
+  // replacement. No invented native "focus lost" event. Pending open can
+  // be revoked using its actual held lease even before handle is returned.
+  function invalidateFocus(p,lease){const s=sessions.get(p);return !!s&&s.lease===lease&&revoke(p,s);}
+  function invalidate(p){if(active&&object(p))revoke(p,sessions.get(p));}
+  function start(p){if(active&&object(p)){transition.add(p);invalidate(p);}}
+  function finish(p){if(active&&object(p)){transition.delete(p);invalidate(p);}}
+  function death(p){if(active&&object(p)){dead.add(p);invalidate(p);}}
+  function spawn(p){if(active&&object(p)){dead.delete(p);transition.delete(p);invalidate(p);}}
+  function quit(p){if(active&&object(p)){retired.add(p);invalidate(p);}}
+  const handlers=[['playerStartEnterVehicle',start],['playerStartExitVehicle',start],['playerEnterVehicle',finish],['playerExitVehicle',finish],['playerDeath',death],['playerSpawn',spawn],['playerQuit',quit]],registered=[];
+  function dispose(){if(!active)return;active=false;for(const [name,fn] of registered)try{events.remove(name,fn);}catch(_){}installed.delete(events);}
+  installed.add(events);try{for(const [name,fn] of handlers){registered.push([name,fn]);events.add(name,fn);}}catch(err){dispose();throw err;}
+  return Object.freeze({...life,open,close,invalidateFocus,invalidate,dispose});
+}
+module.exports={createNativePhoneHost};

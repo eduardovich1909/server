@@ -219,7 +219,7 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'garageRead',t))return {code:'rate'};
     x.g.snapshot=null;enter(p,x.s.owner);
     const current=()=>{const end=time();return end!==null&&end<t+READ_TTL&&garageLive(p,x);};
-    try{const result=await readGaragePage(db,x.s,after,current,readGarageRegistryState);
+    try{const result=await readGaragePage(db,x.s,after,current,typeof readGarageRegistryState==='function'?(o,ch,id)=>readGarageRegistryState(o,ch,id,p,x.s.identity):undefined);
       if(!current())return {code:'denied'};if(result.code!=='ready')return result;
       const end=time();if(end===null)return {code:'denied'};
       const rows=result.rows.map(r=>Object.freeze({...r,row:opaque()}));
@@ -245,7 +245,7 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     const found=snap.rows.find(r=>r.row===row);if(!found)return {code:'denied'};
     if(busy(p,x.s.owner))return {code:'busy'};const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'garageInspect',t))return {code:'rate'};
     enter(p,x.s.owner);const current=()=>{const end=time();return end!==null&&end<t+READ_TTL&&garageSnapLive(p,x,snap);};
-    try{const out=await readGarageVehicle(db,x.s,found,current,readGarageRegistryState);return current()?out:{code:'denied'};}
+    try{const out=await readGarageVehicle(db,x.s,found,current,typeof readGarageRegistryState==='function'?(o,ch,id)=>readGarageRegistryState(o,ch,id,p,x.s.identity):undefined);return current()?out:{code:'denied'};}
     catch(_){return current()?{code:'unknown'}:{code:'denied'};}finally{leavePending(p,x.s.owner);}
   }
   return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
