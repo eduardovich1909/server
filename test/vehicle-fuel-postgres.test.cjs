@@ -71,7 +71,7 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     await assert.rejects(a.connection.query('UPDATE regal_vehicle_fuel SET remaining_ml=1500 WHERE vehicle_id=$1::bigint',[typedMine.vehicleId]),/Typed liquid increase/);
     await Promise.all([paid.prepareTypedRefuel(a.connection),paid.prepareTypedRefuel(b.connection)]);
     await applyCash(a.connection,{owner:typedMine.owner,characterId:typedMine.characterId,operationKey:'fixture:typed-cash',source:'fixture:credit',delta:'100'});
-    const quote={...typedMine,operationKey:'typedrefuel:race',stationId:'fixture',model:'sultan',policyVersion:'fixture-v1',type:'Regular',quantityMl:500,pricePerLitre:'20',expectedCost:'10'};
+    const quote={...typedMine,operationKey:'typedrefuel:station:'+'a'.repeat(32),stationId:'fixture',model:'sultan',policyVersion:'fixture-v1',type:'Regular',quantityMl:500,pricePerLitre:'20',expectedCost:'10'};
     const payments=await Promise.all([paid.typedRefuelAt(a.connection,quote,()=>true),paid.typedRefuelAt(b.connection,quote,()=>true)]);
     assert.deepEqual(payments.map(r=>r.code).sort(),['applied','replayed']);
     typedReceipt=payments[0].receipt;assert.deepEqual(payments[1].receipt,typedReceipt);
@@ -91,6 +91,8 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.equal((await f.consume(a.connection,{...theirs,operationKey:'fuel:rollback',requestedMl:5})).code,'applied');
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_vehicle_fuel_consumption')).rows[0].n,5);
     assert.deepEqual(await typed.readTypedContents(a.connection,typedMine),{kind:'typed',type:'Regular',policyVersion:'fixture-v1',capacityMl:5000,remainingMl:1500});
-    assert.deepEqual(await paid.readTypedRefuelReceipt(a.connection,typedMine,'typedrefuel:race'),typedReceipt);
+    assert.deepEqual(await paid.readTypedRefuelReceipt(a.connection,typedMine,'typedrefuel:station:'+'a'.repeat(32)),typedReceipt);
+    assert.deepEqual(await paid.recoverTypedStationReceipt(a.connection,typedMine,'a'.repeat(32)),typedReceipt);
+    assert.equal(await paid.recoverTypedStationReceipt(a.connection,typedOther,'a'.repeat(32)),null);
   }finally{await z.close();}
 });

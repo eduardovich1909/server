@@ -110,6 +110,25 @@ test('real PostgreSQL Fleeca transfers: opposite locks, duplicate and disjoint g
         assert.equal((await b.transfer(fresh.connection,q(sender,recipient,'managed-later','1','1'))).code,'applied');
         const final=await b.readManagedTransferUsage(fresh.connection,sender,managed);
         assert.equal(final.status,'closed');assert.equal(final.trackedCount,'1');assert.equal(final.trackedPrincipal,'5');
+        await Promise.all([b.prepareRenewableManagedTransferUsage(fresh.connection),b.prepareRenewableManagedTransferUsage(z.connection)]);
+        const renewed={...managed,periodId:'renewed',policyVersion:'fixture-v2',startTick:'50',endTick:'60',observedTick:'50'};
+        const renewal=await Promise.all([b.renewManagedTransferUsage(fresh.connection,sender,managed,renewed),
+          b.renewManagedTransferUsage(z.connection,sender,managed,renewed)]);
+        assert.deepEqual(renewal.map(v=>v.code).sort(),['renewed','replayed']);
+        assert.deepEqual(await b.renewManagedTransferUsage(z.connection,sender,managed,{...renewed,policyVersion:'different'}),{code:'conflict'});
+        const newBaseline=await b.readManagedTransferUsage(z.connection,sender,renewed);
+        assert.equal(newBaseline.baselineCount,(BigInt(final.baselineCount)+2n).toString());
+        assert.equal(newBaseline.baselinePrincipal,(BigInt(final.baselinePrincipal)+6n).toString());
+        assert.equal(newBaseline.trackedCount,'0');assert.equal(newBaseline.settlementAllowed,false);
+        assert.deepEqual(await b.readManagedTransferUsage(z.connection,sender,managed),final);
+        assert.deepEqual(await b.transfer(z.connection,q(sender,recipient,'renewed-untracked','1','1')),{code:'usage_required'});
+        const trackedNew=await Promise.all([b.transfer(z.connection,q(sender,recipient,'renewed-duplicate','2','1'),renewed),
+          b.transfer(fresh.connection,q(sender,recipient,'renewed-duplicate','2','1'),renewed)]);
+        assert.deepEqual(trackedNew.map(v=>v.code).sort(),['applied','replayed']);
+        assert.equal((await b.readManagedTransferUsage(fresh.connection,sender,renewed)).trackedPrincipal,'2');
+        assert.deepEqual(await b.readManagedTransferUsage(fresh.connection,sender,managed),final);
+        assert.equal((await b.closeManagedTransferUsage(z.connection,sender,{...renewed,observedTick:'60'})).code,'closed');
+
 
       }finally{await inspect.close();}
     }finally{await second.close();}

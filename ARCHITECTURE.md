@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Восьмая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): 83 immutable managed predecessor chain, exact adjacent scope/clock basis, closed proof and real committed baseline; no verified clock/card/fee. [Vehicles](packages/rp/vehicles/README.md): typed session with mandatory actual driver identity and native eligibility predicate, 30s scope, typed snapshot and one-shot payment, exact owner-scoped token recovery after reconnect. [Phone](packages/rp/phone/README.md): private lifecycle address-book observed snapshot/row and trusted target CAS guarded through commit. Explicit preparation only, no boot/CEF activation.
+
 ## Седьмая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): managed future receipt baseline and enforced coverage, unverified clock/card, no fee authority. [Vehicles](packages/rp/vehicles/README.md): audited exact typed liquid cash settlement against same tank, immutable receipt pointer and one-shot current quote, no typed mixing or electric purchase. [Phone](packages/rp/phone/README.md): private lifecycle and explicit trusted whole-page verifier, opaque generation/ticket and bounded pending operations. Isolated migrations 80/81 only, no boot or CEF.

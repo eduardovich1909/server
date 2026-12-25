@@ -6,9 +6,9 @@ const {prepareRefuel,refuelCost}=require('./fuel');
 const {applyInTransaction,readCash}=require('../economy/cash');
 const {vehicleId}=require('./ownership');
 const {FUEL_TYPES}=require('./fuel-profile');
-const claim=p=>p&&typeof p.owner==='string'&&p.owner.length>=1&&p.owner.length<=128&&
-  typeof p.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(p.characterId)&&!/\s/.test(p.characterId)&&Number(p.characterId)<=2147483647&&
-  vehicleId(p.vehicleId)&&!/\s/.test(p.vehicleId);
+const identityClaim=p=>p&&typeof p.owner==='string'&&p.owner.length>=1&&p.owner.length<=128&&
+  typeof p.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(p.characterId)&&!/\s/.test(p.characterId)&&Number(p.characterId)<=2147483647;
+const claim=p=>identityClaim(p)&&vehicleId(p.vehicleId)&&!/\s/.test(p.vehicleId);
 const key=v=>typeof v==='string'&&/^typedrefuel:[a-zA-Z0-9_.:-]{1,84}$/.test(v)&&!/\s/.test(v);
 const match=(v,re)=>typeof v==='string'&&re.test(v)&&!/\s/.test(v);
 function valid(p){
@@ -32,8 +32,8 @@ async function previous(c,operationKey,scope){
     'r.quantity_ml AS "quantityMl",r.remaining_ml AS "remainingMl",r.price_per_litre::text AS "pricePerLitre",r.cost::text AS cost,l.balance_after::text AS "balanceAfter" '+
     'FROM regal_typed_refuels r JOIN regal_cash_ledger l ON l.operation_key=r.operation_key AND l.character_id=r.character_id '+
     "AND l.source='vehicle:typed-refuel' AND l.delta=-r.cost WHERE r.operation_key=$1 AND r.applied"+
-    (scope?' AND r.character_id=$2 AND r.vehicle_id=$3::bigint AND EXISTS (SELECT 1 FROM regal_characters ch JOIN regal_owned_vehicles v ON v.character_id=ch.id WHERE ch.owner_id=$4 AND ch.id=r.character_id AND v.id=r.vehicle_id)':''),
-    scope?[operationKey,scope.characterId,scope.vehicleId,scope.owner]:[operationKey])).rows[0];
+    (scope?' AND r.character_id=$2 AND EXISTS (SELECT 1 FROM regal_characters ch JOIN regal_owned_vehicles v ON v.character_id=ch.id WHERE ch.owner_id=$3 AND ch.id=r.character_id AND v.id=r.vehicle_id)'+(scope.vehicleId?' AND r.vehicle_id=$4::bigint':''):''),
+    scope?[operationKey,scope.characterId,scope.owner,...(scope.vehicleId?[scope.vehicleId]:[])]:[operationKey])).rows[0];
 }
 function receipt(r){
   const {model,policyVersion,type,stationId,capacityMl,quantityMl,remainingMl,pricePerLitre,cost,balanceAfter}=r;
@@ -42,6 +42,14 @@ function receipt(r){
 async function readTypedRefuelReceipt(c,scope,operationKey){
   if(!claim(scope)||!key(operationKey))return null;
   const row=await previous(c,operationKey,scope);return row?receipt(row):null;
+}
+// Station recovery uses the globally unique server-issued quote token. The
+// receipt's own exact vehicle is verified against current selected ownership;
+// no client vehicle id, station id or driver context is needed after reconnect.
+async function recoverTypedStationReceipt(c,scope,quoteId){
+  if(!identityClaim(scope)||typeof quoteId!=='string'||quoteId.length!==32||!/^[0-9a-f]{32}$/.test(quoteId))return null;
+  const row=await previous(c,'typedrefuel:station:'+quoteId,{owner:scope.owner,characterId:scope.characterId});
+  return row?receipt(row):null;
 }
 function replay(r,p){
   return r.vehicleId===p.vehicleId&&r.characterId===p.characterId&&r.model===p.model&&r.policyVersion===p.policyVersion&&r.type===p.type&&
@@ -88,4 +96,4 @@ async function typedRefuelAt(c,input,current){
     return live()?result:{code:'unknown'};
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
 }
-module.exports={prepareTypedRefuel,typedRefuelAt,readTypedRefuelReceipt};
+module.exports={prepareTypedRefuel,typedRefuelAt,readTypedRefuelReceipt,recoverTypedStationReceipt};

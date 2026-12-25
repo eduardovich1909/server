@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 25.12 22:00: восьмая параллельная интеграция
+
+Fleeca — closed renewal of tracked windows; actual verified time/card terms still needed. АЗС — private scoped typed payment/snapshot/recovery; next genuine native adapter and operator profile, separate Electro. Телефон — guarded selected-session contacts CAS; next trusted native target/presentation. Garage and Fleeca variants pending owner choice; approved AЗС 13 states audited. Research Majestic RP references before significant new design, then original alternatives. GTA pending.
+
 ## 25.12 21:00: седьмая параллельная интеграция
 
 Fleeca — closed managed future usage; next verified clock/card terms, renewal. АЗС — private exact typed liquid purchase and receipt; next actual station/model config, trusted native adapter and separate Electro. Телефон — private lifecycle and presentation verifier; next contacts CAS session and real host. Fleeca visual variants awaiting choice; gameplay still closed, GTA not verified.
