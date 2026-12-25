@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Седьмая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): managed future receipt baseline and enforced coverage, unverified clock/card, no fee authority. [Vehicles](packages/rp/vehicles/README.md): audited exact typed liquid cash settlement against same tank, immutable receipt pointer and one-shot current quote, no typed mixing or electric purchase. [Phone](packages/rp/phone/README.md): private lifecycle and explicit trusted whole-page verifier, opaque generation/ticket and bounded pending operations. Isolated migrations 80/81 only, no boot or CEF.
+
 ## Шестая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): future-only partial transfer usage in existing money transaction, exact receipt and immutable explicit period, no fee authority. [Vehicles](packages/rp/vehicles/README.md): migration 78 same fuel row, typed binding and explicit compatible policy, old unknown unchanged, typed increase blocked. [Phone](packages/rp/phone/README.md): exact trusted page acknowledgement with private scoped token, gap proof, bounded reads and guarded existing read marker, no sender read claims. Migrations 77/78 explicit preparation only; no boot or CEF activation.

@@ -1,5 +1,9 @@
 # Regal RP: дизайн-система
 
+## Fleeca Bank: подтверждение операций, варианты на согласовании (25.12, 21:06)
+
+[Десять editable screens](https://www.figma.com/design/tQ2if3HUK9Zi07tQ0WaIfR). A 1:2 two columns, B 1:53 single receipt-like confirmation; shared deposit 1:99/withdrawal 1:145/recipient check 1:191/unavailable 1:230/pending 1:266/refused 1:302/unknown 1:338/unopened ATM 1:374. 1920×1080 panel x212 y132 1496×816, #101814 95% scoped BANK v2 source, Fleeca green/white/Inter and source vectors. Amounts/recipient are concept fixtures only, unknown balance/fee/limits dashes, ATM never opens account. Exact canonical account/static ID resolution, no fake QR, no unsupported action enabled, unknown read-only recovery never automatic retry. Original Figma untouched. Sent to Kirill, await explicit selection; no CEF before trusted actual contracts.
+
 ## Телефон: утверждённые «Сообщения», вариант A (25.12, 19:25)
 
 [9 editable states](https://www.figma.com/design/CApoyT6FdYcz6ui57i1HCP?node-id=5-314), contract 5:672. 410×864 shell, 390×844 inner x12/y12, Inter, source iOS glass. List 5:317 blue unread dot, dialogue 5:384 inline exact read-only recovery, pending 5:427, empty list 5:466, loading 5:501, refresh error 5:536, empty compose 5:573, valid draft 5:605, empty dialogue 5:637. Owner expressly picked A, B excluded; originals preserved. Blue dot only authoritative unread count, persisted own green bubble only; pending/unknown neutral, no fake delivery/read flag, no resend. Trusted whole-page presentation acknowledgement must reach current server scope; gap retains unread. No unsupported calls/SIM/numbers, attachments/voice or CEF yet.

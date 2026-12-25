@@ -92,6 +92,25 @@ test('real PostgreSQL Fleeca transfers: opposite locks, duplicate and disjoint g
         assert.equal((await b.readTrackedTransferUsage(fresh.connection,sender,latest)).trackedPrincipal,'5');
         assert.equal(await b.readTrackedTransferUsage(fresh.connection,recipient,w),null);
         assert.equal((await b.readAccount(fresh.connection,sender)).balance,'70');
+        await Promise.all([b.prepareManagedTransferUsage(fresh.connection),b.prepareManagedTransferUsage(z.connection)]);
+        const managed={...w,periodId:'managed',startTick:'40',endTick:'50',observedTick:'40'};
+        const race=await Promise.all([b.enrollManagedTransferUsage(fresh.connection,sender,managed),
+          b.transfer(z.connection,q(sender,recipient,'enroll-race','5','1'))]);
+        assert.equal(race[0].code,'enrolled');assert.ok(['applied','usage_required'].includes(race[1].code));
+        const initial=await b.readManagedTransferUsage(fresh.connection,sender,managed);
+        assert.equal(initial.baselineCount,race[1].code==='applied'?'4':'3');
+        assert.equal(initial.trackedCount,'0');assert.equal(initial.clockVerified,false);
+        const dup=await Promise.all([b.transfer(fresh.connection,q(sender,recipient,'managed-duplicate','5','1'),managed),
+          b.transfer(z.connection,q(sender,recipient,'managed-duplicate','5','1'),managed)]);
+        assert.deepEqual(dup.map(v=>v.code).sort(),['applied','replayed']);
+        assert.equal((await b.readManagedTransferUsage(z.connection,sender,managed)).trackedPrincipal,'5');
+        await assert.rejects(z.connection.tx(t=>t.query('INSERT INTO regal_bank_transfers(operation_key,sender_account,sender_character,recipient_account,recipient_character,recipient_name,amount,fee,sender_after,recipient_after) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+          ['bank:transfer:unmarked-direct',sender.number,sender.characterId,recipient.number,recipient.characterId,'Fixture','1','1','1','1'])),/managed transfer usage/i);
+        assert.equal((await b.closeManagedTransferUsage(z.connection,sender,{...managed,observedTick:'50'})).code,'closed');
+        assert.equal((await b.transfer(fresh.connection,q(sender,recipient,'managed-later','1','1'))).code,'applied');
+        const final=await b.readManagedTransferUsage(fresh.connection,sender,managed);
+        assert.equal(final.status,'closed');assert.equal(final.trackedCount,'1');assert.equal(final.trackedPrincipal,'5');
+
       }finally{await inspect.close();}
     }finally{await second.close();}
 

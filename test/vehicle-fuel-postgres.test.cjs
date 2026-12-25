@@ -6,6 +6,8 @@ const {connect}=require('../packages/rp/characters/database');
 const {recordAcquisition}=require('../packages/rp/vehicles/ownership');
 const f=require('../packages/rp/vehicles/fuel');
 const typed=require('../packages/rp/vehicles/typed-fuel-contents');
+const paid=require('../packages/rp/vehicles/typed-refuel');
+const {applyCash,readCash}=require('../packages/rp/economy/cash');
 const url=process.env.REGAL_DISPOSABLE_FUEL_PG_URL,conf={bind:'127.0.0.1',announce:false};
 test('real PostgreSQL fuel: concurrent creation, burn, global operation collision and rollback persist across connections',{skip:!url},async()=>{
   const probe=new Client(testConfig(url,conf));await probe.connect();
@@ -13,7 +15,7 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.equal((await probe.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public'")).rows[0].n,0,'Expected a new disposable database');
   }finally{await probe.end();}
   const x=connect(url,conf),y=connect(url,conf);
-  let mine,theirs,first,firstReceipt,typedMine,typedOther;
+  let mine,theirs,first,firstReceipt,typedMine,typedOther,typedReceipt;
   try{
     const [a,b]=await Promise.all([x.store(),y.store()]);
     await Promise.all([f.prepareFuel(a.connection),f.prepareFuel(b.connection)]);
@@ -67,6 +69,16 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_vehicle_fuel WHERE liquid_type IS NOT NULL')).rows[0].n,2);
     assert.deepEqual(await typed.readTypedContents(a.connection,typedMine),{kind:'typed',type:'Regular',policyVersion:'fixture-v1',capacityMl:5000,remainingMl:1000});
     await assert.rejects(a.connection.query('UPDATE regal_vehicle_fuel SET remaining_ml=1500 WHERE vehicle_id=$1::bigint',[typedMine.vehicleId]),/Typed liquid increase/);
+    await Promise.all([paid.prepareTypedRefuel(a.connection),paid.prepareTypedRefuel(b.connection)]);
+    await applyCash(a.connection,{owner:typedMine.owner,characterId:typedMine.characterId,operationKey:'fixture:typed-cash',source:'fixture:credit',delta:'100'});
+    const quote={...typedMine,operationKey:'typedrefuel:race',stationId:'fixture',model:'sultan',policyVersion:'fixture-v1',type:'Regular',quantityMl:500,pricePerLitre:'20',expectedCost:'10'};
+    const payments=await Promise.all([paid.typedRefuelAt(a.connection,quote,()=>true),paid.typedRefuelAt(b.connection,quote,()=>true)]);
+    assert.deepEqual(payments.map(r=>r.code).sort(),['applied','replayed']);
+    typedReceipt=payments[0].receipt;assert.deepEqual(payments[1].receipt,typedReceipt);
+    assert.equal(await readCash(a.connection,typedMine.owner,typedMine.characterId),'90');
+    assert.deepEqual(await paid.readTypedRefuelReceipt(b.connection,typedMine,quote.operationKey),typedReceipt);
+    await assert.rejects(a.connection.query('UPDATE regal_vehicle_fuel SET remaining_ml=2000 WHERE vehicle_id=$1::bigint',[typedMine.vehicleId]),/Typed liquid increase/);
+
 
   }finally{await Promise.all([x.close(),y.close()]);}
   const z=connect(url,conf);
@@ -78,6 +90,7 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.deepEqual(await f.consume(a.connection,{...mine,owner:'bob',operationKey:'fuel:once',requestedMl:100}),{code:'denied'});
     assert.equal((await f.consume(a.connection,{...theirs,operationKey:'fuel:rollback',requestedMl:5})).code,'applied');
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_vehicle_fuel_consumption')).rows[0].n,5);
-    assert.deepEqual(await typed.readTypedContents(a.connection,typedMine),{kind:'typed',type:'Regular',policyVersion:'fixture-v1',capacityMl:5000,remainingMl:1000});
+    assert.deepEqual(await typed.readTypedContents(a.connection,typedMine),{kind:'typed',type:'Regular',policyVersion:'fixture-v1',capacityMl:5000,remainingMl:1500});
+    assert.deepEqual(await paid.readTypedRefuelReceipt(a.connection,typedMine,'typedrefuel:race'),typedReceipt);
   }finally{await z.close();}
 });
