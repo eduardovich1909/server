@@ -86,3 +86,15 @@ test('untrusted target resolver unavailable or revoked, expiry and close during 
   tick(1000);block=true;assert.deepEqual(await l.refreshContacts(player,book.book),{code:'denied'});
   assert.deepEqual(await contacts.listContacts(c,a),{revision:'0',contacts:[]});
 });
+
+test('private presenter transfers observed real thread into explicit add and remove CAS; no raw IDs',async t=>{
+ const {c,a,player,config,tick}=await fixture(t);const {prepareMessageReads}=require('../packages/rp/phone/message-read');await prepareMessageReads(c);
+ const host=createPhoneLifecycle(config),events=[];const presenter=require('../packages/rp/phone/garage-presenter').createGaragePresenter({host,player,current:()=>true,now:config.now,emit:(...e)=>events.push(e)});
+ await presenter.start();const gen=events[0][1],state=()=>events.filter(e=>e[0]==='state').at(-1)[2],act=(name,...args)=>presenter.action(gen,state().seq,name,...args);
+ await act('unlock');await act('messages');assert.equal(state().kind,'threads');
+ assert.equal(await act('offerContactFromThread',0),false);assert.equal(await presenter.offerContactFromThread(gen,state().seq,'0'),false);
+ await presenter.offerContactFromThread(gen,state().seq,0);assert.equal(state().operation,'add');assert.equal(state().nickname,'Борис Денисов');assert.deepEqual(state().contacts,[]);assert.equal((await contacts.listContacts(c,a)).contacts.length,0);
+ tick(1000);await act('contactApply');assert.deepEqual(state().contacts,['Борис Денисов']);assert.equal((await contacts.listContacts(c,a)).contacts.length,1);
+ tick(1000);await act('contactRemove',0);assert.equal(state().operation,'remove');await act('contactCancel');assert.deepEqual(state().contacts,['Борис Денисов']);assert.equal((await contacts.listContacts(c,a)).contacts.length,1);
+ tick(1000);await act('contactRemove',0);await act('contactApply');assert.deepEqual(state().contacts,[]);assert.equal((await contacts.listContacts(c,a)).contacts.length,0);
+});

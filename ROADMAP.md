@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 04:00: четырнадцатая параллельная интеграция
+
+Fleeca — closed term principal escrow, next actual policy/time/card and full maturity/return. LS Customs — immutable historical observation CAS, next verified permanent native observation and ownership retention before activation. Phone — Contacts B private actual owner-scoped address book, search/removal and host-only add; next trusted native focus/display/compose/send. Fleeca visual decision pending, no actual GTA acceptance.
+
 ## 26.12 03:00: тринадцатая параллельная интеграция
 
 Fleeca — durable opening intent/receipt recovery, actual policy and safe absent-receipt resolution pending. LS Customs — model-compatible scoped closed estimates, next actual installed-state authority and native preview/install/atomic receipt. Phone — Messages A read-only private CEF, next actual display proof, composer/receipt and approved Contacts B. Fleeca design decision pending; no actual GTA acceptance.

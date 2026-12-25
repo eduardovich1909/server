@@ -1,4 +1,4 @@
-"""Synthetic, browser-only Garage A / Messages A CEF matrix. No GTA, server, DB or actual player data."""
+"""Synthetic, browser-only Garage A / Messages A / Contacts B CEF matrix. No GTA, server, DB or actual player data."""
 import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -57,6 +57,29 @@ with sync_playwright() as pw:
         draw('dialogue',nickname='Контакт 01',messages=[outgoing,message],hasOlder=True,remainingMs=8000);fit();bounds('#dialogue-avatar',x+177*scale,y+70*scale,60*scale,60*scale);assert p.locator('#message-composer button').is_disabled();assert p.locator('.bubble').all_inner_texts()==[message['text'],outgoing['text']];shot('messages-dialogue')
         draw('threads',threads=[],hasOlder=False,remainingMs=8000);message_notice('Пока нет сообщений','Подтверждённый список пуст.',False);shot('messages-empty')
         draw('messagesError');assert p.locator('#message-history').inner_text()=='';message_notice('Не удалось загрузить','Проверьте подключение.',True,True);shot('messages-unknown');p.locator('#messages-refresh').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'messagesRefresh']
+        draw('home',messagesEnabled=True,contactsEnabled=True);assert p.locator('.app:enabled').count()==3;p.locator('#open-contacts').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contacts']
+        draw('contactsLoading');fit();assert p.locator('#contact-notice-title').inner_text()=='Загрузка контактов…';shot('contacts-loading')
+        draw('contacts',contacts=[],remainingMs=8000);assert p.locator('#contact-notice-title').inner_text()=='Нет контактов';shot('contacts-empty');p.locator('#contacts-plus').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactNoTarget']
+        draw('contactNoTarget');assert p.locator('#contact-notice-title').inner_text()=='Добавление недоступно';shot('contacts-no-target');p.locator('#contact-main-action').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactDone']
+        names=['Алекс Миллер','Борис Денисов','Очень Длинный Никнейм Персонажа Для Проверки']
+        draw('contacts',contacts=names,remainingMs=8000);fit();bounds('#contacts-search',x+28*scale,y+134*scale,358*scale,48*scale);bounds('#contacts-list .contact-row:first-child .thread-avatar',x+28*scale,y+232*scale,45*scale,45*scale)
+        assert p.locator('#contacts-list .contact-name').all_inner_texts()==names;shot('contacts-list')
+        sent_count=p.evaluate('sent.length');p.locator('#contacts-search').fill('БОРИС');assert p.locator('#contacts-list .contact-name').all_inner_texts()==[names[1]];assert p.evaluate('sent.length')==sent_count;shot('contacts-search')
+        p.locator('#contacts-search').fill('Нет в книге');assert p.locator('#contact-notice-title').inner_text()=='Ничего не найдено';assert p.evaluate('sent.length')==sent_count;shot('contacts-no-match')
+        p.locator('#contacts-search').fill('БОРИС');p.locator('#contacts-list .contact-row').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactRemove',1]
+        def contact_sheet(recovery=False):
+            bounds('#contact-sheet',x+24*scale,y+432*scale,366*scale,383*scale);bounds('#contact-dim',x+12*scale,y+57*scale,390*scale,770*scale)
+            bounds('#contact-sheet-primary',x+40*scale,y+(602 if recovery else 648)*scale,334*scale,48*scale)
+            bounds('#contact-sheet-cancel',x+40*scale,y+(660 if recovery else 706)*scale,334*scale,48*scale)
+            assert p.locator('#contact-background').get_attribute('inert') is not None
+        draw('contactConfirm',contacts=names,nickname=names[1],operation='remove',remainingMs=8000);contact_sheet();assert p.locator('#contact-sheet-primary').inner_text()=='Удалить';assert p.locator('#contact-sheet-target .contact-name').inner_text()==names[1];shot('contacts-remove');p.locator('#contact-sheet-cancel').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactCancel']
+        draw('contactConfirm',contacts=[],nickname=names[0],operation='add',remainingMs=8000);contact_sheet();assert p.locator('#contact-sheet-primary').inner_text()=='Добавить';shot('contacts-add');p.locator('#contact-sheet-primary').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactApply']
+        draw('contactPending');assert p.locator('#contact-main-action').is_disabled();assert p.locator('#contacts-back').is_disabled();assert p.locator('#home-button').is_disabled();shot('contacts-pending')
+        draw('contactRecovery',reason='stale',contacts=names,remainingMs=8000);contact_sheet(True);assert p.locator('#contact-sheet-primary').inner_text()=='Обновить';shot('contacts-stale')
+        draw('contactRecovery',reason='unknown',contacts=names,remainingMs=8000);contact_sheet(True);shot('contacts-unknown');p.locator('#contact-sheet-primary').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'contactRefresh']
+        draw('contactsError');assert p.locator('#contact-notice-title').inner_text()=='Не удалось загрузить';shot('contacts-error')
+        draw('contactUnavailable');assert p.locator('#contact-notice-title').inner_text()=='Не удалось изменить список';shot('contacts-unavailable')
+        draw('contacts',contacts=[names[0]],remainingMs=8000);assert p.locator('#contacts-list .contact-name').all_inner_texts()==[names[0]];shot('contacts-refreshed')
         p.evaluate("g=>handlers['regal:phoneUI:hide'](g)",GEN);assert p.locator('#phone').is_hidden();assert not errors,errors;p.close()
     br.close()
 print('phone matrix OK:',OUT)

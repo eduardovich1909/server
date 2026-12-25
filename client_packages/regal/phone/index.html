@@ -13,7 +13,7 @@
                 <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconMessages.svg" />
               </div>
               <span>Сообщения</span></button>
-<button type="button" class="app" disabled aria-disabled="true" aria-label="Контакты — недоступно">
+<button type="button" class="app" id="open-contacts" disabled aria-disabled="true" aria-label="Контакты — недоступно">
               <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:326" data-name="Modern icon / contacts">
                 <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconContacts.svg" />
               </div>
@@ -227,5 +227,18 @@
 <button id="messages-more" hidden>Ранее</button><button id="messages-refresh" hidden>Обновить</button>
 <div id="messages-tools" hidden><button disabled aria-label="Поиск недоступен"><img alt="" src="assets/messages-search.svg">Поиск</button><button disabled aria-label="Новый получатель недоступен"><img alt="" src="assets/messages-compose.svg"></button></div>
 <div id="message-composer" hidden><span>Сообщение</span><button disabled>Отправить</button></div>
+</section>
+<section id="contacts-app" hidden aria-label="Контакты">
+<div id="contact-background">
+<header class="contacts-header"><button id="contacts-back" aria-label="Назад"><img alt="" src="assets/contacts-back.svg"></button><h1>Контакты</h1><button id="contacts-plus" aria-label="Добавление контакта" hidden><img alt="" src="assets/contacts-plus.svg"></button></header>
+<div id="contact-own" hidden><span class="thread-avatar"><img alt="" src="assets/contacts-avatar.svg"></span><span id="contact-own-label">Моя карточка недоступна</span></div>
+<input id="contacts-search" type="search" maxlength="96" autocomplete="off" spellcheck="false" placeholder="Поиск по сохранённым" aria-label="Поиск по сохранённым" hidden>
+<p id="contact-search-help" hidden>Только в вашей адресной книге</p>
+<div id="contacts-list" hidden></div>
+<div id="contact-notice" role="status" hidden><h2 id="contact-notice-title"></h2><p id="contact-notice-copy"></p></div>
+<button id="contact-main-action" hidden></button>
+</div>
+<div id="contact-dim" hidden></div>
+<div id="contact-sheet" role="dialog" aria-modal="true" aria-labelledby="contact-sheet-title" hidden><div class="contact-handle"></div><h2 id="contact-sheet-title"></h2><p id="contact-sheet-copy"></p><div id="contact-sheet-target" hidden></div><button id="contact-sheet-primary"></button><button id="contact-sheet-cancel">Отмена</button></div>
 </section>
 <button class="home-indicator" id="home-button" aria-label="Домой"><span></span></button></div></main></body></html>

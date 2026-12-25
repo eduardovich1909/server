@@ -175,6 +175,36 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
       assert.equal(await readCash(a.connection,hostOwner.owner,hostOwner.characterId),'0');
     }finally{host.dispose();}
     assert.equal(handlers.size,0);
+    const term=require('../packages/rp/economy/fleeca-term-deposits');
+    const termConnection=connect(url,conf);
+    try{
+      const other=await termConnection.store();
+      await Promise.all([term.prepareTermDeposits(a.connection),term.prepareTermDeposits(other.connection)]);
+      const rule={minPrincipal:'5',maxPrincipal:'20',durationTicks:'30',rateNumerator:'1',rateDenominator:'10',rateBasis:'simple-at-maturity',rounding:'floor'};
+      const termPolicy=term.createTermDepositPolicy({version:'fixture-term',timeBasis:'fixture-clock',fundingSource:'bank-account',tiers:{start:rule,growth:rule,capital:rule}});
+      const termInput={...guard,accountNumber:'4',operationKey:'bank:term:'+'a'.repeat(32),tier:'start',principal:'10',timeBasis:'fixture-clock',observedTick:'100'};
+      const quote=term.quoteTermDeposit(termPolicy,termInput),clock=()=>({timeBasis:'fixture-clock',tick:'100'});
+      assert.equal((await b.readAccount(a.connection,guard)).balance,'24');
+      const dup=await Promise.all([term.placeTermDepositAt(a.connection,termPolicy,quote,()=>true,clock),
+        term.placeTermDepositAt(other.connection,termPolicy,quote,()=>true,clock)]);
+      assert.deepEqual(dup.map(v=>v.code).sort(),['applied','replayed']);
+      assert.deepEqual(dup[0].receipt,dup[1].receipt);
+      assert.equal((await term.readTermDepositReceipt(other.connection,guard,quote.operationKey)).maturityTick,'130');
+      assert.equal(await term.readTermDepositReceipt(other.connection,alice,quote.operationKey),null);
+      assert.equal((await b.readAccount(a.connection,guard)).balance,'14');
+      let live=true;
+      const revoked={tx:fn=>a.connection.tx(t=>fn({query:async(sql,args)=>{
+        const row=await t.query(sql,args);
+        if(sql.startsWith('UPDATE regal_bank_accounts SET balance='))live=false;return row;
+      }}))};
+      const second=term.quoteTermDeposit(termPolicy,{...termInput,operationKey:'bank:term:'+'b'.repeat(32),principal:'5'});
+      assert.equal((await term.placeTermDepositAt(revoked,termPolicy,second,()=>live,clock)).code,'denied');
+      assert.equal(await term.readTermDepositReceipt(other.connection,guard,second.operationKey),null);
+      assert.equal((await b.readAccount(a.connection,guard)).balance,'14');
+      assert.equal(await readCash(a.connection,guard.owner,guard.characterId),'73');
+      assert.equal((await a.connection.query('SELECT sum(principal)::text AS p FROM regal_bank_term_deposits')).rows[0].p,'10');
+    }finally{await termConnection.close();}
+
 
 
 

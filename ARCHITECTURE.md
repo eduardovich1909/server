@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Четырнадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): 101 immutable explicit term-deposit policy/receipt, guarded exact principal-held debit, no payout/return or actual terms/card/clock. [Vehicles](packages/rp/vehicles/README.md): 102 append-only accepted permanent native observation history, ownership/catalog chain CAS and exact recovery, explicitly not current installed authority; composite FK RESTRICT requires future retention strategy before transfer/activation. [Phone](packages/rp/phone/README.md): scoped Contacts B presenter, local saved search, observed-row remove CAS and trusted host-only thread add, locked pending and read-only stale/unknown refresh. No production boot, activation or native claims.
+
 ## Тринадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): migration 98 durable original pre-debit opening intent and exact owner/receipt reconciliation, immutable pending/settled/released, bounded pending budget; absent receipt stays unknown, not retry. [Vehicles](packages/rp/vehicles/README.md): explicit digest-bound model/slot/option catalog and actual selected owner/garage driver, accepted installed revision, nonredeemable exact read/estimate. [Phone](packages/rp/phone/README.md): existing private presenter adds trusted own thread/history views and exact latest-message unread marker; no automatic acknowledgement or enabled compose/send. No native installation/activation/boot changes.

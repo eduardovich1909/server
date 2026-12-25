@@ -1,5 +1,14 @@
 # Regal RP: точка продолжения
 
+## 26.12 04:00: четырнадцатая параллельная интеграция
+
+- **Fleeca**: migration 101 closed Start/Growth/Capital principal escrow, immutable explicit limits/duration ticks/rate rational/basis/rounding and selected funding source, exact maturity, trusted current card/site/consent/time guard at each SQL; scoped paid issuance + account lock, atomic principal held receipt and bank debit, exact replay/rollback/unknown read receipt. No actual approved rates/time/card/funding terms, interest calculation, redemption or production caller. Next complete principal return/interest policy and exact matured settlement only with verified terms, keep unactivated.
+- **Транспорт**: migration 102 closed immutable historical Customs observation chain, actual owned vehicle/model/character scope and catalog version/digest, accepted complete permanent native observation and distinct verification callback, CAS/ABA protection, exact scope and read-only recovery. Historical projection current:false, no native provider/setter/payment/installation/preview. Composite RESTRICT prevents changing ownership/model/deleting an observed vehicle; future transfer/lifecycle retention policy must be explicitly resolved before activation. Next native permanent proof/installed-state authority or independent verified transport slice.
+- **Телефон**: approved Contacts B in same private shell/Garage/Messages lifecycle, actual own address book, local saved-name search and original observed row index, explicit confirmation/removal CAS; trusted host-only observed thread handoff for add, not browser event/public lookup. Pending locked; stale/unknown historical dim 8s then cleared, read-only refresh and fresh snapshot after proven mutation, no automatic replay. No native initiation/UI public access/call/number/SIM. Next verified native focus/display and message compose/send or safe Contacts lifecycle.
+- **Дизайн**: approved Contacts B read-only edge audit, new private implementation compared against exact source; actual browser review pending. Fleeca choice independent, original designs preserved.
+
+Migrations 101/102 only (103 unused). No production data or actual GTA.
+
 ## 26.12 03:00: тринадцатая параллельная интеграция
 
 - **Fleeca**: migration 98 durable pre-debit opening intent, exact selected owner/character/key/branch/tariff/version/fee, one pending actor and bounded 64 pending, immutable history; fresh reservation-only attempt token. Existing paid domain blocks any pending mismatched/no token; positive exact linked card/account/cash receipt settles; absence/error stays unknown across independent process/event bus; only original trusted definitive refusal with no linked money/account releases. Private async issue, pending discovery and recovery. No expiry or automatic retry, no actual tariff/card/clock/site authority. Next operator policy verification and safe separately trusted resolution of absent receipts.
