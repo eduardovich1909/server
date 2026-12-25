@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "testing",
+  "phase": "reviewing",
   "task": "Нативный клиент баланса",
-  "detail": "Подтверждённое чтение в HUD, тесты интеграции пройдены",
-  "updatedAt": "2026-12-25T01:03:52.282Z"
+  "detail": "PR №109: 527 тестов прошли, ожидается CI",
+  "updatedAt": "2026-12-25T01:06:19.770Z"
 }
