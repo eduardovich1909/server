@@ -1,5 +1,6 @@
 'use strict';
 const {randomBytes}=require('crypto');
+const {isMessageText,isMessageKey}=require('./messages');
 const TTL=8000;
 const object=v=>v!==null&&typeof v==='object';
 const clock=()=>Number(process.hrtime.bigint()/1000000n);
@@ -14,12 +15,13 @@ const dto=r=>Object.freeze({model:r.model,label:r.label,registryState:r.registry
 function createGaragePresenter({host,player,current,emit,now=clock}={}){
   if(!object(player)||[current,emit,now].some(f=>typeof f!=='function')||!host||['open','close','openGarage','refreshGarage','leaveGarage','nextGaragePage','inspectGarageRow'].some(k=>typeof host[k]!=='function'))throw TypeError('Invalid phone presenter');
   const messagesEnabled=['openMessageThreads','olderThreads','leaveThreads','targetFromThread','select','read','older','leave'].every(k=>typeof host[k]==='function');let threads=null,threadPage=null,conversation=null,ticket=null,nickname=null,hasOlder=false;
+  const senderEnabled=messagesEnabled&&['issueMessage','sendMessage','recoverMessage'].every(k=>typeof host[k]==='function');let dialogueRows=[],latestDialogue=false,sendAttempt=null,refreshDialogue=false,sendRejected=false;
   const contactsEnabled=['openContacts','leaveContacts','refreshContacts','offerRemove','offerAdd','applyContact'].every(k=>typeof host[k]==='function');let book=null,bookPage=null,contactIntent=null;
   const contactKinds=['contacts','contactsLoading','contactsError','contactConfirm','contactPending','contactRecovery','contactUnavailable','contactNoTarget'];
   const generation=randomBytes(16).toString('hex');let active=true,started=false,handle=null,garage=null,page=null,state=null,seq=0,busy=false,last=0,expires=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-TTL)return null;last=t;return t;}catch(_){return null;}}
   function live(){try{return active&&current()===true&&time()!==null;}catch(_){return false;}}
-  function invalidate(){if(!active)return;active=false;page=null;state=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
+  function invalidate(){if(!active)return;active=false;page=null;state=null;dialogueRows=[];sendAttempt=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
   function publish(kind,fields={}){if(!live()){invalidate();return false;}state=Object.freeze({kind,seq:++seq,...fields});try{emit('state',generation,state);return true;}catch(_){invalidate();return false;}}
   async function start(){if(started||!live())return false;started=true;let result;try{result=await host.open(player);}catch(_){invalidate();return false;}
     if(!result||result.code!=='opened'){invalidate();return false;}if(!live()){try{host.close(player,result.handle);}catch(_){}invalidate();return false;}
@@ -29,27 +31,68 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     garage=result.garage;page={snapshot:result.snapshot,rows:result.vehicles.map(r=>Object.freeze({row:r.row,model:r.model,label:r.label,registryState:r.registryState})),hasMore:result.hasMore};
     expires=time()+TTL;return publish('list',{vehicles:Object.freeze(page.rows.map(dto)),hasMore:page.hasMore,remainingMs:TTL});}
   function home(){return publish('home',{...(messagesEnabled?{messagesEnabled:true}:{}),...(contactsEnabled?{contactsEnabled:true}:{})});}
-  function clearMessages(){if(conversation)host.leave(player,conversation);else if(threads)host.leaveThreads(player,threads);threads=null;threadPage=null;conversation=null;ticket=null;nickname=null;hasOlder=false;}
+  function clearMessages(){if(conversation)host.leave(player,conversation);else if(threads)host.leaveThreads(player,threads);threads=null;threadPage=null;conversation=null;ticket=null;nickname=null;hasOlder=false;dialogueRows=[];latestDialogue=false;sendAttempt=null;refreshDialogue=false;sendRejected=false;}
   function messageError(){clearMessages();expires=0;return publish('messagesError');}
   function acceptThreads(r){if(!live()){invalidate();return false;}if(r?.code!=='threads'||!object(r.list)||!object(r.snapshot)||!Array.isArray(r.conversations)||r.conversations.length>25||typeof r.hasOlder!=='boolean'||!r.conversations.every(c=>object(c.row)&&validNickname(c.nickname)&&validMessage(c.message)&&[true,false,null].includes(c.unread)))return messageError();
-    threads=r.list;threadPage={snapshot:r.snapshot,rows:r.conversations.map(c=>({row:c.row,nickname:c.nickname})),hasOlder:r.hasOlder};expires=time()+TTL;return publish('threads',{threads:Object.freeze(r.conversations.map(c=>Object.freeze({nickname:c.nickname,...messageDto(c.message),unread:c.unread}))),hasOlder:r.hasOlder,remainingMs:TTL});}
-  function acceptDialogue(r){if(!live()){invalidate();return false;}if(r?.code!=='view'||!object(r.ticket)||!Array.isArray(r.messages)||r.messages.length>25||!r.messages.every(validMessage)||typeof r.hasOlder!=='boolean')return messageError();ticket=r.ticket;hasOlder=r.hasOlder;expires=time()+TTL;return publish('dialogue',{nickname,messages:Object.freeze(r.messages.map(messageDto)),hasOlder,remainingMs:TTL});}
-  async function messageAction(name,args,kind){
+    threads=r.list;threadPage={snapshot:r.snapshot,rows:r.conversations.map(c=>({row:c.row,nickname:c.nickname})),hasOlder:r.hasOlder};expires=time()+TTL;return publish('threads',{threads:Object.freeze(r.conversations.map(c=>Object.freeze({nickname:c.nickname,...messageDto(c.message),unread:c.unread}))),hasOlder:r.hasOlder,remainingMs:TTL,...(senderEnabled?{composeEnabled:true}:{})});}
+  function dialogueDto(){return Object.freeze(dialogueRows.map(messageDto));}
+  function publishDialogue(){return publish('dialogue',{nickname,messages:dialogueDto(),hasOlder,remainingMs:Math.max(1,expires-time()),...(senderEnabled&&latestDialogue?{sendEnabled:true}:{}),...(refreshDialogue?{refreshEnabled:true}:{}),...(sendRejected?{sendRejected:true}:{})});}
+  function acceptDialogue(r,latest=true,compose=false){if(!live()){invalidate();return false;}if(r?.code!=='view'||!object(r.ticket)||!Array.isArray(r.messages)||r.messages.length>25||!r.messages.every(validMessage)||typeof r.hasOlder!=='boolean')return messageError();
+    ticket=r.ticket;hasOlder=r.hasOlder;dialogueRows=r.messages.map(m=>Object.freeze({id:m.id,...messageDto(m)}));latestDialogue=latest;refreshDialogue=!latest;sendRejected=false;expires=time()+TTL;
+    return compose?publish('compose',{nickname,sendEnabled:senderEnabled,remainingMs:TTL}):publishDialogue();}
+  function attemptState(kind,checking=false){if(!live()){invalidate();return false;}if(time()>=expires)dialogueRows=[];return publish(kind,{nickname,messages:dialogueDto(),draft:sendAttempt.text,remainingMs:Math.max(1,expires-time()),...(checking?{checking:true}:{})});}
+  function acceptReceipt(result,expected){if(!live()){invalidate();return false;}
+    const r=result?.receipt,record={id:r?.id,text:sendAttempt.text,timestamp:r?.timestamp,direction:'outgoing'};
+    if(!expected.includes(result?.code)||typeof record.id!=='string'||!/^[1-9][0-9]{0,18}$/.test(record.id)||!validMessage(record))return false;
+    if(time()>=expires)dialogueRows=[];
+    dialogueRows=[Object.freeze(record),...dialogueRows.filter(m=>m.id!==record.id)].slice(0,25);
+    // Receipt confirms this message only, never delivery/read or a complete
+    // latest list. A separate read refresh replaces the bounded projection.
+    sendAttempt=null;ticket=null;hasOlder=false;latestDialogue=true;refreshDialogue=true;sendRejected=false;expires=time()+TTL;return publishDialogue();
+  }
+  async function sendAction(text){if(!senderEnabled||!conversation||!latestDialogue||sendAttempt||!isMessageText(text)||time()>=expires)return false;
+    busy=true;try{const issued=host.issueMessage(player,conversation,text);if(!live()){invalidate();return false;}if(issued?.code!=='issued'||!isMessageKey(issued.operationKey)){refreshDialogue=true;latestDialogue=false;sendRejected=true;return publishDialogue();}
+      sendAttempt=Object.freeze({key:issued.operationKey,text});
+      if(!attemptState('dialoguePending')||!live())return false;
+      const result=await host.sendMessage(player,conversation,sendAttempt.key);if(!live()){invalidate();return false;}
+      if(['persisted','replayed'].includes(result?.code)){if(acceptReceipt(result,['persisted','replayed']))return true;return active?attemptState('dialogueUnknown'):false;}
+      if(!['denied','invalid','unavailable','conflict','rate','busy'].includes(result?.code))return attemptState('dialogueUnknown');
+      // Definite refusal is not an invitation to replay; read again before a
+      // new explicitly entered text. Do not present a green unconfirmed bubble.
+      sendAttempt=null;latestDialogue=false;refreshDialogue=true;sendRejected=true;return publishDialogue();
+    }catch(_){return active?(sendAttempt?attemptState('dialogueUnknown'):messageError()):false;}finally{busy=false;}}
+  async function recoverAction(){if(!sendAttempt||!conversation)return false;busy=true;
+    try{if(!attemptState('dialoguePending',true)||!live())return false;
+      const result=await host.recoverMessage(player,conversation,sendAttempt.key,sendAttempt.text);if(!live()){invalidate();return false;}
+      if(result?.code==='settled'&&acceptReceipt(result,['settled']))return true;
+      return active?attemptState('dialogueUnknown'):false;
+    }catch(_){return active?attemptState('dialogueUnknown'):false;}finally{busy=false;}}
+  async function messageAction(name,args,kind,compose=false){
+    if(kind==='dialogueUnknown'||kind==='dialoguePending')return kind==='dialogueUnknown'&&name==='recoverMessage'&&!args.length?recoverAction():false;
+    if(name==='sendMessage'&&['dialogue','compose'].includes(kind)&&args.length===1)return sendAction(args[0]);
+    if(name==='compose'&&kind==='threads'&&!args.length&&senderEnabled){clearMessages();expires=time()+TTL;return publish('compose',{nickname:null,sendEnabled:false,remainingMs:TTL});}
     if((name==='home'||name==='back')&&!args.length&&['threads','messagesError'].includes(kind)){clearMessages();return home();}
-    if(name==='home'&&kind==='dialogue'&&!args.length){clearMessages();return home();}
-    const open=(name==='messages'&&kind==='home'||name==='messagesRefresh'&&['threads','messagesError'].includes(kind)||name==='back'&&kind==='dialogue')&&!args.length;
+    if(name==='home'&&['dialogue','compose'].includes(kind)&&!args.length){clearMessages();return home();}
+    const open=(name==='messages'&&kind==='home'||name==='messagesRefresh'&&['threads','messagesError'].includes(kind)||name==='back'&&['dialogue','compose'].includes(kind))&&!args.length;
     const next=name==='olderThreads'&&kind==='threads'&&!args.length&&threadPage?.hasOlder;
     const select=name==='thread'&&kind==='threads'&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&args[0]<threadPage?.rows.length;
     const older=name==='olderMessages'&&kind==='dialogue'&&!args.length&&hasOlder;
-    if(!open&&!next&&!select&&!older)return false;
-    busy=true;publish('messagesLoading');
+    const refresh=name==='dialogueRefresh'&&kind==='dialogue'&&!args.length&&conversation&&refreshDialogue;
+    if(!open&&!next&&!select&&!older&&!refresh)return false;
+    busy=true;if(!publish('messagesLoading')){busy=false;return false;}
     try{if(open){clearMessages();return acceptThreads(await host.openMessageThreads(player,handle));}
       if(next)return acceptThreads(await host.olderThreads(player,threads,threadPage.snapshot));
-      if(older)return acceptDialogue(await host.older(player,conversation,ticket));
+      if(older)return acceptDialogue(await host.older(player,conversation,ticket),false);
+      if(refresh)return acceptDialogue(await host.read(player,conversation));
       const row=threadPage.rows[args[0]],cap=host.targetFromThread(player,threads,threadPage.snapshot,row.row);if(cap?.code!=='target'||!live())return messageError();
       const selected=await host.select(player,handle,cap.target);if(!live()){invalidate();return false;}if(selected?.code!=='selected'||!object(selected.conversation)||!validNickname(selected.contact?.nickname))return messageError();
-      threads=null;threadPage=null;conversation=selected.conversation;nickname=selected.contact.nickname;return acceptDialogue(await host.read(player,conversation));
+      threads=null;threadPage=null;conversation=selected.conversation;nickname=selected.contact.nickname;return acceptDialogue(await host.read(player,conversation),true,compose);
     }catch(_){return active?messageError():false;}finally{busy=false;}
+  }
+  // Exact server-owned observed thread handoff only; not a browser action.
+  async function composeFromThread(g,s,index){if(!live()){invalidate();return false;}
+    if(!senderEnabled||!handle||busy||g!==generation||state?.seq!==s||state.kind!=='threads'||time()>=expires||!Number.isInteger(index)||index<0||index>=threadPage.rows.length)return false;
+    return messageAction('thread',[index],'threads',true);
   }
   function clearContacts(){if(book)host.leaveContacts(player,book);book=null;bookPage=null;contactIntent=null;}
   function contactError(kind='contactsError'){bookPage=null;contactIntent=null;expires=0;return publish(kind);}
@@ -93,14 +136,14 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
       if(!publish('contactsLoading'))return false;if(!acceptBook(await host.refreshContacts(player,book)))return false;return publishBook();
     }catch(_){if(!active)return false;return apply?recovery('unknown',Object.freeze([])):contactError();}finally{busy=false;}
   }
-  function pulse(){if(!live()){invalidate();return false;}if(state&&['list','detail'].includes(state.kind)&&time()>=expires)error();if(state&&['threads','dialogue'].includes(state.kind)&&time()>=expires)messageError();if(state&&['contacts','contactConfirm'].includes(state.kind)&&time()>=expires)contactError('contactUnavailable');if(state?.kind==='contactRecovery'&&state.contacts.length&&time()>=expires)recovery(state.reason,Object.freeze([]));return true;}
+  function pulse(){if(!live()){invalidate();return false;}if(state&&['list','detail'].includes(state.kind)&&time()>=expires)error();if(state&&['threads','dialogue','compose'].includes(state.kind)&&time()>=expires)messageError();if(state?.kind==='dialogueUnknown'&&dialogueRows.length&&time()>=expires){dialogueRows=[];attemptState('dialogueUnknown');}if(state&&['contacts','contactConfirm'].includes(state.kind)&&time()>=expires)contactError('contactUnavailable');if(state?.kind==='contactRecovery'&&state.contacts.length&&time()>=expires)recovery(state.reason,Object.freeze([]));return true;}
   async function action(g,s,name,...args){if(!live()){invalidate();return false;}if(!handle||g!==generation||!state||s!==state.seq||typeof name!=='string')return false;
     if(name==='close'&&!args.length){invalidate();return true;}
     if(busy)return false;
     if(['list','detail'].includes(state.kind)&&time()>=expires&&name!=='refresh'&&name!=='close'){error();return false;}
     if(name==='unlock'&&state.kind==='lock'&&!args.length)return home();
     if(contactsEnabled&&(name==='contacts'&&state.kind==='home'||contactKinds.includes(state.kind)))return contactAction(name,args,state.kind);
-    if(messagesEnabled&&(name==='messages'&&state.kind==='home'||['threads','dialogue','messagesError','messagesLoading'].includes(state.kind))){if(['threads','dialogue'].includes(state.kind)&&time()>=expires){messageError();return false;}return messageAction(name,args,state.kind);}
+    if(messagesEnabled&&(name==='messages'&&state.kind==='home'||['threads','dialogue','compose','dialoguePending','dialogueUnknown','messagesError','messagesLoading'].includes(state.kind))){if(['threads','dialogue','compose'].includes(state.kind)&&time()>=expires){messageError();return false;}return messageAction(name,args,state.kind);}
     if((name==='home'||name==='back')&&!args.length&&['list','error','home'].includes(state.kind)){
       if(garage)host.leaveGarage(player,garage);garage=null;page=null;return home();}
     const kind=state.kind;
@@ -116,6 +159,6 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     const snapshot=page?.snapshot;busy=true;publish('loading');
     try{const result=await (open||!garage?host.openGarage(player,handle):next?host.nextGaragePage(player,garage,snapshot):host.refreshGarage(player,garage));return accept(result);}
     catch(_){return active?error():false;}finally{busy=false;}}
-  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread});
+  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread,composeFromThread});
 }
 module.exports={createGaragePresenter};

@@ -110,3 +110,16 @@ test('Messages A preview proves unread for matching latest row only and never ma
  const marked=await r.markSeenAt(c,{...a,peerPhoneId:id(2),messageId:id1},()=>true);assert.ok(['advanced','unchanged'].includes(marked.code));
  page=await l.openMessageThreads(pa,opened.handle);assert.equal(page.conversations[0].unread,false);
 });
+
+test('private compose and receipt recovery through actual PGlite lifecycle, exact Cyrillic LF and no read ACK',async t=>{
+ const {c,a,b,pa,contexts,config,tick}=await fixture(t);await m.sendMessage(c,send(b,1,1));
+ let lose=false;const db={query:c.query,tx:async f=>{const out=await c.tx(f);if(lose){lose=false;throw Error('lost response after commit');}return out;}};
+ const host=factory()({...config,db}),events=[];const v=require('../packages/rp/phone/garage-presenter').createGaragePresenter({host,player:pa,current:()=>contexts.get(pa).allowed,now:config.now,emit:(...args)=>events.push(args)});
+ await v.start();const gen=events[0][1],state=()=>events.filter(e=>e[0]==='state').at(-1)[2],act=(name,...args)=>v.action(gen,state().seq,name,...args);
+ await act('unlock');await act('messages');assert.equal(await act('composeFromThread',0),false);await v.composeFromThread(gen,state().seq,0);assert.equal(state().kind,'compose');assert.equal(state().nickname,'Борис Денисов');
+ const text='Привет, мир!\n'+'Ж'.repeat(1000);assert.equal(m.isMessageText(text),true);assert.equal(await act('sendMessage',text+'Ж'.repeat(30)),false);
+ lose=true;await act('sendMessage',text);assert.equal(state().kind,'dialogueUnknown');assert.equal((await m.listHistory(c,b,id(1))).messages[0].text,text);assert.equal(await act('sendMessage',text),false);
+ await act('recoverMessage');assert.equal(state().kind,'dialogue');assert.equal(state().messages[0].text,text);assert.equal(state().messages[0].direction,'outgoing');assert.equal((await m.listHistory(c,b,id(1))).messages.filter(x=>x.text===text).length,1);assert.equal((await r.readUnread(c,a,id(2))).unreadCount,1);
+ tick(1000);await act('sendMessage','Ещё одно');assert.equal(state().messages[0].text,'Ещё одно');assert.equal((await m.listHistory(c,b,id(1))).messages.filter(x=>x.text==='Ещё одно').length,1);
+ contexts.get(pa).allowed=false;assert.equal(v.pulse(),false);assert.equal(events.at(-1)[0],'hide');
+});

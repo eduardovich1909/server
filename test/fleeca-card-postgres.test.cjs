@@ -203,6 +203,30 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
       assert.equal((await b.readAccount(a.connection,guard)).balance,'14');
       assert.equal(await readCash(a.connection,guard.owner,guard.characterId),'73');
       assert.equal((await a.connection.query('SELECT sum(principal)::text AS p FROM regal_bank_term_deposits')).rows[0].p,'10');
+      await Promise.all([term.prepareMaturePrincipalReturns(a.connection),term.prepareMaturePrincipalReturns(other.connection)]);
+      const matureInput={...guard,accountNumber:'4',depositKey:quote.operationKey,operationKey:'bank:mature:'+'a'.repeat(32),
+        settlementMode:'principal-only-interest-pending',timeBasis:'fixture-clock',observedTick:'130'};
+      const matureClock=()=>({timeBasis:'fixture-clock',tick:'130'});
+      assert.equal(await term.quoteMaturePrincipalReturn(a.connection,termPolicy,{...matureInput,observedTick:'129'}),null);
+      const firstReturn=await term.quoteMaturePrincipalReturn(a.connection,termPolicy,matureInput);
+      assert.equal(firstReturn.interestEstimate,'1');assert.equal(firstReturn.bankCredit,'10');
+      live=true;
+      assert.equal((await term.returnMaturePrincipalAt(revoked,termPolicy,firstReturn,()=>live,matureClock)).code,'denied');
+      assert.equal(await term.readMaturePrincipalReceipt(other.connection,guard,firstReturn.operationKey),null);
+      assert.equal((await b.readAccount(a.connection,guard)).balance,'14');
+      const competing=await term.quoteMaturePrincipalReturn(other.connection,termPolicy,{...matureInput,operationKey:'bank:mature:'+'b'.repeat(32)});
+      const returns=await Promise.all([term.returnMaturePrincipalAt(a.connection,termPolicy,firstReturn,()=>true,matureClock),
+        term.returnMaturePrincipalAt(other.connection,termPolicy,competing,()=>true,matureClock)]);
+      assert.deepEqual(returns.map(v=>v.code).sort(),['already_returned','applied']);
+      const winner=returns[0].code==='applied'?firstReturn:competing;
+      const exactReturn=await term.readMaturePrincipalReceipt(other.connection,guard,winner.operationKey);
+      assert.equal(exactReturn.interestSettlement,'unsettled');assert.equal(exactReturn.bankAfter,'24');
+      assert.deepEqual(await term.returnMaturePrincipalAt(a.connection,termPolicy,winner,()=>true,matureClock),{code:'replayed',receipt:exactReturn});
+      assert.equal(await term.readMaturePrincipalReceipt(other.connection,alice,winner.operationKey),null);
+      assert.equal((await term.readTermDepositPosition(other.connection,guard,quote.operationKey)).state,'principal-returned-interest-unsettled');
+      assert.equal((await b.readAccount(other.connection,guard)).balance,'24');
+      assert.equal(await readCash(other.connection,guard.owner,guard.characterId),'73');
+
     }finally{await termConnection.close();}
 
 

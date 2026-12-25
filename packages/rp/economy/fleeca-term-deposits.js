@@ -107,4 +107,115 @@ async function placeTermDepositAt(c,policy,q,current,readTime){
     return live()?result:{code:'unknown'};
   }catch(err){if(err===revoked)return {code:'denied'};if(err===rollback)return refusal;return {code:'unknown'};}
 }
-module.exports={createTermDepositPolicy,quoteTermDeposit,prepareTermDeposits,placeTermDepositAt,readTermDepositReceipt};
+// The immutable receipt proves held principal and the candidate's exact
+// interest arithmetic, NOT a verified source of new interest money. Only
+// principal return is supported; interest remains explicitly unsettled.
+const returnQuotes=new WeakMap();
+const returnKey=v=>typeof v==='string'&&/^bank:mature:[0-9a-f]{32}$/.test(v)&&!/\s/.test(v);
+const returnMode='principal-only-interest-pending';
+async function prepareMaturePrincipalReturns(c){
+  await prepareTermDeposits(c);
+  const sql=fs.readFileSync(path.join(__dirname,'104_fleeca_term_principal_returns.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=104')).rows.length)return;
+    for(const stmt of sql.split('-- statement').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(104)');
+  });
+}
+async function ownedEscrow(c,p,k){
+  return (await c.query('SELECT '+columns+',m.manifest FROM regal_bank_term_deposits d '+
+    'JOIN regal_bank_term_deposit_policies m ON m.version=d.policy_version AND m.time_basis=d.time_basis '+
+    'JOIN regal_bank_accounts a ON a.account_number=d.account_number AND a.character_id=d.character_id '+
+    'JOIN regal_characters ch ON ch.id=d.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND d.operation_key=$3',
+    [p.owner,p.characterId,k])).rows[0];
+}
+function interestEstimate(row){
+  const n=BigInt(row.principal)*BigInt(row.rateNumerator),den=BigInt(row.rateDenominator),rem=n%den;
+  const up=row.rounding==='ceil'?rem!==0n:row.rounding==='half-up'?2n*rem>=den:false;
+  return (n/den+(up?1n:0n)).toString();
+}
+async function quoteMaturePrincipalReturn(c,policy,input){
+  if(!policies.has(policy)||!identity(input)||!integer(input.accountNumber,LONG)||!key(input.depositKey)||
+    !returnKey(input.operationKey)||input.settlementMode!==returnMode||input.timeBasis!==policy.timeBasis||!tick(input.observedTick))return null;
+  const p={owner:input.owner,characterId:input.characterId,accountNumber:input.accountNumber,depositKey:input.depositKey,
+    operationKey:input.operationKey,observedTick:input.observedTick};
+  const row=await ownedEscrow(c,p,p.depositKey);
+  if(!row||row.accountNumber!==p.accountNumber||row.manifest!==JSON.stringify(policy)||row.timeBasis!==policy.timeBasis||
+    BigInt(p.observedTick)<BigInt(row.maturityTick))return null;
+  const q=Object.freeze({...p,policyVersion:row.policyVersion,timeBasis:row.timeBasis,maturityTick:row.maturityTick,
+    principal:row.principal,interestEstimate:interestEstimate(row),bankCredit:row.principal,
+    settlementMode:returnMode,interestSettlement:'unsettled'});
+  returnQuotes.set(q,policy);return q;
+}
+const returnColumns='r.operation_key AS "returnOperationKey",r.deposit_key AS "depositKey",r.account_number::text AS "returnAccountNumber",'+
+  'r.character_id::text AS "returnCharacterId",r.return_tick::text AS "returnTick",r.principal::text AS "returnPrincipal",'+
+  'r.interest_estimate::text AS "interestEstimate",r.bank_after::text AS "returnBankAfter"';
+function returnReceipt(row){
+  return {state:'principal-returned-interest-unsettled',operationKey:row.returnOperationKey,depositKey:row.depositKey,
+    accountNumber:row.returnAccountNumber,returnTick:row.returnTick,principal:row.returnPrincipal,bankCredit:row.returnPrincipal,
+    interestEstimate:row.interestEstimate,interestSettlement:'unsettled',bankAfter:row.returnBankAfter};
+}
+function replayReturn(row,q){
+  if(!row||row.returnCharacterId!==q.characterId||row.returnAccountNumber!==q.accountNumber||row.depositKey!==q.depositKey||
+    row.returnOperationKey!==q.operationKey||row.returnTick!==q.observedTick||row.returnPrincipal!==q.principal||
+    row.interestEstimate!==q.interestEstimate)return {code:'conflict'};
+  return {code:'replayed',receipt:returnReceipt(row)};
+}
+async function readMaturePrincipalReceipt(c,p,operationKey){
+  if(!identity(p)||!returnKey(operationKey))return null;
+  const row=(await c.query('SELECT '+returnColumns+' FROM regal_bank_term_principal_returns r JOIN regal_characters ch ON ch.id=r.character_id '+
+    'JOIN regal_bank_accounts a ON a.account_number=r.account_number AND a.character_id=r.character_id '+
+    'WHERE ch.owner_id=$1 AND ch.id=$2 AND r.operation_key=$3',[p.owner,p.characterId,operationKey])).rows[0];
+  return row?returnReceipt(row):null;
+}
+// Original placement receipt remains historical. This one-statement position
+// read proves whether principal is still held; never claims interest paid.
+async function readTermDepositPosition(c,p,operationKey){
+  if(!identity(p)||!key(operationKey))return null;
+  const row=(await c.query('SELECT '+columns+','+returnColumns+' FROM regal_bank_term_deposits d '+
+    'JOIN regal_bank_accounts a ON a.account_number=d.account_number AND a.character_id=d.character_id '+
+    'JOIN regal_characters ch ON ch.id=d.character_id LEFT JOIN regal_bank_term_principal_returns r ON r.deposit_key=d.operation_key '+
+    'AND r.account_number=d.account_number AND r.character_id=d.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND d.operation_key=$3',
+    [p.owner,p.characterId,operationKey])).rows[0];
+  if(!row)return null;
+  return {state:row.returnOperationKey===null?'principal-held':'principal-returned-interest-unsettled',
+    placementReceipt:receipt(row),returnReceipt:row.returnOperationKey===null?null:returnReceipt(row)};
+}
+async function returnMaturePrincipalAt(c,policy,q,current,readTime){
+  if(!policies.has(policy)||returnQuotes.get(q)!==policy||typeof current!=='function'||typeof readTime!=='function')return {code:'invalid'};
+  const revoked=new Error('Mature principal authorization revoked');
+  const manifest=JSON.stringify(policy);
+  function live(){try{const time=readTime();return current(q)===true&&time&&time.timeBasis===q.timeBasis&&time.tick===q.observedTick;}catch(_){return false;}}
+  function check(){if(!live())throw revoked;}
+  try{
+    check();
+    const result=await c.tx(async raw=>{
+      check();
+      const t={query:async(...args)=>{check();const row=await raw.query(...args);check();return row;}};
+      if(!(await t.query('SELECT id FROM regal_characters WHERE owner_id=$1 AND id=$2 FOR UPDATE',[q.owner,q.characterId])).rows[0])return {code:'denied'};
+      const a=(await t.query('SELECT account_number::text AS "accountNumber",balance::text AS balance FROM regal_bank_accounts WHERE character_id=$1 FOR UPDATE',[q.characterId])).rows[0];
+      if(!a||a.accountNumber!==q.accountNumber)return {code:'conflict'};
+      const d=await ownedEscrow(t,q,q.depositKey);
+      if(!d||d.accountNumber!==q.accountNumber||d.manifest!==manifest||d.policyVersion!==q.policyVersion||d.timeBasis!==q.timeBasis||
+        d.maturityTick!==q.maturityTick||d.principal!==q.principal||interestEstimate(d)!==q.interestEstimate||
+        BigInt(q.observedTick)<BigInt(d.maturityTick))return {code:'conflict'};
+      const old=(await t.query('SELECT '+returnColumns+' FROM regal_bank_term_principal_returns r WHERE r.operation_key=$1',[q.operationKey])).rows[0];
+      if(old)return replayReturn(old,q);
+      if((await t.query('SELECT 1 FROM regal_bank_term_principal_returns WHERE deposit_key=$1',[q.depositKey])).rows.length)return {code:'already_returned'};
+      const after=BigInt(a.balance)+BigInt(d.principal);
+      if(after>MAX)return {code:'overflow'};
+      const inserted=(await t.query('INSERT INTO regal_bank_term_principal_returns(operation_key,deposit_key,account_number,character_id,return_tick,principal,interest_estimate,bank_after) '+
+        'VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING operation_key',
+        [q.operationKey,q.depositKey,q.accountNumber,q.characterId,q.observedTick,d.principal,q.interestEstimate,after.toString()])).rows[0];
+      if(!inserted)return replayReturn((await t.query('SELECT '+returnColumns+' FROM regal_bank_term_principal_returns r WHERE r.operation_key=$1',[q.operationKey])).rows[0],q);
+      if(!(await t.query('UPDATE regal_bank_accounts SET balance=$2 WHERE account_number=$1 RETURNING account_number',[q.accountNumber,after.toString()])).rows[0])
+        throw Error('Mature term deposit account lost');
+      check();
+      return {code:'applied',receipt:returnReceipt({returnOperationKey:q.operationKey,depositKey:q.depositKey,returnAccountNumber:q.accountNumber,
+        returnTick:q.observedTick,returnPrincipal:d.principal,interestEstimate:q.interestEstimate,returnBankAfter:after.toString()})};
+    });
+    return live()?result:{code:'unknown'};
+  }catch(err){return err===revoked?{code:'denied'}:{code:'unknown'};}
+}
+module.exports={createTermDepositPolicy,quoteTermDeposit,prepareTermDeposits,placeTermDepositAt,readTermDepositReceipt,prepareMaturePrincipalReturns,quoteMaturePrincipalReturn,returnMaturePrincipalAt,readMaturePrincipalReceipt,readTermDepositPosition};
