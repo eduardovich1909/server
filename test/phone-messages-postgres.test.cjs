@@ -40,6 +40,11 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
   try{
     const c=(await fresh.store()).connection;await m.prepareMessages(c);
     assert.deepEqual(await m.sendMessage(c,send(a,2,1)),{code:'replayed',receipt:first});
+    const {readRelatedTarget}=require('../packages/rp/phone/related-target');
+    assert.deepEqual(await readRelatedTarget(c,a,id(2),'thread'),{phoneId:id(2),nickname:'Борис Денисов'});
+    assert.equal(await readRelatedTarget(c,a,id(2),'contact'),null);
+    assert.equal(await readRelatedTarget(c,alt,id(2),'thread'),null);
+    assert.equal(await readRelatedTarget(c,{...a,owner:'bob'},id(2),'thread'),null);
     const history=await m.listHistory(c,a,id(2));assert.equal(history.messages.length>=4,true);
     assert.deepEqual(history.messages.map(r=>BigInt(r.id)),history.messages.map(r=>BigInt(r.id)).sort((a,b)=>a>b?-1:1));
     assert.deepEqual(await m.listHistory(c,alt,id(2)),{messages:[],nextCursor:null});

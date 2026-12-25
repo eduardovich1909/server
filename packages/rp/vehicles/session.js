@@ -101,7 +101,13 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
       return identity?lifecycle.observeDriver(player,identity):null;
     }catch(_err){return null;}
   }
-  return {showPoint,observeDriver};
+  function observeRefuelDriver(player){
+    try{
+      const identity=typeof getIdentity==='function'?getIdentity(player):null;
+      return identity?lifecycle.observeRefuelDriver(player,identity):null;
+    }catch(_err){return null;}
+  }
+  return {showPoint,observeDriver,observeRefuelDriver};
 }
 
 module.exports={options,install};

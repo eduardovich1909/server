@@ -1,5 +1,17 @@
 # Regal RP: дизайн-система
 
+## Гараж: утверждённые уведомления A (25.12 22:20)
+
+[Final A-only 9 states](https://www.figma.com/design/CApoyT6FdYcz6ui57i1HCP?node-id=14-314), contract 14:763. Inline 14:315 delivery unavailable, 14:370 route unavailable, shared 14:425/470/517/562/607/659/711. Owner selected A under vehicle, B excluded. Exact original six categories/photo card retained; unknown neutral, only actual matching authorized image, no invented routes/delivery/unsupported ownership. Native confirm + fresh snapshot before closing phone; errors leave open, no auto retry.
+
+## Автосалон: новые концепты по просьбе владельца (25.12 22:27–23:01)
+
+Existing [approved original](https://www.figma.com/design/EMtrzyY59Gh0s8m98iEobu?node-id=3-8) and confirm 3:36/active native preview 9:34, 16 states, private CEF kept unchanged. [Majestic official changelog](https://wiki.majestic-rp.ru/ru/changelogs/sborka-3.10678.4827) 16.09.2025 two visually checked native car/compact left menu screenshots; [guide](https://wiki.majestic-rp.ru/ru/posts/avtosalon) 23.09.2026 text. Owner requested new original concept; earlier 2:8/41/84/115 and samples 4:13/50 revised by request. [A2](https://www.figma.com/design/soAgv5LqbEOx4kAnAraddA?node-id=5-16) compact left 380×678, confirm 5:81; [B2](https://www.figma.com/design/soAgv5LqbEOx4kAnAraddA?node-id=5-48) bottom 620×166 selection/right 420×454 details, confirm 5:99. Native scene free, no decorative stripe, Inter red/graphite. Clearly example Blista/Premium Deluxe/$100/$1000 from prior fixture, unknown actual specs/color; no actual card/test-drive/donation or fake model image. Only confirmed native active preview controls and real server purchase; awaiting owner choice.
+
+## LS Customs: доработанные концепты (25.12 22:59)
+
+Reference [Majestic tuning wiki](https://wiki.majestic-rp.ru/ru/posts/tyuning-salon) 24.08.2026 textual category→preview→price→confirm, current LSC image unavailable; historical RedAge/MariaDB audit only design context not current Node implementation. [A2](https://www.figma.com/design/rFddkoAwIqg4NzLrUAIfNS?node-id=3-3) slim left navigation and 5 tech tabs/4 stock levels, right confirm 3:78; [B2](https://www.figma.com/design/rFddkoAwIqg4NzLrUAIfNS?node-id=3-41) horizontal categories/compact lower confirm 3:120. No actual model, part, price, installation or verified native tuning; concept only, central scene reserved for GTA, Inter/red/graphite. Owner requested revisions, no final choice. Preserve old source, supported parts only when actual policy exists.
+
 ## Референсы Majestic RP (решение владельца 25.12 21:15)
 
 Перед каждым существенным новым интерфейсом дизайнер ищет публичные, относящиеся к конкретной задаче референсы Majestic RP. Дата, источник, визуально проверенный факт либо текстовое описание отдельно; не выдавать старые/недоступные кадры за актуальную компоновку. Сравнить иерархию, фокус, UX, читаемость и прозрачность; создать оригинальные 2–3 editable Figma варианта с токенами REGAL, показать референсы и варианты владельцу, дождаться явного выбора. Не копировать бренд/ассеты/точную композицию, не менять утверждённые исходники без указания.

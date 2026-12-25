@@ -1,8 +1,10 @@
 'use strict';
-const {isScope,isPhoneId,readIdentity,lookupContact}=require('./identity');
+const {isScope,isPhoneId,readIdentity}=require('./identity');
 const {createMessageSession}=require('./message-session');
 const {createConversationView}=require('./conversation-view');
 const {listContacts,mutateContactAt}=require('./contacts');
+const {listConversations}=require('./messages');
+const {readRelatedTarget}=require('./related-target');
 const MAX_PENDING=4,MAX_RATE=256,COOLDOWN=1000,READ_TTL=8000,BOOK_TTL=30000;
 const object=p=>p!==null&&typeof p==='object';
 const clock=()=>Number(process.hrtime.bigint()/1000000n);
@@ -10,7 +12,7 @@ const opaque=()=>Object.freeze({});
 // Private host contract only, no event registration. All callbacks must read
 // actual server/native-owned state; hasPresented must be trusted evidence of
 // exact whole-page presentation + explicit acceptance, never a remote flag.
-function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,resolveContactTarget,now=clock}={}){
+function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,now=clock}={}){
   if(!db||typeof db.query!=='function'||typeof db.tx!=='function'||[getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,now].some(f=>typeof f!=='function'))throw TypeError('Invalid phone lifecycle configuration');
   const roots=new WeakMap(),pendingPlayers=new WeakSet(),pendingOwners=new Set(),rates=new Map();let lastTime=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<lastTime||t>Number.MAX_SAFE_INTEGER-BOOK_TTL)return null;lastTime=t;return t;}catch(_){return null;}}
@@ -19,7 +21,7 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     if(!isScope(identity)||!object(generation))return null;
     return {identity,generation,owner:identity.owner,characterId:identity.characterId};
   }catch(_){return null;}}
-  function clear(p,s){if(roots.get(p)!==s)return; s.conversation=null;s.selection=null;s.book=null;messages.invalidate(p);views.invalidate(p);}
+  function clear(p,s){if(roots.get(p)!==s)return; s.conversation=null;s.selection=null;s.book=null;s.threads=null;s.target=null;messages.invalidate(p);views.invalidate(p);}
   function drop(p,s){if(roots.get(p)!==s)return false;clear(p,s);roots.delete(p);return true;}
   function live(p,s){
     if(!s||roots.get(p)!==s)return false;
@@ -49,20 +51,22 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
   }
   function close(p,h){const s=roots.get(p);return !!s&&s.handle===h&&drop(p,s);}
   function leave(p,h){const x=conversation(p,h);if(!x)return false;clear(p,x.s);return true;}
-  async function select(p,h,peer,...extra){
-    if(extra.length||!object(p)||!isPhoneId(peer))return {code:'invalid'};
+  async function select(p,h,target,...extra){
+    if(extra.length||!object(p)||!object(target))return {code:'invalid'};
     const s=phone(p,h);if(!s)return {code:'denied'};
+    const cap=targetFromHandle(p,s,target);if(!cap)return {code:'denied'};
+    const peer=cap.peer;
     // Explicit switch cancels previous conversation even if earlier IO is
     // still in-flight; no completion from that IO may affect the new one.
     clear(p,s);
     const t=time();if(t===null)return {code:'denied'};
     if(busy(p,s.owner))return {code:'busy'};if(!rate(s.owner,'select',t))return {code:'rate'};
     const selection=opaque();s.selection=selection;enter(p,s.owner);
-    try{const found=await lookupContact(db,s,peer),end=time();
-      if(!live(p,s)||s.selection!==selection||end===null||end>=t+READ_TTL)return {code:'denied'};
-      if(found.code!=='ready')return {code:'unavailable'};
+    try{const found=await readRelatedTarget(db,s,peer,cap.source),end=time();
+      if(!live(p,s)||s.selection!==selection||end===null||end>=t+READ_TTL||end>=cap.expiresAt)return {code:'denied'};
+      if(!found)return {code:'unavailable'};
       const c={handle:opaque(),scenario:Object.freeze({peerPhoneId:peer}),page:null};s.conversation=c;
-      return {code:'selected',conversation:c.handle,contact:found.contact};
+      return {code:'selected',conversation:c.handle,contact:found};
     }catch(_){return {code:'unknown'};}finally{leavePending(p,s.owner);}
   }
   async function run(p,x,fn,mutation=false){
@@ -125,21 +129,24 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
       if(!data)return {code:'unavailable'};
       const rows=data.contacts.map(contact=>Object.freeze({row:opaque(),phoneId:contact.phoneId,nickname:contact.nickname}));
       const snap={handle:opaque(),revision:data.revision,rows:Object.freeze(rows),expiresAt:end+BOOK_TTL,intent:null,spent:false};x.b.snapshot=snap;
-      return {code:'book',book:x.b.handle,snapshot:snap.handle,revision:snap.revision,contacts:rows.map(r=>({...r}))};
+      const add=x.b.addTarget;if(add&&end<add.expiresAt)snap.addProof=opaque();
+      return {code:'book',book:x.b.handle,snapshot:snap.handle,revision:snap.revision,contacts:rows.map(r=>({...r})),addProof:snap.addProof||null};
     }catch(_){return {code:'unknown'};}finally{leavePending(p,x.s.owner);}
   }
-  async function openContacts(p,h,...extra){
-    if(extra.length||!object(p))return {code:'invalid'};const s=phone(p,h);if(!s)return {code:'denied'};
+  async function openContacts(p,h,target,...extra){
+    if(extra.length||!object(p)||(target!==undefined&&!object(target)))return {code:'invalid'};const s=phone(p,h);if(!s)return {code:'denied'};
+    const cap=target===undefined?null:targetFromHandle(p,s,target);if(target!==undefined&&(!cap||cap.source!=='thread'))return {code:'denied'};
     clear(p,s);if(busy(p,s.owner))return {code:'busy'};
-    const b={handle:opaque(),snapshot:null};s.book=b;
+    const b={handle:opaque(),snapshot:null,addTarget:cap};s.book=b;
     const result=await readBook(p,{s,b});if(!bookLive(p,{s,b}))return {code:'denied'};if(result.code!=='book'&&s.book===b)s.book=null;return result;
   }
   function leaveContacts(p,h){const x=bookContext(p,h);if(!x)return false;clear(p,x.s);return true;}
-  async function refreshContacts(p,h,...extra){if(extra.length)return {code:'invalid'};const x=bookContext(p,h);return x?readBook(p,x):{code:'denied'};}
+  async function refreshContacts(p,h,...extra){if(extra.length)return {code:'invalid'};const x=bookContext(p,h);if(!x)return {code:'denied'};if(busy(p,x.s.owner))return {code:'busy'};x.b.addTarget=null;return readBook(p,x);}
   function fromSnapshot(p,x,h){const snap=x.b.snapshot;return snap&&snap.handle===h&&!snap.spent&&snapLive(p,x,snap)?snap:null;}
-  // add proof is resolved by a trusted host using actual selected identity
-  // and generation, never an arbitrary player-supplied string or object.
-  function resolve(p,s,proof){try{const target=typeof resolveContactTarget==='function'?resolveContactTarget(p,proof,s.identity,s.generation):null;return isPhoneId(target)&&target!==s.phoneId?target:null;}catch(_){return null;}}
+  // Only a transferred, exact own thread target can be added. Native
+  // interaction acquisition has not been verified and stays disabled.
+  function resolve(p,x,snap,proof){const t=time(),cap=x.b.addTarget;
+    if(!cap||cap.revoked||snap.addProof!==proof)return null;if(t===null||t>=cap.expiresAt){cap.revoked=true;return null;}return snapLive(p,x,snap)?cap.peer:null;}
   function offer(snap,kind,contact,proof){
     const intent={ticket:opaque(),kind,contact:Object.freeze({phoneId:contact.phoneId,nickname:contact.nickname}),proof};snap.intent=intent;
     return {code:'offered',ticket:intent.ticket,contact:{...intent.contact}};
@@ -147,12 +154,12 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
   async function offerAdd(p,h,snapshot,proof,...extra){
     if(extra.length||!object(proof))return {code:'invalid'};const x=bookContext(p,h);if(!x)return {code:'denied'};
     const snap=fromSnapshot(p,x,snapshot);if(!snap)return {code:'denied'};
-    const target=resolve(p,x.s,proof);if(!target)return {code:'denied'};
+    const target=resolve(p,x,snap,proof);if(!target)return {code:'denied'};
     if(busy(p,x.s.owner))return {code:'busy'};const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'bookOffer',t))return {code:'rate'};
     snap.intent=null;enter(p,x.s.owner);
-    try{const found=await lookupContact(db,x.s,target),end=time();
-      if(!snapLive(p,x,snap)||snap.spent||end===null||end>=t+READ_TTL||resolve(p,x.s,proof)!==target)return {code:'denied'};
-      return found.code==='ready'?offer(snap,'add',found.contact,proof):{code:'unavailable'};
+    try{const found=await readRelatedTarget(db,x.s,target,'thread'),end=time();
+      if(!snapLive(p,x,snap)||snap.spent||end===null||end>=t+READ_TTL||resolve(p,x,snap,proof)!==target)return {code:'denied'};
+      return found?offer(snap,'add',found,proof):{code:'unavailable'};
     }catch(_){return {code:'unknown'};}finally{leavePending(p,x.s.owner);}
   }
   function offerRemove(p,h,snapshot,row,...extra){
@@ -167,12 +174,39 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     const snap=x.b.snapshot,intent=snap&&snap.intent;
     if(!intent||intent.ticket!==ticket||!snapLive(p,x,snap))return {code:'denied'};
     if(busy(p,x.s.owner))return {code:'busy'};if(snap.spent)return {code:'unknown'};
-    const current=()=>snapLive(p,x,snap)&&snap.intent===intent&&(intent.kind==='remove'||resolve(p,x.s,intent.proof)===intent.contact.phoneId);
+    const current=()=>snapLive(p,x,snap)&&snap.intent===intent&&(intent.kind==='remove'||resolve(p,x,snap,intent.proof)===intent.contact.phoneId);
     if(!current())return {code:'denied'};const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'bookApply',t))return {code:'rate'};
     snap.spent=true;enter(p,x.s.owner);
     try{const out=await mutateContactAt(db,{owner:x.s.owner,characterId:x.s.characterId,targetPhoneId:intent.contact.phoneId,revision:snap.revision},intent.kind,current);return current()||out.code==='denied'?out:{code:'unknown'};}
     catch(_){return {code:'unknown'};}finally{leavePending(p,x.s.owner);}
   }
-  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact});
+  // Own conversation list only, paged by server cursor. A row capability is
+  // minted from a real observed row and never from an arbitrary peer string.
+  function threadContext(p,h){const s=roots.get(p);return s&&s.ready&&s.threads&&s.threads.handle===h&&live(p,s)?{s,l:s.threads}:null;}
+  function threadLive(p,x){return live(p,x.s)&&x.s.threads===x.l;}
+  function threadSnapLive(p,x,snap){if(snap.revoked||!threadLive(p,x)||x.l.snapshot!==snap)return false;const t=time();if(t===null||t>=snap.expiresAt){snap.revoked=true;return false;}return true;}
+  async function readThreads(p,x,before){
+    if(!threadLive(p,x))return {code:'denied'};if(busy(p,x.s.owner))return {code:'busy'};
+    const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'threadRead',t))return {code:'rate'};
+    x.l.snapshot=null;x.s.target=null;enter(p,x.s.owner);
+    try{const data=await listConversations(db,x.s,before),end=time();
+      if(!threadLive(p,x)||end===null||end>=t+READ_TTL)return {code:'denied'};if(!data)return {code:'unavailable'};
+      const rows=data.conversations.map(r=>Object.freeze({row:opaque(),phoneId:r.phoneId,nickname:r.nickname,message:Object.freeze({...r.message})}));
+      const snap={handle:opaque(),rows:Object.freeze(rows),nextCursor:data.nextCursor,expiresAt:end+BOOK_TTL};x.l.snapshot=snap;
+      return {code:'threads',list:x.l.handle,snapshot:snap.handle,conversations:rows.map(r=>({...r,message:{...r.message}})),hasOlder:snap.nextCursor!==null};
+    }catch(_){return {code:'unknown'};}finally{leavePending(p,x.s.owner);}
+  }
+  async function openThreads(p,h,...extra){if(extra.length)return {code:'invalid'};const s=phone(p,h);if(!s)return {code:'denied'};clear(p,s);if(busy(p,s.owner))return {code:'busy'};const l={handle:opaque(),snapshot:null};s.threads=l;const result=await readThreads(p,{s,l},null);if(!threadLive(p,{s,l}))return {code:'denied'};if(result.code!=='threads')s.threads=null;return result;}
+  async function olderThreads(p,h,snapshot,...extra){if(extra.length)return {code:'invalid'};const x=threadContext(p,h),snap=x&&x.l.snapshot;if(!snap||snap.handle!==snapshot||!threadSnapLive(p,x,snap))return {code:'denied'};return snap.nextCursor===null?{code:'end'}:readThreads(p,x,snap.nextCursor);}
+  function leaveThreads(p,h){const x=threadContext(p,h);if(!x)return false;clear(p,x.s);return true;}
+  function mintTarget(p,s,snap,row,source,liveSource){
+    if(!liveSource())return {code:'denied'};const found=snap.rows.find(r=>r.row===row);if(!found)return {code:'denied'};
+    if(busy(p,s.owner))return {code:'busy'};const t=time();if(t===null)return {code:'denied'};if(!rate(s.owner,'target',t))return {code:'rate'};
+    const cap={handle:opaque(),peer:found.phoneId,source,expiresAt:snap.expiresAt,liveSource};s.target=cap;return {code:'target',target:cap.handle};
+  }
+  function targetFromHandle(p,s,h){const cap=s.target;if(!cap||cap.handle!==h||cap.revoked)return null;const t=time();if(t===null||t>=cap.expiresAt){cap.revoked=true;return null;}return live(p,s)&&cap.liveSource()?cap:null;}
+  function targetFromContact(p,h,snapshot,row,...extra){if(extra.length||!object(row))return {code:'invalid'};const x=bookContext(p,h),snap=x&&x.b.snapshot;if(!snap||snap.handle!==snapshot)return {code:'denied'};return mintTarget(p,x.s,snap,row,'contact',()=>!snap.spent&&snapLive(p,x,snap));}
+  function targetFromThread(p,h,snapshot,row,...extra){if(extra.length||!object(row))return {code:'invalid'};const x=threadContext(p,h),snap=x&&x.l.snapshot;if(!snap||snap.handle!==snapshot)return {code:'denied'};return mintTarget(p,x.s,snap,row,'thread',()=>threadSnapLive(p,x,snap));}
+  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread});
 }
 module.exports={createPhoneLifecycle};
