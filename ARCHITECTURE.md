@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Шестая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): future-only partial transfer usage in existing money transaction, exact receipt and immutable explicit period, no fee authority. [Vehicles](packages/rp/vehicles/README.md): migration 78 same fuel row, typed binding and explicit compatible policy, old unknown unchanged, typed increase blocked. [Phone](packages/rp/phone/README.md): exact trusted page acknowledgement with private scoped token, gap proof, bounded reads and guarded existing read marker, no sender read claims. Migrations 77/78 explicit preparation only; no boot or CEF activation.
+
 ## Пятая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): explicit immutable transfer fee/free quota estimates, BigInt cap/rounding, no settled debit. [Vehicles](packages/rp/vehicles/README.md): type compatibility distinct from recommendation, exact read-only nonredeemable quote and validation; no typed storage assumption or settlement. [Phone](packages/rp/phone/README.md): migration 76 durable recipient-side incoming marker with composite FK, monotonic recipient lock, bounded per-thread count and own keyset; no sender receipt. No new boot/activation/CEF.

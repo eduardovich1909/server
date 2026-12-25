@@ -1,5 +1,14 @@
 # Regal RP: точка продолжения
 
+## 25.12 20:00: шестая параллельная интеграция
+
+- **Fleeca**: migration 77 after 60, optional trusted future-only transfer tracking in the same existing transaction with exact committed sender receipt FK and scoped principal/version/timeBasis/period/ticks. Immutable nonoverlap and nonbackdating, exact replay, no backfill or default clock. Read returns partial tracked principal/count only; unknown returns null, never complete quota or fee authority. Next explicit full coverage and trusted time/current card policy, atomic settlement only after verified terms.
+- **Транспорт**: migration 78 on the same fuel row; immutable explicit model/liquid policy/type, exact trusted new initialization or empty adoption, old nonempty stays unknown. No duplicate volume. Guard rejects typed increase/reassignment/deletion; burn remains supported, legacy refuel against typed tank rolls back. No public activation or typed payment. Next align quote/storage policies and add guarded typed receipt only with actual trusted profile; Electro separate, no guessed data.
+- **Телефон**: private conversation-view.js binds live selected session, peer and server opaque 30s page token; explicit trusted whole-page acknowledgement, prove contiguous unseen incoming prefix under bounded SQL before monotonic markSeenAt. Gaps and new arrivals remain unread; read-only recovery, no sender receipts. Next trusted native/UI presentation lifecycle, not automatic mark or arbitrary message ID. No SIM/number/calls enabled.
+- **Дизайн**: 19:25 owner selected Messages A with blue unread dot. [Final editable 9-state handoff](https://www.figma.com/design/CApoyT6FdYcz6ui57i1HCP?node-id=5-314), contract 5:672. Contacts missing states [A/B options](https://www.figma.com/design/CApoyT6FdYcz6ui57i1HCP?node-id=10-314) owner selected B bottom card at 20:05; preserve approved list, local book filter only, no unverified player search. [B-only 12-state handoff](https://www.figma.com/design/CApoyT6FdYcz6ui57i1HCP?node-id=11-314) verified and delivered.
+
+Migrations 77/78 manual isolated prepare; 79 unused. Existing real PostgreSQL fixtures for transfers/fuel/messages extended, no boot, flags, generated client, CEF or live modifications. Next unique IDs 80+.
+
 ## 25.12 19:00: пятая параллельная интеграция
 
 - **Fleeca**: `fleeca-transfer-policy.js` immutable explicit version/time basis/usage scope and principal basis, three independent tariff quotas, positive rational fee/cap, specified rounding and crossing mode, trusted account/period usage snapshot, exact BigInt fee and debit bounds. Estimate only (`settlementAllowed:false`); no actual tariff, usage ledger, debit, card rights, or guesses. Next durable committed usage accounting under explicit version/window and scope, separately verify real fee/card access rules, then atomic settlement/recovery without reusing estimate as permission.

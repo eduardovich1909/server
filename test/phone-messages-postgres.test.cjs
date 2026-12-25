@@ -85,5 +85,21 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
     assert.deepEqual(await r.readUnread(e,a,id(2)),{seenThrough:next.receipt.id,unreadCount:0,unreadOverflow:false});
     assert.equal((await r.listUnreadConversations(e,b)).conversations[0].seenThrough,null); // no recipient proof visibility
     assert.equal((await r.listUnreadConversations(e,a)).conversations[0].seenThrough,next.receipt.id);
+    const {createConversationView}=require('../packages/rp/phone/conversation-view');
+    let now=100,firstUnseen,lastUnseen;
+    const player={},scenario={peerPhoneId:id(2)};
+    const view=createConversationView({db:c,getSelectedIdentity:()=>a,getScenario:()=>scenario,now:()=>now});
+    for(let k=100;k<126;k++){
+      const sent=await m.sendMessage(e,send(b,1,k));assert.equal(sent.code,'persisted');
+      if(k===100)firstUnseen=sent.receipt.id;lastUnseen=sent.receipt.id;
+    }
+    const head=await view.open(player,id(2));assert.equal(head.code,'view');
+    assert.deepEqual(await view.acknowledge(player,head.viewId),{code:'gap'});
+    now+=1000;const tail=await view.older(player,head.viewId);
+    assert.deepEqual(await view.acknowledge(player,tail.viewId),{code:'advanced',seenThrough:firstUnseen});
+    now+=1000;const again=await view.open(player,id(2));
+    await m.sendMessage(e,send(b,1,126));
+    assert.deepEqual(await view.acknowledge(player,again.viewId),{code:'advanced',seenThrough:lastUnseen});
+    assert.deepEqual(await r.readUnread(e,a,id(2)),{seenThrough:lastUnseen,unreadCount:1,unreadOverflow:false});
   }finally{await Promise.all([fresh.close(),fresh2.close()]);}
 });
