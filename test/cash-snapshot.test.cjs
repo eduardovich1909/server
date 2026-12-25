@@ -106,7 +106,7 @@ test('late read is discarded; invalid balance and SQL exceptions are not a zero 
  mode='error';b.advance(5000);await b.fire(p,NS+'request','error');assert.deepEqual(result(b,p).at(-1),['error',{kind:'unavailable'}]);
  mode='max';b.advance(5000);await b.fire(p,NS+'request','max');assert.deepEqual(result(b,p).at(-1),['max',{kind:'balance',amount:'9007199254740991'}]);
 });
-test('actual authenticated boot and generated native HUD sample real balance without visible CEF change',async t=>{
+test('actual authenticated boot, generated native HUD and CEF display real balance',async t=>{
  const {c,store,a}=await fixture(t);
  await preparePurchase(c);await applyCash(c,{owner:'alice',characterId:a,operationKey:'job:earned',source:'job:payout',delta:'1000'});
  await c.query("INSERT INTO regal_vehicle_offers VALUES('blista',100)");
@@ -126,7 +126,7 @@ test('actual authenticated boot and generated native HUD sample real balance wit
   },setInterval:()=>1,clearInterval(){}});
   const native={players:{local:p},events:{add(n,f){handlers.set(n,[...(handlers.get(n)||[]),f]);},callRemote(...args){remote.push(args);}},
    gui:{cursor:{visible:false,show(_,v){this.visible=v;}},chat:{push(){}}},game:{ui:{isPauseMenuActive:()=>paused}},
-   browsers:{new(url){const browser={url,calls:[],destroy(){this.destroyed=true;},call(...args){this.calls.push(args);}};browsers.push(browser);return browser;}},keys:{bind(){}}};
+   browsers:{new(url){const cef={},nodes={};if(url.includes('/hud/'))vm.runInNewContext(fs.readFileSync(path.join(root,'../../client_packages/regal/hud/app.js'),'utf8'),{document:{getElementById:id=>nodes[id]??={hidden:true,textContent:'',value:0,dataset:{},style:{},setAttribute(){}}},mp:{events:{add:(n,f)=>cef[n]=f}}});const browser={url,nodes,calls:[],destroy(){this.destroyed=true;},call(...args){this.calls.push(args);cef[args[0]]?.(...args.slice(1));}};browsers.push(browser);return browser;}},keys:{bind(){}}};
   vm.runInNewContext(fs.readFileSync(path.join(root,'../../client_packages/index.js'),'utf8'),{mp:native,Date:Clock,setTimeout:()=>++seq,clearTimeout(){},setInterval(fn){timers.set(++seq,fn);return seq;},clearInterval(i){timers.delete(i);}});
   const drain=async()=>{while(remote.length){const [n,...args]=remote.shift();await b.fire(p,n,...args);}};
   const tick=async(ms=100)=>{b.advance(ms);emit('render');for(const fn of timers.values())fn();await drain();};
@@ -138,13 +138,13 @@ test('actual authenticated boot and generated native HUD sample real balance wit
   emit('browserDomReady',hud);await tick();await tick();
   return {b,p,emit,tick,remote,hud,pause:v=>paused=v,cash:()=>JSON.parse(hud.calls.filter(x=>x[0]==='regal:hud:context').at(-1)[1]).cash};
  }
- const f=await connect(true);assert.equal(f.cash(),'1000');
+ const f=await connect(true);assert.equal(f.cash(),'1000');assert.equal(f.hud.nodes['cash-value'].textContent,'$ 1\u202f000');
  assert.equal((await purchase(c,{owner:'alice',characterId:a,orderKey:'purchase:native-fixture',model:'blista',expectedPrice:'100'})).code,'purchased');
- await f.tick(6000);await f.tick();assert.equal(f.cash(),'900');
- f.pause(true);await f.tick(6000);assert.equal(f.cash(),undefined);
+ await f.tick(6000);await f.tick();assert.equal(f.cash(),'900');assert.equal(f.hud.nodes['cash-value'].textContent,'$ 900');
+ f.pause(true);await f.tick(6000);assert.equal(f.cash(),undefined);assert.equal(f.hud.nodes['cash-row'].hidden,true);
  const count=f.b.output.filter(x=>x[1]===NS+'result').length;await f.tick(6000);assert.equal(f.b.output.filter(x=>x[1]===NS+'result').length,count);
- f.pause(false);await f.tick();await f.tick();assert.equal(f.cash(),'900');
+ f.pause(false);await f.tick();await f.tick();assert.equal(f.cash(),'900');assert.equal(f.hud.nodes['cash-value'].textContent,'$ 900');
  f.emit('browserLoadingFailed',f.hud);assert.equal(f.hud.destroyed,true);await f.b.fire(f.p,'playerQuit');
  const q=await connect(true);assert.equal(q.cash(),'900');
- const off=await connect(false);await off.tick(60000);assert.equal(off.cash(),undefined);assert.equal(off.b.output.filter(x=>x[1]===NS+'result').length,0);
+ const off=await connect(false);await off.tick(60000);assert.equal(off.cash(),undefined);assert.equal(off.hud.nodes['cash-row'].hidden,true);assert.equal(off.b.output.filter(x=>x[1]===NS+'result').length,0);
 });
