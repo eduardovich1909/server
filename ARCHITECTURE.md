@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Fleeca: двухсторонний перевод
+
+Explicit migration 60, globally unique transfer receipt and composite sender/recipient account-character FKs. Trusted quote has both canonical recipient identifiers and explicit amount/fee. Lock numeric character IDs ascending, then each account in same order (compatible with existing single-character operations); claim receipt, debit amount+fee, credit amount atomically. Exact scope/terms historical replay, no recipient balance or arbitrary credit exposure, failures roll back; cash journal unchanged. Tariff policy and activation remain separate. [Контракт](packages/rp/economy/README.md#fleeca-внутренние-переводы).
+
 ## Fleeca: durable счет и атомарный переход cash ↔ bank
 
 Explicit 59 after 47; transactional singleton counter, one account per character, owner lock + opening key, no gap on rolled back allocation. Read distinguishes denied/unopened/zero. Internal branch provisioning helper for future same-tx first fee/card, no boot/remote. Cash movement (deposit/withdraw) character→account→shared cash ledger, opposite dollars + FK-linked bank receipt + bounded balance in one tx, exact replay, no arbitrary bank credit. [Контракт](packages/rp/economy/README.md#fleeca-внутренний-счет-и-перемещение-наличных).

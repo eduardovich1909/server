@@ -133,6 +133,7 @@ jobs:
           fuel REGAL_DISPOSABLE_FUEL_PG_URL test/vehicle-fuel-postgres.test.cjs
           refuel REGAL_DISPOSABLE_REFUEL_PG_URL test/vehicle-refuel-postgres.test.cjs
           fleeca REGAL_DISPOSABLE_FLEECA_PG_URL test/fleeca-postgres.test.cjs
+          fleeca_transfer REGAL_DISPOSABLE_FLEECATRANSFER_PG_URL test/fleeca-transfer-postgres.test.cjs
           SUITES
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs

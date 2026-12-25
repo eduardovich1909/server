@@ -108,4 +108,94 @@ async function moveCash(c,input){
     return {code:'applied',receipt:{kind:p.kind,amount:p.amount,accountNumber:account.accountNumber,bankAfter,cashAfter:cash.receipt.balanceAfter}};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash};
+const positiveId=(v,max)=>typeof v==='string'&&/^[1-9][0-9]{0,18}$/.test(v)&&!/\s/.test(v)&&BigInt(v)<=max;
+const accountId=v=>positiveId(v,9223372036854775807n);
+const characterId=v=>positiveId(v,2147483647n);
+const money=(v,zero)=>typeof v==='string'&&((zero&&v==='0')||positiveId(v,MAX));
+const validTransfer=p=>identity(p)&&key(p.operationKey,'bank:transfer:')&&characterId(p.recipientCharacterId)&&
+  accountId(p.recipientAccountNumber)&&money(p.amount,false)&&money(p.fee,true)&&BigInt(p.amount)+BigInt(p.fee)<=MAX;
+
+async function prepareTransfers(c){
+  await prepareFleeca(c);
+  const sql=fs.readFileSync(path.join(__dirname,'060_fleeca_transfers.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=60')).rows.length)return;
+    for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(60)');
+  });
+}
+// Explicit single recipient lookup, not a directory or account-balance API.
+// Requires an owned, existing sender account. No online-presence requirement.
+async function resolveRecipient(c,p,selector){
+  if(!identity(p)||!selector||!((selector.kind==='account'&&accountId(selector.value))||
+    (selector.kind==='character'&&characterId(selector.value))))return {code:'invalid'};
+  const by=selector.kind==='account'?'a.account_number':'ch.id';
+  const row=(await c.query('SELECT a.account_number::text AS "accountNumber",ch.id::text AS "characterId",'+
+    "ch.first_name||' '||ch.last_name AS name FROM regal_bank_accounts a JOIN regal_characters ch ON ch.id=a.character_id "+
+    'WHERE '+by+'=$3 AND ch.id<>$2 AND EXISTS(SELECT 1 FROM regal_characters sender JOIN regal_bank_accounts sa ON sa.character_id=sender.id WHERE sender.owner_id=$1 AND sender.id=$2)',
+    [p.owner,p.characterId,selector.value])).rows[0];
+  return row?{code:'ready',recipient:row}:{code:'unavailable'};
+}
+async function previousTransfer(t,k){
+  return (await t.query('SELECT sender_account::text AS "senderAccount",sender_character::text AS "senderCharacter",'+
+    'recipient_account::text AS "recipientAccount",recipient_character::text AS "recipientCharacter",recipient_name AS name,'+
+    'amount::text AS amount,fee::text AS fee,sender_after::text AS "bankAfter" FROM regal_bank_transfers WHERE operation_key=$1',[k])).rows[0];
+}
+function transferReceipt(row){
+  return {recipient:{accountNumber:row.recipientAccount,characterId:row.recipientCharacter,name:row.name},
+    amount:row.amount,fee:row.fee,debited:(BigInt(row.amount)+BigInt(row.fee)).toString(),bankAfter:row.bankAfter};
+}
+function replayTransfer(row,p,sender){
+  if(!row||row.senderCharacter!==p.characterId||row.senderAccount!==sender.accountNumber||
+    row.recipientCharacter!==p.recipientCharacterId||row.recipientAccount!==p.recipientAccountNumber||
+    row.amount!==p.amount||row.fee!==p.fee)return {code:'conflict'};
+  return {code:'replayed',receipt:transferReceipt(row)};
+}
+// Internal trusted quotation only: the native adapter must bind the resolved
+// recipient, exact amount and explicit current tariff/fee to the selected
+// session and consent. No guessed zero fee, remote invocation or free credit.
+async function transfer(c,input){
+  if(!validTransfer(input))return {code:'invalid'};
+  const p={...scope(input),operationKey:input.operationKey,recipientCharacterId:input.recipientCharacterId,
+    recipientAccountNumber:input.recipientAccountNumber,amount:input.amount,fee:input.fee};
+  return c.tx(async t=>{
+    const owned=await readAccount(t,p);
+    if(!owned)return {code:'denied'};
+    if(owned.kind==='unopened')return {code:'unopened'};
+    // Acquire every character row in numeric order BEFORE any account locks.
+    // This also agrees with single-character deposit/withdraw/opening order.
+    const ids=[...new Set([p.characterId,p.recipientCharacterId])].sort((a,b)=>Number(a)-Number(b));
+    const chars=new Map(),accounts=new Map();
+    for(const id of ids){
+      const row=(await t.query("SELECT owner_id AS owner,first_name||' '||last_name AS name FROM regal_characters WHERE id=$1 FOR UPDATE",[id])).rows[0];
+      if(row)chars.set(id,row);
+    }
+    if(!chars.has(p.characterId)||chars.get(p.characterId).owner!==p.owner)return {code:'denied'};
+    for(const id of ids)accounts.set(id,await lockedAccount(t,{characterId:id}));
+    const sender=accounts.get(p.characterId),recipient=accounts.get(p.recipientCharacterId);
+    if(!sender)return {code:'unopened'};
+    const prev=await previousTransfer(t,p.operationKey);if(prev)return replayTransfer(prev,p,sender);
+    if(p.characterId===p.recipientCharacterId||!recipient||recipient.accountNumber!==p.recipientAccountNumber||
+      !chars.has(p.recipientCharacterId))return {code:'unavailable'};
+    const debit=BigInt(p.amount)+BigInt(p.fee),after=BigInt(sender.balance)-debit,
+      recipientAfter=BigInt(recipient.balance)+BigInt(p.amount);
+    if(after<0n)return {code:'insufficient'};
+    if(recipientAfter>MAX)return {code:'overflow'};
+    const row={senderAccount:sender.accountNumber,senderCharacter:p.characterId,recipientAccount:recipient.accountNumber,
+      recipientCharacter:p.recipientCharacterId,name:chars.get(p.recipientCharacterId).name,amount:p.amount,fee:p.fee,bankAfter:after.toString()};
+    // Receipt is the globally unique claim, including when two disjoint
+    // account pairs compete for a key. Losing insert cannot change balances.
+    const inserted=(await t.query('INSERT INTO regal_bank_transfers(operation_key,sender_account,sender_character,recipient_account,recipient_character,'+
+      'recipient_name,amount,fee,sender_after,recipient_after) VALUES($1,$2::bigint,$3,$4::bigint,$5,$6,$7::bigint,$8::bigint,$9::bigint,$10::bigint) '+
+      'ON CONFLICT(operation_key) DO NOTHING RETURNING operation_key',
+      [p.operationKey,row.senderAccount,row.senderCharacter,row.recipientAccount,row.recipientCharacter,row.name,p.amount,p.fee,row.bankAfter,recipientAfter.toString()])).rows[0];
+    if(!inserted)return replayTransfer(await previousTransfer(t,p.operationKey),p,sender);
+    for(const [number,balance] of [[row.senderAccount,row.bankAfter],[row.recipientAccount,recipientAfter.toString()]]){
+      if(!(await t.query('UPDATE regal_bank_accounts SET balance=$2::bigint WHERE account_number=$1::bigint RETURNING account_number',[number,balance])).rows[0])
+        throw Error('Bank account lost inside transfer transaction');
+    }
+    return {code:'applied',receipt:transferReceipt(row)};
+  });
+}
+module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,prepareTransfers,resolveRecipient,transfer};
