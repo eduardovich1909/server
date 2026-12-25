@@ -3,6 +3,7 @@
 const fs=require('fs');
 const path=require('path');
 const {prepareOwnership,vehicleId}=require('./ownership');
+const {prepareCash,applyInTransaction}=require('../economy/cash');
 
 // Integer millilitres, bounded by the PostgreSQL integer representation.
 // This is a storage bound, not a model's actual tank capacity or burn rate.
@@ -100,4 +101,73 @@ function consume(c,input){
     operationKey:input.operationKey,requestedMl:input.requestedMl};
   return c.tx(t=>consumeInTransaction(t,p));
 }
-module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction};
+
+// Whole-dollar cash ledger: until a rounding rule is approved, refuse
+// fractional-dollar quotes rather than silently round or dispense for free.
+const MAX_CASH=9007199254740991n;
+const positiveCash=s=>typeof s==='string'&&/^[1-9][0-9]{0,15}$/.test(s)&&!/\s/.test(s)&&BigInt(s)<=MAX_CASH;
+function refuelTerms(input){
+  if(!validClaim(input)||!ml(input.quantityMl,1)||
+    typeof input.stationId!=='string'||!/^[a-z][a-z0-9_.:-]{0,47}$/.test(input.stationId)||/\s/.test(input.stationId)||
+    typeof input.operationKey!=='string'||!/^refuel:[a-zA-Z0-9_.:-]{1,89}$/.test(input.operationKey)||/\s/.test(input.operationKey)||
+    !positiveCash(input.pricePerLitre)||!positiveCash(input.expectedCost))return null;
+  const numerator=BigInt(input.quantityMl)*BigInt(input.pricePerLitre);
+  if(numerator%1000n!==0n||numerator/1000n!==BigInt(input.expectedCost))return null;
+  return {owner:input.owner,characterId:input.characterId,vehicleId:input.vehicleId,operationKey:input.operationKey,
+    stationId:input.stationId,quantityMl:input.quantityMl,pricePerLitre:input.pricePerLitre,cost:input.expectedCost};
+}
+async function prepareRefuel(c){
+  await prepareFuel(c);await prepareCash(c);
+  const sql=fs.readFileSync(path.join(__dirname,'058_vehicle_refuels.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=58')).rows.length)return;
+    for(const stmt of sql.split(';').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(58)');
+  });
+}
+async function previousRefuel(t,key){
+  return (await t.query('SELECT r.character_id::text AS "characterId",r.vehicle_id::text AS "vehicleId",r.station_id AS "stationId",'+
+    'r.capacity_ml AS "capacityMl",r.quantity_ml AS "quantityMl",r.remaining_ml AS "remainingMl",'+
+    'r.price_per_litre::text AS "pricePerLitre",r.cost::text AS cost,l.balance_after::text AS "balanceAfter" '+
+    'FROM regal_vehicle_refuels r JOIN regal_cash_ledger l ON l.operation_key=r.operation_key AND l.character_id=r.character_id '+
+    "AND l.source='vehicle:refuel' AND l.delta=-r.cost WHERE r.operation_key=$1",[key])).rows[0];
+}
+function replayRefuel(prev,p){
+  if(prev.characterId!==p.characterId||prev.vehicleId!==p.vehicleId||prev.stationId!==p.stationId||
+    prev.quantityMl!==p.quantityMl||prev.pricePerLitre!==p.pricePerLitre||prev.cost!==p.cost)return {code:'conflict'};
+  const {stationId,quantityMl,pricePerLitre,cost,capacityMl,remainingMl,balanceAfter}=prev;
+  return {code:'replayed',receipt:{stationId,quantityMl,pricePerLitre,cost,capacityMl,remainingMl,balanceAfter}};
+}
+// Trusted server quote ONLY: the future station adapter must supply its own
+// validated tariff, quantity, operation key and native authorization, never
+// accept price/owner/vehicle/delta directly from an event. No station defaults.
+async function refuel(c,input){
+  const p=refuelTerms(input);
+  if(!p)return {code:'invalid'};
+  return c.tx(async t=>{
+    if(!await lockOwned(t,p))return {code:'denied'};
+    const state=await lockedFuel(t,p.vehicleId);
+    if(!state)return {code:'uninitialized'};
+    const previous=await previousRefuel(t,p.operationKey);
+    if(previous)return replayRefuel(previous,p);
+    // Exact quantity or no sale: never overfill or charge for a partial fill.
+    if(p.quantityMl>state.capacityMl-state.remainingMl)return {code:'capacity'};
+    const paid=await applyInTransaction(t,{owner:p.owner,characterId:p.characterId,
+      operationKey:p.operationKey,source:'vehicle:refuel',delta:'-'+p.cost});
+    if(paid.code==='insufficient')return {code:'insufficient'};
+    // A ledger replay without this exact refuel receipt is an orphan/collision;
+    // it must not be used to add fuel. No debit happened on these paths.
+    if(paid.code!=='applied')return {code:'conflict'};
+    const remainingMl=state.remainingMl+p.quantityMl;
+    // Any later failure throws, rolling back all three writes together.
+    await t.query('INSERT INTO regal_vehicle_refuels(operation_key,vehicle_id,character_id,station_id,capacity_ml,quantity_ml,remaining_ml,price_per_litre,cost) '+
+      'VALUES($1,$2::bigint,$3,$4,$5,$6,$7,$8::bigint,$9::bigint)',
+      [p.operationKey,p.vehicleId,p.characterId,p.stationId,state.capacityMl,p.quantityMl,remainingMl,p.pricePerLitre,p.cost]);
+    if(!(await t.query('UPDATE regal_vehicle_fuel SET remaining_ml=$2 WHERE vehicle_id=$1::bigint RETURNING vehicle_id',
+      [p.vehicleId,remainingMl])).rows[0])throw Error('Fuel state lost inside refuel transaction');
+    return {code:'applied',receipt:{stationId:p.stationId,quantityMl:p.quantityMl,pricePerLitre:p.pricePerLitre,cost:p.cost,
+      capacityMl:state.capacityMl,remainingMl,balanceAfter:paid.receipt.balanceAfter}};
+  });
+}
+module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel};

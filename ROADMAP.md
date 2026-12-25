@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: платная заправка / переход к Fleeca
+
+Fuel domain 57 + read-only owned movement + trusted atomic refuel 58 готовы независимо от native config. Реальный расход, заправки, engine and UI не активировать без параметров моделей/станций и native acceptance. Next independent P3 Fleeca: authoritative account/ledger core then cash transfers, branch registration and ATM; reuse cash, follow owner requirements; do not mock balance, bank fees, card or rates.
+
 ## P3: native observe личного транспорта
 
 Private garage observation + отдельный bounded movement sampler готовы, без timer/fuel mutation/remote. Далее explicit approved profile (capacity/initial/consumption), reset events и closed server pulse, operation keys/recovery + zero engine policy только после подтверждения API/калибровки GTA. Без подтверждённых ставок вместо выдуманного игрового расхода продолжать независимую серверную atomic paid refuel основу с explicit station tariff и cash ledger; native activation ждёт реальных параметров.

@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Атомарная платная заправка личного автомобиля
+
+Explicit migration 58 after 57/47, trusted refuel quote (station ID, integer mL, canonical whole $/L and expected exact cost), reject fractional dollars pending round policy. Character → vehicle → fuel lock; shared cash ledger debit, FK-linked receipt and bounded fuel increase one transaction, historical exact replay; orphaned ledger or conflicting terms no fill. No native station, prices, boot/CEF or public action. [Контракт](packages/rp/vehicles/README.md#платная-заправка-личной-машины--внутренний-серверный-контракт).
+
 ## Native наблюдение личного ТС
 
 Existing garage lifecycle exposes private read-only observeDriver, exact selectedIdentity before/after, bounded active owner/character entries, opaque generation + pool identity/model hash + actual driver seat/occupant/health/dimension and ped clearance. No additional DB or remote. Separate weak baseline movement observer needs explicit technical bounds and monotonic clock, resets on identity/generation/dimension/loss/gap/teleport/nonmonotonic; interval is measured chord, not odometer. No timer/events/engine/fuel adapter installed. [Контракт](packages/rp/vehicles/README.md#наблюдение-движения-личного-автомобиля-внутреннее-read-only).
