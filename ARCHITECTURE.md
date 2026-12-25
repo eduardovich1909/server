@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Native наблюдение личного ТС
+
+Existing garage lifecycle exposes private read-only observeDriver, exact selectedIdentity before/after, bounded active owner/character entries, opaque generation + pool identity/model hash + actual driver seat/occupant/health/dimension and ped clearance. No additional DB or remote. Separate weak baseline movement observer needs explicit technical bounds and monotonic clock, resets on identity/generation/dimension/loss/gap/teleport/nonmonotonic; interval is measured chord, not odometer. No timer/events/engine/fuel adapter installed. [Контракт](packages/rp/vehicles/README.md#наблюдение-движения-личного-автомобиля-внутреннее-read-only).
+
 ## Топливо личного транспорта — durable domain
 
 Миграция 57 только explicit prepare, без boot/client и автозаполнения. Integer mL int32, unknown ≠ empty, exact init replay не восстанавливает остаток. Character owner → owned vehicle → fuel FOR UPDATE; globally unique consumption receipt до state update, saturating до нуля, historical replay и rollback. Нет rates/prices, native telemetry, paid refuel или служебных ТС. [Контракт](packages/rp/vehicles/README.md#топливо-личной-машины--внутренний-серверный-контракт).

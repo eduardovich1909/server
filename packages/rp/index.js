@@ -177,7 +177,7 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const bay=garage.options(process.env,config);
         if(!bay)throw new Error('Garage not configured');
-        garageView=garage.install(mp,{bay,getStore,getContext:selectedContext});
+        garageView=garage.install(mp,{bay,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity});
       } catch(_) {
         console.warn('[Regal] Гараж отключён: нужна локальная тестовая конфигурация и настроенная площадка.');
       }
