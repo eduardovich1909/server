@@ -38,13 +38,25 @@ with sync_playwright() as pw:
         draw('list',vehicles=[],hasMore=False,remainingMs=8000);assert p.locator('#message-title').inner_text()=='Нет личного транспорта';shot('empty')
         draw('error');assert p.locator('#message-title').inner_text()=='Транспорт недоступен';shot('unknown');p.locator('#retry').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'refresh']
         draw('home',messagesEnabled=True);assert p.locator('.app:enabled').count()==2;p.locator('#open-messages').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'messages']
-        draw('messagesLoading');shot('messages-loading')
+        def message_notice(title,copy,dim,refresh=False):
+            assert p.locator('#messages-notice-title').inner_text()==title
+            assert p.locator('#messages-notice-copy').inner_text()==copy
+            bounds('#messages-notice-title',x+12*scale,y+368*scale,390*scale,26*scale)
+            bounds('#messages-notice-copy',x+12*scale,y+403*scale,390*scale,18*scale)
+            bounds('#messages-tools',x+39*scale,y+779*scale,336*scale,48*scale)
+            assert p.locator('#messages-tools button:disabled').count()==2
+            assert p.locator('#messages-tools').evaluate("e=>getComputedStyle(e).opacity")==('0.45' if dim else '1')
+            assert p.locator('#messages-refresh').is_visible()==refresh
+            if refresh:
+                bounds('#messages-refresh',x+136*scale,y+437*scale,142*scale,42*scale)
+                assert p.locator('#messages-refresh').is_enabled()
+        draw('messagesLoading');message_notice('Загрузка сообщений…','Ожидаем данные сервера.',True);shot('messages-loading')
         message=dict(text='Пример входящего сообщения',timestamp='2026-12-26T03:00:00.000Z',direction='incoming')
         outgoing=dict(text='Пример исходящего',timestamp='2026-12-26T03:02:00.000Z',direction='outgoing')
         draw('threads',threads=[dict(nickname='Контакт 01',unread=True,**message),dict(nickname='Контакт 02',unread=False,**outgoing),dict(nickname='Контакт 03',unread=None,**message)],hasOlder=True,remainingMs=8000);fit();assert p.locator('.unread-dot').count()==1;bounds('.thread-row:first-child .thread-avatar',x+38*scale,y+141*scale,45*scale,45*scale);shot('messages-list');p.locator('.thread-row').first.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'thread',0]
         draw('dialogue',nickname='Контакт 01',messages=[outgoing,message],hasOlder=True,remainingMs=8000);fit();bounds('#dialogue-avatar',x+177*scale,y+70*scale,60*scale,60*scale);assert p.locator('#message-composer button').is_disabled();assert p.locator('.bubble').all_inner_texts()==[message['text'],outgoing['text']];shot('messages-dialogue')
-        draw('threads',threads=[],hasOlder=False,remainingMs=8000);assert p.locator('#messages-notice').inner_text()=='Нет переписки';shot('messages-empty')
-        draw('messagesError');assert p.locator('#message-history').inner_text()=='';assert p.locator('#messages-notice').inner_text()=='Не удалось подтвердить переписку';shot('messages-unknown')
+        draw('threads',threads=[],hasOlder=False,remainingMs=8000);message_notice('Пока нет сообщений','Подтверждённый список пуст.',False);shot('messages-empty')
+        draw('messagesError');assert p.locator('#message-history').inner_text()=='';message_notice('Не удалось загрузить','Проверьте подключение.',True,True);shot('messages-unknown');p.locator('#messages-refresh').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'messagesRefresh']
         p.evaluate("g=>handlers['regal:phoneUI:hide'](g)",GEN);assert p.locator('#phone').is_hidden();assert not errors,errors;p.close()
     br.close()
 print('phone matrix OK:',OUT)

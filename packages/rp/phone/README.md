@@ -153,3 +153,9 @@ feature activation or simulated message is added.
 Synthetic browser matrix: existing 28 Garage/shell captures plus
 20 Messages list/dialogue/loading/empty/unknown captures, 4 viewports;
 check avatar bounds, exact dot count, disabled send and opaque actions.
+Visual follow-up to read-only Messages A (5:466/501/536): distinct
+empty/loading/unknown status blocks retain the approved 21px/14px centered
+hierarchy and disabled search/compose slots; loading/unknown dim the slots.
+Only unknown offers the centered read-only refresh action. Empty copy
+does not invite an unsupported new recipient flow. Browser fixtures verify
+scaled title/subline/refresh geometry, dimmed controls and exact refresh event.
