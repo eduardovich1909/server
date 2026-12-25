@@ -26,8 +26,9 @@
  const money=v=>'$'+v.replace(/\B(?=(\d{3})+(?!\d))/g,' ');
  const countdown=ms=>{const secs=Math.ceil(ms/1000);return 'Предложение: 00:'+String(secs).padStart(2,'0');};
  function set(id,value){const n=$(id);if(n.textContent!==value)n.textContent=value;}
- function field(id,value,limit){const n=$(id);n.hidden=!value;set(id,value||'');if(limit)n.classList.toggle('long',!!value&&value.length>limit);}
- let action=null,lastKind='hidden',lastPaint=null;
+ function field(id,value,limit){const n=$(id);n.hidden=!value;set(id,value||'');if(limit){n.classList.toggle('long',!!value&&value.length>limit);if(id==='vehicle')n.classList.toggle('very-long',!!value&&value.length>35);}}
+ let action=null,lastKind='hidden',lastPaint=null,lastDealer=null;
+ function dots(index,count){const n=$('dots');n.replaceChildren();if(count>10)return;for(let i=1;i<=count;i++){const img=document.createElement('img');img.alt='';img.src=i===index?'assets/dot-active.svg':'assets/dot-idle.svg';n.appendChild(img);}}
  function renderControls(){
   const c=view.controls(),n=$('preview-controls'),focused=n.contains(document.activeElement);
   n.hidden=!c;
@@ -38,23 +39,30 @@
   const s=view.sample(),kind=s.kind,previous=lastKind;
   const paint=JSON.stringify({...s,...(s.remainingMs!==undefined?{remainingMs:Math.ceil(s.remainingMs/1000)}:{})});if(paint===lastPaint){renderControls();return;}lastPaint=paint;lastKind=kind;action=null;
   $('shop').hidden=kind==='hidden';if(kind==='hidden'){renderControls();return;}
-  const receipt=s.receipt,shown=kind==='offer'||kind==='insufficient';
-  const p=$('primary');$('details').classList.toggle('offer',kind==='offer');$('selection').hidden=!shown;
-  set('dealer-title',receipt||['recovering','recoveryUnknown','acknowledging','purchased'].includes(kind)?'Квитанция':Object.prototype.hasOwnProperty.call(names,s.dealerId)?names[s.dealerId]:'Выбор автомобиля');
-  if(shown){field('vehicle',s.model.label,18);set('index',s.index+' / '+s.count);$('prev').disabled=$('next').disabled=s.count<2;}
-  else{field('vehicle','',18);set('index','');}
-  let title='',model='',price='',balance='',note='',lifetime='',cta='';
+  const receipt=s.receipt,shown=['offer','insufficient','confirm'].includes(kind);
+  const p=$('primary'),cockpit=$('cockpit');
+  cockpit.className='panel cockpit '+kind+(receipt?' receipt':'');
+  $('selection').hidden=!shown&&!receipt;$('navigation').hidden=!shown;$('receipt-label').hidden=!receipt;
+  $('specs').hidden=!['offer','insufficient'].includes(kind);
+  if(s.dealerId)lastDealer=s.dealerId;
+  set('dealer-title',receipt||['recovering','recoveryUnknown','acknowledging','purchased'].includes(kind)?'Квитанция':Object.prototype.hasOwnProperty.call(names,lastDealer)?names[lastDealer]:'Выбор автомобиля');
+  if(shown){field('vehicle',s.model.label,18);set('selection-label','Каталог');set('index',s.index+' / '+s.count);dots(s.index,s.count);$('prev').disabled=$('next').disabled=s.count<2||kind==='confirm';}
+  else if(receipt){field('vehicle',receipt.vehicle.label,18);set('selection-label','Предыдущая покупка');set('index','');dots(0,0);}
+  else{field('vehicle','',18);set('selection-label','');set('index','');dots(0,0);}
+  let title='',price='',balance='',note='',lifetime='',cta='',priceLabel='';
   if(kind==='offer'){
-   title='НАЛИЧНЫЕ';price=money(s.price);balance='Доступно: '+money(s.balance);lifetime=countdown(s.remainingMs);cta='Купить';action='begin';
+   priceLabel='Стоимость';price=money(s.price);balance='Наличные: '+money(s.balance);lifetime=countdown(s.remainingMs);cta='Купить';action='begin';
   }else{
    const item=states[kind]||states.error;let method;[title,note,cta,method]=item;
    if(kind==='recovering'&&receipt)note='Сверяем подтверждение. Сумма и автомобиль уже сохранены.';
    if(kind==='recoveryUnknown'&&receipt){title='Квитанция сохранена';note='Не удалось подтвердить ознакомление. Проверим состояние, не повторяя оплату.';}
-   if(kind==='confirm'||kind==='insufficient'){if(kind==='confirm')model=s.model.label;price=money(s.price);balance='Доступно: '+money(s.balance);}
-   if(receipt){model=receipt.vehicle.label;price=money(receipt.price);balance='Остаток наличных: '+money(receipt.balanceAfter);}
+   if(kind==='confirm'||kind==='insufficient'){if(kind==='confirm'){priceLabel='К оплате наличными';note='Сумма действует до истечения предложения.';}price=money(s.price);balance=(kind==='confirm'?'Наличные: ':'Доступно: ')+money(s.balance);}
+   if(kind==='insufficient')lifetime=countdown(s.remainingMs);
+   if(receipt){priceLabel='Оплачено';price=money(receipt.price);balance='После покупки: '+money(receipt.balanceAfter)+' наличными';}
    if(cta)action=method;
   }
-  set('state-title',title);field('state-model',model,18);field('price',price,16);field('balance',balance);field('note',note);field('lifetime',lifetime);set('primary',cta||'');
+  field('state-title',title);field('price-label',priceLabel);field('price',price,12);field('balance',balance);field('note',note);field('lifetime',lifetime);set('primary',cta||'');
+  p.classList.toggle('accent',['begin','confirm','acknowledge'].includes(action));
   $('secondary').hidden=kind!=='confirm';p.hidden=!action;p.disabled=!action;
   // Do not move focus on timer/snapshot refresh. On a state transition,
   // focus the new primary control only if the previous control disappeared.
