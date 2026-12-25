@@ -5,6 +5,7 @@ const {createConversationView}=require('./conversation-view');
 const {listContacts,mutateContactAt}=require('./contacts');
 const {listConversations}=require('./messages');
 const {readRelatedTarget}=require('./related-target');
+const {readGaragePage,readGarageVehicle}=require('./garage-read');
 const MAX_PENDING=4,MAX_RATE=256,COOLDOWN=1000,READ_TTL=8000,BOOK_TTL=30000;
 const object=p=>p!==null&&typeof p==='object';
 const clock=()=>Number(process.hrtime.bigint()/1000000n);
@@ -12,7 +13,7 @@ const opaque=()=>Object.freeze({});
 // Private host contract only, no event registration. All callbacks must read
 // actual server/native-owned state; hasPresented must be trusted evidence of
 // exact whole-page presentation + explicit acceptance, never a remote flag.
-function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,now=clock}={}){
+function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,readGarageRegistryState,now=clock}={}){
   if(!db||typeof db.query!=='function'||typeof db.tx!=='function'||[getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,now].some(f=>typeof f!=='function'))throw TypeError('Invalid phone lifecycle configuration');
   const roots=new WeakMap(),pendingPlayers=new WeakSet(),pendingOwners=new Set(),rates=new Map();let lastTime=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<lastTime||t>Number.MAX_SAFE_INTEGER-BOOK_TTL)return null;lastTime=t;return t;}catch(_){return null;}}
@@ -21,7 +22,7 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
     if(!isScope(identity)||!object(generation))return null;
     return {identity,generation,owner:identity.owner,characterId:identity.characterId};
   }catch(_){return null;}}
-  function clear(p,s){if(roots.get(p)!==s)return; s.conversation=null;s.selection=null;s.book=null;s.threads=null;s.target=null;messages.invalidate(p);views.invalidate(p);}
+  function clear(p,s){if(roots.get(p)!==s)return; s.conversation=null;s.selection=null;s.book=null;s.threads=null;s.target=null;s.garage=null;messages.invalidate(p);views.invalidate(p);}
   function drop(p,s){if(roots.get(p)!==s)return false;clear(p,s);roots.delete(p);return true;}
   function live(p,s){
     if(!s||roots.get(p)!==s)return false;
@@ -207,6 +208,46 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
   function targetFromHandle(p,s,h){const cap=s.target;if(!cap||cap.handle!==h||cap.revoked)return null;const t=time();if(t===null||t>=cap.expiresAt){cap.revoked=true;return null;}return live(p,s)&&cap.liveSource()?cap:null;}
   function targetFromContact(p,h,snapshot,row,...extra){if(extra.length||!object(row))return {code:'invalid'};const x=bookContext(p,h),snap=x&&x.b.snapshot;if(!snap||snap.handle!==snapshot)return {code:'denied'};return mintTarget(p,x.s,snap,row,'contact',()=>!snap.spent&&snapLive(p,x,snap));}
   function targetFromThread(p,h,snapshot,row,...extra){if(extra.length||!object(row))return {code:'invalid'};const x=threadContext(p,h),snap=x&&x.l.snapshot;if(!snap||snap.handle!==snapshot)return {code:'denied'};return mintTarget(p,x.s,snap,row,'thread',()=>threadSnapLive(p,x,snap));}
-  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread});
+
+  // Garage A is an exclusive private read mode. Only the existing personal
+  // ownership domain and optional same-world registry projection are read.
+  function garageContext(p,h){const s=roots.get(p);return s&&s.ready&&s.garage&&s.garage.handle===h&&live(p,s)?{s,g:s.garage}:null;}
+  function garageLive(p,x){return live(p,x.s)&&x.s.garage===x.g;}
+  function garageSnapLive(p,x,snap){if(snap.revoked||!garageLive(p,x)||x.g.snapshot!==snap)return false;const t=time();if(t===null||t>=snap.expiresAt){snap.revoked=true;return false;}return true;}
+  async function readGarage(p,x,after){
+    if(!garageLive(p,x))return {code:'denied'};if(busy(p,x.s.owner))return {code:'busy'};
+    const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'garageRead',t))return {code:'rate'};
+    x.g.snapshot=null;enter(p,x.s.owner);
+    const current=()=>{const end=time();return end!==null&&end<t+READ_TTL&&garageLive(p,x);};
+    try{const result=await readGaragePage(db,x.s,after,current,readGarageRegistryState);
+      if(!current())return {code:'denied'};if(result.code!=='ready')return result;
+      const end=time();if(end===null)return {code:'denied'};
+      const rows=result.rows.map(r=>Object.freeze({...r,row:opaque()}));
+      const snap={handle:opaque(),rows:Object.freeze(rows),nextCursor:result.nextCursor,expiresAt:end+BOOK_TTL};x.g.snapshot=snap;
+      return {code:'garage',garage:x.g.handle,snapshot:snap.handle,vehicles:rows.map(({id,...r})=>({...r})),hasMore:snap.nextCursor!==null};
+    }catch(_){return current()?{code:'unknown'}:{code:'denied'};}finally{leavePending(p,x.s.owner);}
+  }
+  async function openGarage(p,h,...extra){
+    if(extra.length||!object(p))return {code:'invalid'};const s=phone(p,h);if(!s)return {code:'denied'};
+    clear(p,s);if(busy(p,s.owner))return {code:'busy'};const g={handle:opaque(),snapshot:null};s.garage=g;
+    const result=await readGarage(p,{s,g},'0');if(!garageLive(p,{s,g}))return {code:'denied'};if(result.code!=='garage')s.garage=null;return result;
+  }
+  function leaveGarage(p,h){const x=garageContext(p,h);if(!x)return false;clear(p,x.s);return true;}
+  async function refreshGarage(p,h,...extra){if(extra.length)return {code:'invalid'};const x=garageContext(p,h);return x?readGarage(p,x,'0'):{code:'denied'};}
+  async function nextGaragePage(p,h,snapshot,...extra){
+    if(extra.length)return {code:'invalid'};const x=garageContext(p,h),snap=x&&x.g.snapshot;
+    if(!snap||snap.handle!==snapshot||!garageSnapLive(p,x,snap))return {code:'denied'};
+    return snap.nextCursor===null?{code:'end'}:readGarage(p,x,snap.nextCursor);
+  }
+  async function inspectGarageRow(p,h,snapshot,row,...extra){
+    if(extra.length||!object(row))return {code:'invalid'};const x=garageContext(p,h),snap=x&&x.g.snapshot;
+    if(!snap||snap.handle!==snapshot||!garageSnapLive(p,x,snap))return {code:'denied'};
+    const found=snap.rows.find(r=>r.row===row);if(!found)return {code:'denied'};
+    if(busy(p,x.s.owner))return {code:'busy'};const t=time();if(t===null)return {code:'denied'};if(!rate(x.s.owner,'garageInspect',t))return {code:'rate'};
+    enter(p,x.s.owner);const current=()=>{const end=time();return end!==null&&end<t+READ_TTL&&garageSnapLive(p,x,snap);};
+    try{const out=await readGarageVehicle(db,x.s,found,current,readGarageRegistryState);return current()?out:{code:'denied'};}
+    catch(_){return current()?{code:'unknown'}:{code:'denied'};}finally{leavePending(p,x.s.owner);}
+  }
+  return Object.freeze({open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
 }
 module.exports={createPhoneLifecycle};
