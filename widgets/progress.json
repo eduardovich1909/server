@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "done",
-  "task": "Платная заправка транспорта",
-  "detail": "PR №113 в main, 538 тестов и PostgreSQL CI прошли",
-  "updatedAt": "2026-12-25T05:09:10.659Z"
+  "phase": "coding",
+  "task": "Банковская основа Fleeca",
+  "detail": "Последовательные счета и атомарный перевод наличных в банк",
+  "updatedAt": "2026-12-25T06:03:02.930Z"
 }
