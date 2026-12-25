@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: Fleeca первая карта
+
+Migration 61, explicit versioned fee quote for three tariffs (no actual/default prices), atomic same-key cash fee/account numbering/card opening receipt. Legacy/unlinked opening rejected, no charge on repeat or failed opening. Далее explicit monthly period/time basis and billing policy, limits, transfer fee/cashback, deposits, actual branch/ATM+approved Figma. No public activation.
+
 ## P3: Fleeca внутренние переводы
 
 Migration 60, минимальный recipient lookup account/static ID и атомарный перевод amount+explicit fee без изменения cash, sorted character/account locks and durable historical receipt. No native/CEF/activation. Далее явная версионированная tariff policy без guessed defaults, first card cash fee в той же транзакции открытия, reconciliation conflicting fee versions before real charges. Monthly periods, limits, card changes/block/cashback/deposits separately before actual branch/ATM/phone profiles and GTA.

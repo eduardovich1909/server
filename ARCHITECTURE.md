@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Fleeca: платное открытие и выдача карты
+
+Migration 61 explicit after 60; validated immutable operator fee version, exact quoted first fee (three tariffs, no defaults). Character lock, prior issuance scoped by account+cash ledger join, openInTransaction and same-key cash debit `bank:open`, card issuance FK to both accounts and cash. Insufficient/collision/fault rolls back account and transactional number allocation. No implicit billing period or gameplay access. [Контракт](packages/rp/economy/README.md#fleeca-платное-открытие-и-первая-карта).
+
 ## Fleeca: двухсторонний перевод
 
 Explicit migration 60, globally unique transfer receipt and composite sender/recipient account-character FKs. Trusted quote has both canonical recipient identifiers and explicit amount/fee. Lock numeric character IDs ascending, then each account in same order (compatible with existing single-character operations); claim receipt, debit amount+fee, credit amount atomically. Exact scope/terms historical replay, no recipient balance or arbitrary credit exposure, failures roll back; cash journal unchanged. Tariff policy and activation remain separate. [Контракт](packages/rp/economy/README.md#fleeca-внутренние-переводы).
