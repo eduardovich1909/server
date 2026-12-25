@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "project": "Regal RP",
-  "phase": "reviewing",
+  "phase": "done",
   "task": "Серверная система топлива",
-  "detail": "PR №111; 532 теста прошли, проверяется CI",
-  "updatedAt": "2026-12-25T03:05:14.907Z"
+  "detail": "PR №111 в main, 532 теста и PostgreSQL CI прошли",
+  "updatedAt": "2026-12-25T03:07:41.840Z"
 }
