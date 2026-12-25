@@ -27,6 +27,34 @@ test('real PostgreSQL refuel races: duplicate, capacity, shared key, concurrent 
     }
     const alice=await a.create('alice','refuel-a','Анна','Зорина'),bob=await b.create('bob','refuel-b','Борис','Денисов');
     mine=await owned(a.connection,'alice',alice.id,'fixture:a');theirs=await owned(b.connection,'bob',bob.id,'fixture:b');
+    // Hold the character lock on an independent connection. Revoke the
+    // driver's generation while the station payment is awaiting that lock.
+    const {createRefuelQuotes}=require('../packages/rp/vehicles/refuel-quotes');
+    const player={},identity=Object.freeze({owner:mine.owner,characterId:mine.characterId});
+    let driver={identity,generation:{},vehicleId:mine.vehicleId,position:{x:1,y:2,z:3},dimension:0};
+    let locked,unlock,started;
+    const gotLock=new Promise(r=>locked=r),release=new Promise(r=>unlock=r),began=new Promise(r=>started=r);
+    const holder=a.connection.tx(async t=>{
+      await t.query('SELECT id FROM regal_characters WHERE id=$1 FOR UPDATE',[mine.characterId]);
+      locked();await release;
+    });
+    await gotLock;
+    const db={query:(...args)=>b.connection.query(...args),tx:fn=>b.connection.tx(t=>fn({query:(sql,params)=>{
+      if(sql.includes('SELECT id FROM regal_characters'))started();
+      return t.query(sql,params);
+    }}))};
+    const station=createRefuelQuotes({stations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4,pricePerLitre:'20'}],db,readDriver:()=>driver});
+    let waiting;
+    try{
+      const offered=await station.issue(player,'fixture',1000);assert.equal(offered.code,'quoted');
+      waiting=station.pay(player,offered.quoteId);
+      await Promise.race([began,waiting.then(()=>assert.fail('Payment completed before lock attempt'))]);
+      driver={...driver,generation:{}};
+      unlock();await holder;
+      assert.equal((await waiting).code,'denied');
+      assert.equal(await f.readRefuelReceipt(a.connection,{...mine,operationKey:'refuel:station:'+offered.quoteId}),null);
+      assert.equal(await readCash(a.connection,mine.owner,mine.characterId),'100');
+    }finally{unlock();await holder;if(waiting)await waiting;}
     first=q(mine,'refuel:first');
     const duplicate=await Promise.all([f.refuel(a.connection,first),f.refuel(b.connection,first)]);
     assert.deepEqual(duplicate.map(r=>r.code).sort(),['applied','replayed']);
@@ -50,6 +78,7 @@ test('real PostgreSQL refuel races: duplicate, capacity, shared key, concurrent 
   try{
     const a=await z.store();
     assert.deepEqual(await f.refuel(a.connection,first),{code:'replayed',receipt});
+    assert.deepEqual(await f.readRefuelReceipt(a.connection,first),receipt);
     assert.deepEqual(await f.refuel(a.connection,q(theirs,'refuel:first')),{code:'conflict'});
     assert.deepEqual(await f.refuel(a.connection,{...first,owner:'bob'}),{code:'denied'});
     assert.equal(Number(await readCash(a.connection,mine.owner,mine.characterId))+Number(await readCash(a.connection,theirs.owner,theirs.characterId)),130);

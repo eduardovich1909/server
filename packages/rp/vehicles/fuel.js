@@ -131,18 +131,31 @@ async function prepareRefuel(c){
     await t.query('INSERT INTO regal_migrations(version) VALUES(58)');
   });
 }
-async function previousRefuel(t,key){
+async function previousRefuel(t,key,scope){
   return (await t.query('SELECT r.character_id::text AS "characterId",r.vehicle_id::text AS "vehicleId",r.station_id AS "stationId",'+
     'r.capacity_ml AS "capacityMl",r.quantity_ml AS "quantityMl",r.remaining_ml AS "remainingMl",'+
     'r.price_per_litre::text AS "pricePerLitre",r.cost::text AS cost,l.balance_after::text AS "balanceAfter" '+
     'FROM regal_vehicle_refuels r JOIN regal_cash_ledger l ON l.operation_key=r.operation_key AND l.character_id=r.character_id '+
-    "AND l.source='vehicle:refuel' AND l.delta=-r.cost WHERE r.operation_key=$1",[key])).rows[0];
+    "AND l.source='vehicle:refuel' AND l.delta=-r.cost WHERE r.operation_key=$1"+
+    (scope?' AND r.character_id=$2 AND r.vehicle_id=$3::bigint AND EXISTS (SELECT 1 FROM regal_characters ch JOIN regal_owned_vehicles v ON v.character_id=ch.id WHERE ch.id=r.character_id AND ch.owner_id=$4 AND v.id=r.vehicle_id)':''),
+    scope?[key,scope.characterId,scope.vehicleId,scope.owner]:[key])).rows[0];
+}
+function refuelReceipt(prev){
+  const {stationId,quantityMl,pricePerLitre,cost,capacityMl,remainingMl,balanceAfter}=prev;
+  return {stationId,quantityMl,pricePerLitre,cost,capacityMl,remainingMl,balanceAfter};
+}
+// SELECT-only historical recovery. Caller supplies trusted selected owner and
+// character, exact owned vehicle and operation key, not a client identity.
+async function readRefuelReceipt(c,input){
+  if(!validClaim(input)||typeof input.operationKey!=='string'||!/^refuel:[a-zA-Z0-9_.:-]{1,89}$/.test(input.operationKey)||/\s/.test(input.operationKey))return null;
+  const p={owner:input.owner,characterId:input.characterId,vehicleId:input.vehicleId,operationKey:input.operationKey};
+  const row=await previousRefuel(c,p.operationKey,p);
+  return row?refuelReceipt(row):null;
 }
 function replayRefuel(prev,p){
   if(prev.characterId!==p.characterId||prev.vehicleId!==p.vehicleId||prev.stationId!==p.stationId||
     prev.quantityMl!==p.quantityMl||prev.pricePerLitre!==p.pricePerLitre||prev.cost!==p.cost)return {code:'conflict'};
-  const {stationId,quantityMl,pricePerLitre,cost,capacityMl,remainingMl,balanceAfter}=prev;
-  return {code:'replayed',receipt:{stationId,quantityMl,pricePerLitre,cost,capacityMl,remainingMl,balanceAfter}};
+  return {code:'replayed',receipt:refuelReceipt(prev)};
 }
 // Trusted server quote ONLY: the future station adapter must supply its own
 // validated tariff, quantity, operation key and native authorization, never
@@ -175,4 +188,29 @@ async function refuel(c,input){
       capacityMl:state.capacityMl,remainingMl,balanceAfter:paid.receipt.balanceAfter}};
   });
 }
-module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel,refuelCost};
+// Guard all awaited SQL (including nested cash operations) and the final
+// transaction callback boundary. Never catch revocation inside the transaction.
+async function refuelAt(c,input,current){
+  if(typeof current!=='function')return {code:'invalid'};
+  const revoked=new Error('Refuel authorization revoked');
+  function check(){
+    let live=false;
+    try{live=current()===true;}catch(_err){}
+    if(!live)throw revoked;
+  }
+  try{
+    check();
+    return await refuel({tx:fn=>c.tx(async t=>{
+      check();
+      const result=await fn({query:async(...args)=>{
+        check();
+        const row=await t.query(...args);
+        check();
+        return row;
+      }});
+      check();
+      return result;
+    })},input);
+  }catch(err){if(err===revoked)return {code:'denied'};throw err;}
+}
+module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel,refuelCost,refuelAt,readRefuelReceipt};
