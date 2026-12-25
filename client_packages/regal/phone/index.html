@@ -223,10 +223,11 @@
 <header id="messages-header"><button id="messages-back" aria-label="Назад">‹</button><h1>Сообщения</h1></header>
 <div id="message-threads" hidden></div>
 <div id="messages-notice" role="status" hidden><h2 id="messages-notice-title"></h2><p id="messages-notice-copy"></p></div>
-<div id="messages-dialogue" hidden><button id="dialogue-back" aria-label="Назад">‹</button><div id="dialogue-avatar" class="thread-avatar"></div><div id="dialogue-name"></div><div id="message-history"></div></div>
-<button id="messages-more" hidden>Ранее</button><button id="messages-refresh" hidden>Обновить</button>
-<div id="messages-tools" hidden><button disabled aria-label="Поиск недоступен"><img alt="" src="assets/messages-search.svg">Поиск</button><button disabled aria-label="Новый получатель недоступен"><img alt="" src="assets/messages-compose.svg"></button></div>
-<div id="message-composer" hidden><span>Сообщение</span><button disabled>Отправить</button></div>
+<div id="messages-dialogue" hidden><button id="dialogue-back" aria-label="Назад">‹</button><div id="dialogue-avatar" class="thread-avatar"></div><div id="dialogue-name"></div><div id="message-history"></div><div id="dialogue-empty" role="status" hidden><h2>Пока нет сообщений</h2><p id="dialogue-empty-copy"></p></div></div>
+<div id="messages-compose-view" hidden><header><button id="compose-back" aria-label="Назад"><img alt="" src="assets/messages-back.svg"></button><h1>Новое сообщение</h1></header><div id="compose-recipient"><span>Кому:</span><span id="compose-name"></span></div></div>
+<button id="messages-more" hidden>Ранее</button><button id="messages-refresh" hidden>Обновить</button><button id="dialogue-refresh" hidden>Обновить переписку</button>
+<div id="messages-tools" hidden><button disabled aria-label="Поиск недоступен"><img alt="" src="assets/messages-search.svg">Поиск</button><button id="open-compose" disabled aria-label="Новое сообщение"><img alt="" src="assets/messages-compose.svg"></button></div>
+<div id="message-composer" hidden><textarea id="message-input" aria-label="Сообщение" placeholder="Сообщение" rows="1" maxlength="2048" disabled></textarea><button id="message-send" disabled>Отправить</button></div>
 </section>
 <section id="contacts-app" hidden aria-label="Контакты">
 <div id="contact-background">

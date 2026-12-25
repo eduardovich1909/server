@@ -1,0 +1,11 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LS Customs</title><link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="style.css"></head><body>
+<main id="stage" hidden aria-label="LS Customs">
+<header><h1>LS Customs</h1><p id="vehicle">Автомобиль —</p><button id="close" class="outlined">ESC&nbsp;&nbsp; Закрыть</button></header>
+<nav id="categories" class="panel" aria-label="Категории"></nav>
+<p id="cash">Наличные —</p>
+<section id="levels" class="panel" hidden aria-label="Выбор детали"><h2 id="slot-title"></h2><p id="installed">Установлено: —</p><div id="options" aria-label="Доступные варианты"></div><p id="cost">Стоимость —</p></section>
+<nav id="tabs" class="panel" hidden aria-label="Технические разделы"></nav>
+<section id="summary" class="panel right" hidden aria-label="Выбранная деталь"><h2 id="summary-title"></h2><p class="total-label">Итого</p><strong id="summary-total" class="total">—</strong><button id="summary-install" class="outlined" disabled>Установка недоступна</button></section>
+<section id="expanded" class="panel right" hidden aria-label="Предварительная оценка"><h2>Предварительная оценка</h2><p id="estimate-title"></p><p class="total-label">Итого</p><strong id="estimate-total" class="total">—</strong><p class="details">Цена подтверждена для оценки. Предпросмотр и установка недоступны.</p><button id="estimate-install" class="outlined" disabled>Установка недоступна</button><button id="cancel" class="outlined">Отмена</button></section>
+<section id="status" class="panel right" hidden aria-live="polite"><h2 id="status-title"></h2><p id="status-description"></p><button id="status-action" class="outlined"></button></section>
+</main><script src="view.js"></script><script src="app.js"></script></body></html>

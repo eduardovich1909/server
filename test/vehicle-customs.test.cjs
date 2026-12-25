@@ -98,3 +98,13 @@ test('installed observation changing during the cash read cannot produce a quote
   const work=f.session.refresh(f.p,id);assert.equal(f.session.close(f.p,id),true);f.db.query=query;release();
   assert.equal((await work).code,'denied');
 });
+test('private A2 bridge consumes actual Customs session snapshot/quote, refresh after cancel, no native/payment capability',async t=>{
+  const f=await fixture(t),{createCustomsBridge}=require('../client_packages/regal/customs/bridge'),out=[];
+  const b=createCustomsBridge({session:f.session,player:f.p,identity:()=>f.identity,now:()=>100,emit:d=>out.push(d)});
+  assert.equal(await b.open(),true);assert.equal(out.at(-1).snapshot.categories[0].slots[0].installed,'stock');
+  assert.equal(await b.command('1','estimate','engine','level1'),true);
+  const q=out.at(-1);assert.equal(q.kind,'estimated');assert.equal(q.quote.price,'25');assert.equal(q.quote.installEnabled,false);assert.equal(q.quote.quoteId,undefined);
+  assert.equal(await b.command('2','install','engine','level1'),false);
+  assert.equal(await b.command('3','cancel'),true);assert.equal(out.at(-1).kind,'ready');
+  assert.equal(await readCash(f.c,'alice',f.identity.characterId),'100');
+});

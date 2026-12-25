@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Пятнадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): 104 immutable one-return-per-deposit receipt, exact escrow/principal/mature time, guard and atomic principal-only account credit; estimate remains interest-unsettled, never forfeited or paid. [LS Customs](client_packages/regal/customs/README.md): private session-bound read/estimate facade, opaque session/quote tokens, fresh read on cancel/expiry, no native preview/install/payment. [Phone](packages/rp/phone/README.md): exact trusted selected-thread composer/send and private issue/receipt recovery, no duplicate send after ambiguous outcome in active scope, no native display/ACK, restart recovery pending. No boot or public activation.
+
 ## Четырнадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): 101 immutable explicit term-deposit policy/receipt, guarded exact principal-held debit, no payout/return or actual terms/card/clock. [Vehicles](packages/rp/vehicles/README.md): 102 append-only accepted permanent native observation history, ownership/catalog chain CAS and exact recovery, explicitly not current installed authority; composite FK RESTRICT requires future retention strategy before transfer/activation. [Phone](packages/rp/phone/README.md): scoped Contacts B presenter, local saved search, observed-row remove CAS and trusted host-only thread add, locked pending and read-only stale/unknown refresh. No production boot, activation or native claims.

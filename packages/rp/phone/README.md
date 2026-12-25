@@ -195,3 +195,38 @@ states × 4 viewports) while keeping 48 prior Garage/Messages captures;
 search has no outgoing request and filtered index maps to exact original
 row, sheet geometry, pending and recovery controls are checked. Local
 Chrome is unavailable; coordinator runs the actual Chromium matrix.
+
+### Messages A private composer and exact send recovery (05:00)
+Approved handoff `CApoyT6FdYcz6ui57i1HCP` 5:573/605 (compose),
+5:427/384 (pending/unknown), 5:637 (confirmed empty), 5:672 contract.
+The existing native-host/lifecycle/presenter requires a current trusted
+issued owner, focus generation and actual observed own related thread.
+An existing selected latest conversation may accept explicitly entered
+canonical NFC text (existing 2048 UTF-8 byte technical limit, LF allowed,
+no trimming/rewriting). The actual server issues its private key and
+sends exactly once; browser sends only text, never key/peer/identity.
+A trusted owning host can call `composeFromThread(generation,seq,index)`
+on a current observed thread (not an action dispatcher event); the
+unverified compose screen cannot type/send or query a public recipient.
+No new first-contact mechanism, native registration or activation.
+
+Pending/unknown bubbles are neutral and lock composer/navigation (close
+still revokes scope). Unknown retains only the original exact server
+key/text for scoped **read-only** recovery; no resend, absent receipt
+stays unknown. A positive exact persisted/settled receipt authorizes a
+green outgoing bubble, not delivery/read or a claim of complete fresh
+history. Explicit read-only refresh replaces the bounded prior history
++ receipt projection. Older-page send is disabled until fresh latest
+read. Timed-out history clears while unresolved text remains locked to
+the same live conversation. Definitive pre-write refusal requires a
+fresh read before a new explicit send. Close/reconnect discards the
+presenter intent and does not replay; cross-focus/restart recovery of
+that private intent is **not implemented**, no claim of durable retry
+UX. Existing DB receipt remains authoritative. No automatic ACK, fake
+typing/network/number/SIM, attachments, voice or public lookup.
+Tests: actual PGlite canonical long Cyrillic/LF, lost COMMIT positive
+receipt recovery, exact no duplicate, unread unchanged, scope loss;
+presenter fixture absent receipt stays unknown and rejects re-send/key
+injection. Browser matrix adds 32 captures (8 states ×4) to the prior
+108; long text scrolling/byte bound, pending/unknown lock, exact event
+and positive persisted green checked by coordinator Chrome CI.
