@@ -70,6 +70,7 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
     assert.deepEqual(await b.openWithCardAt(db,policy(),request,()=>live),{code:'denied'});
     assert.equal(await readCash(a.connection,guard.owner,guard.characterId),'10');
     assert.deepEqual(await b.readAccount(a.connection,guard),{kind:'unopened'});
+    assert.deepEqual(await b.readCashMoveAccount(a.connection,guard),{code:'unopened'});
     assert.equal((await a.connection.query('SELECT last_number::text AS n FROM regal_bank_counter')).rows[0].n,'3');
     assert.equal(await b.readCardOpeningReceipt(a.connection,request),null);
     mode='commit';live=true;
@@ -79,6 +80,13 @@ test('real PostgreSQL Fleeca paid opening: row and key races, insufficient rollb
     assert.equal(await b.readCardOpeningReceipt(a.connection,{...request,...alice}),null);
     assert.equal(await readCash(a.connection,guard.owner,guard.characterId),'0');
     assert.deepEqual(await b.openWithCard(a.connection,policy(),request),{code:'replayed',receipt:exact});
+    assert.deepEqual(await b.readCashMoveAccount(a.connection,guard),{code:'card_access_unverified',accountNumber:'4',tariff:'standard'});
+    assert.equal(await b.readCashMoveAccount(a.connection,{...guard,owner:'alice'}),null);
+    const legacy={owner:'legacy',characterId:(await a.create('legacy','legacy','Алексей','Иванов')).id};
+    assert.equal((await b.openAccount(a.connection,{...legacy,operationKey:'bank:open:legacy',branchId:'fixture-branch'})).code,'opened');
+    assert.deepEqual(await b.readCashMoveAccount(a.connection,legacy),{code:'unissued'});
+    assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_bank_ledger')).rows[0].n,0);
+
 
   }finally{await n.close();}
 });

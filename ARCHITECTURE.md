@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Четвёртая параллельная интеграция
+
+Private contracts: [economy](packages/rp/economy/README.md) actual branch/ATM scope and paid issuance read without claiming current card access or exposing cash settlement; [vehicles](packages/rp/vehicles/README.md) same current station/driver guard reused by snapshot and existing quotations, scoped sequential SQL estimates not reservations; [phone](packages/rp/phone/README.md) bounded selected-session one-shot message intent, guarded SQL/rollback and exact read-only recovery. No new migration, activation, CEF or native claims.
+
 ## Третья параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): guarded branch-only paid opening, existing cash/card/account transaction and exact scoped receipt; no duplicate debit. [Vehicles](packages/rp/vehicles/README.md): explicit validated metadata catalogue, exact gcd/budget capacity bound; capacity ≠ max payable, no rounding or typed sale. [Phone](packages/rp/phone/README.md): migration 70, sorted participant character locks before ID, globally unique operation key, messages and thread pointers atomic, stable bounded history; no delivery claims. No native boot/CEF activation.

@@ -5,7 +5,7 @@ const {prepareContacts}=require('./contacts');
 const {readIdentity,isScope,isPhoneId}=require('./identity');
 const PAGE=25, MAX_ID=9223372036854775807n;
 const cursorOk=v=>v===undefined||v===null||(typeof v==='string'&&v.length<=19&&/^[1-9][0-9]*$/.test(v)&&!/\s/.test(v)&&BigInt(v)<=MAX_ID);
-const keyOk=v=>typeof v==='string'&&v.startsWith('message:')&&isPhoneId('phone:'+v.slice(8));
+const keyOk=v=>typeof v==='string'&&v.length===44&&v.startsWith('message:')&&isPhoneId('phone:'+v.slice(8));
 // Canonical exact text: reject rather than rewrite. Only LF is permitted among
 // control characters; reject unpaired surrogates before UTF-8 encoding.
 const textOk=v=>typeof v==='string'&&v.length>=1&&v.length<=2048&&v.trim().length>0&&
@@ -81,4 +81,31 @@ async function listConversations(c,p,before){
   if(!rows.length)return null;
   const {items,nextCursor}=page(rows,r=>({phoneId:r.phoneId,nickname:r.nickname,message:message(r)}));return {conversations:items,nextCursor};
 }
-module.exports={prepareMessages,sendMessage,listHistory,listConversations};
+// Guard the existing transaction without duplicating persistence or replay.
+// Revocation inside callback aborts the transaction; revocation observed only
+// after COMMIT has an unknown outcome from the former session's perspective.
+async function sendMessageAt(c,input,current){
+  if(typeof current!=='function')return {code:'invalid'};
+  const revoked=Error('Message scenario revoked');
+  function check(){let live=false;try{live=current()===true;}catch(_){}if(!live)throw revoked;}
+  let result;
+  try{
+    check();
+    result=await sendMessage({tx:fn=>c.tx(async t=>{
+      check();
+      const out=await fn({query:async(...args)=>{check();const rows=await t.query(...args);check();return rows;}});
+      check();return out;
+    })},input);
+  }catch(err){if(err===revoked)return {code:'denied'};throw err;}
+  try{check();return result;}catch(err){if(err===revoked)return {code:'unknown'};throw err;}
+}
+// Exact read-only settlement; no foreign/conflicting receipt disclosure.
+async function readMessageReceipt(c,p){
+  if(!isScope(p)||!isPhoneId(p.recipientPhoneId)||!keyOk(p.operationKey)||!textOk(p.text))return null;
+  const row=(await c.query(`SELECT m.id::text AS id,${timestamp('m')} AS timestamp FROM regal_phone_messages m `+
+    'JOIN regal_phone_identities own ON own.phone_id=m.sender_phone_id JOIN regal_characters ch ON ch.id=own.character_id '+
+    'WHERE ch.owner_id=$1 AND ch.id=$2 AND m.operation_key=$3 AND m.recipient_phone_id=$4 AND m.body COLLATE "C"=$5',
+    [p.owner,p.characterId,p.operationKey,p.recipientPhoneId,p.text])).rows[0];
+  return row?receipt(row):null;
+}
+module.exports={prepareMessages,sendMessage,listHistory,listConversations,sendMessageAt,readMessageReceipt,isMessageKey:keyOk,isMessageText:textOk};
