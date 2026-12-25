@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Fleeca: durable счет и атомарный переход cash ↔ bank
+
+Explicit 59 after 47; transactional singleton counter, one account per character, owner lock + opening key, no gap on rolled back allocation. Read distinguishes denied/unopened/zero. Internal branch provisioning helper for future same-tx first fee/card, no boot/remote. Cash movement (deposit/withdraw) character→account→shared cash ledger, opposite dollars + FK-linked bank receipt + bounded balance in one tx, exact replay, no arbitrary bank credit. [Контракт](packages/rp/economy/README.md#fleeca-внутренний-счет-и-перемещение-наличных).
+
 ## Атомарная платная заправка личного автомобиля
 
 Explicit migration 58 after 57/47, trusted refuel quote (station ID, integer mL, canonical whole $/L and expected exact cost), reject fractional dollars pending round policy. Character → vehicle → fuel lock; shared cash ledger debit, FK-linked receipt and bounded fuel increase one transaction, historical exact replay; orphaned ledger or conflicting terms no fill. No native station, prices, boot/CEF or public action. [Контракт](packages/rp/vehicles/README.md#платная-заправка-личной-машины--внутренний-серверный-контракт).

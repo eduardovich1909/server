@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## P3: Fleeca foundation
+
+Migration 59, explicit sequential owner-scoped account and atomic cash↔bank move; storage and CI only. Далее independent internal bank-to-bank transfer with sorted character locks and exact server recipient/fee quote, then reconcile latest owner fee schedules (earlier vs later versions), monthly cycle/limits/card activation + same-tx initial cash fee. Actual branch/ATM points/time and NPC/CEF based on approved existing Figma; no account or fees enabled until verified.
+
 ## P3: платная заправка / переход к Fleeca
 
 Fuel domain 57 + read-only owned movement + trusted atomic refuel 58 готовы независимо от native config. Реальный расход, заправки, engine and UI не активировать без параметров моделей/станций и native acceptance. Next independent P3 Fleeca: authoritative account/ledger core then cash transfers, branch registration and ATM; reuse cash, follow owner requirements; do not mock balance, bank fees, card or rates.

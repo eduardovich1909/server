@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## Fleeca (внутренний домен)
+
+Счёт и последовательная нумерация с 1, owner-scoped read, durable ledger, атомарно пополнение/снятие наличных без дублирования денег. Account opening only internal, no bank activation/card/branch/ATM/phone UI; initial tariff fee and native branch validation still pending. Genuine PostgreSQL CI isolated fixture, not GTA.
+
 ## Платная заправка (внутренний домен)
 
 Миграция 58, одно атомарное точное пополнение топлива за наличные, owner scoped, повтор не списывает снова, переполнение/нехватка денег/нет бака не изменяют состояние. Реальные тарифы, координаты, контекст native/quote/recovery и HUD не подключены. CI disposable PostgreSQL race tests, не GTA.
