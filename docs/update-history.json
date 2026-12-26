@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 148,
+      "mainSha": "13c698319e83c87a98eb3b9a35bdd3793664db76",
+      "prSha": "1994161763ead06befb5b8eea8ee94a07e4611a5",
+      "mergedAt": "2026-12-26T09:12:56Z",
+      "title": "Нативный телефон и диагностика рюкзака",
+      "changes": [
+        "Подтверждённая готовность браузера, курсора и DOM перед запуском телефона; отдельная диагностика стадий.",
+        "Локальная диагностика компонента рюкзака не меняет экипировку, инвентарь и сохранённые данные.",
+        "Все применимые проверки PostgreSQL, совместимости рантайма и пяти браузерных интерфейсов прошли."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "1994161763ead06befb5b8eea8ee94a07e4611a5",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51926026930",
+            "browser": "51926026952"
+          }
+        },
+        "push": {
+          "sha": "13c698319e83c87a98eb3b9a35bdd3793664db76",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51926596386",
+            "browser": "51926596384"
+          }
+        },
+        "localTests": {
+          "passed": 940,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "13c698319e",
+          "observedAt": "2026-12-26T09:20:34Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "13c698319e",
+          "observedAt": "2026-12-26T09:24:33Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T09:20:34Z",
+          "summary": "В GTA телефон дважды открылся, разблокировка, Garage и Esc работают. Получен пустой список личного транспорта. Дата, погода и другие приложения недоступны. Рюкзак экипирован, но компонент 5 пуст при подтверждённой валидности вариации. Вход, спавн, HUD и инвентарь работают. Полной приёмки нет."
+        }
+      }
+    },
+    {
       "pr": 147,
       "mainSha": "393ff5f6d5638cf76c6c11476a88286babd7fe05",
       "prSha": "7827170db98e7c65271223a6d4dbae961e65b111",
@@ -43,8 +101,12 @@
         }
       },
       "installation": {
-        "status": "unknown",
-        "evidence": null
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "393ff5f6d5",
+          "observedAt": "2026-12-26T09:17:09Z",
+          "kind": "version-prefix-readback"
+        }
       },
       "gta": {
         "status": "pending",

@@ -161,7 +161,7 @@ if(testUrl) {
   if(authFlag==='1') {
     // Character commands only see an initialized session after server-side authentication.
     let auth,cashView;
-    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled,cashHudAvailable:p=>cashView===true&&(!qaUrl||qaCash?.allows(flow.selectedIdentity(p)?.owner)===true)});
+    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled,backpackVisualEnabled,cashHudAvailable:p=>cashView===true&&(!qaUrl||qaCash?.allows(flow.selectedIdentity(p)?.owner)===true)});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;
@@ -289,7 +289,8 @@ if(testUrl) {
       if(backpackVisualEnabled) {
         backpackLook=require('./inventory/backpack-visual').createBackpackVisual({
           getContext:selectedContext,read:(owner,id)=>inventory.readBackpack(owner,id),modelHash:mp.joaat('mp_m_freemode_01'),
-          diagnostic:status=>console.warn('[Regal backpack visual]',JSON.stringify(status))
+          diagnostic:status=>console.warn('[Regal backpack visual]',JSON.stringify(status)),
+          publish:(p,id,show)=>flow.publishBackpackVisual(p,id,show)
         });
         mp.events.add('playerSpawn',p=>{
           const c=selectedContext(p);

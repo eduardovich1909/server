@@ -24,7 +24,7 @@ function boot(e,conf,store,identity='alice'){
  let timer=0;
  function startClient(){vm.runInNewContext(fs.readFileSync(path.join(root,'../../client_packages/index.js'),'utf8'),{mp:native,Date:Clock,setTimeout:()=>++timer,clearTimeout(){},setInterval:()=>++timer,clearInterval(){}});}
  const drain=async()=>{while(remote.length){const [n,...a]=remote.shift();await fire(n,...a);}};
- return {player,mp,events,commands,output,chat,remote,keys,browsers,waypoints,connections,cursor,emit,fire,startClient,drain,advance:ms=>now+=ms};
+ return {player,mp,native,events,commands,output,chat,remote,keys,browsers,waypoints,connections,cursor,emit,fire,startClient,drain,advance:ms=>now+=ms};
 }
 test('closed preview flags require existing private auth profile and no help command in any mode',()=>{
  for(const [e,c,expected] of [[env,config,true],[{...env,REGAL_OWNED_CARS_READ_ENABLED:'0',REGAL_PHONE_PREVIEW_ENABLED:'0'},config,false],[{...env,REGAL_AUTH_ENABLED:'0'},config,false],[env,{...config,announce:true},false],[{...env,REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/postgres'},config,false],[{...env,REGAL_QA_DIAGNOSTICS_ENABLED:'1'},config,false]]){
@@ -83,4 +83,30 @@ test('isolated QA generated phone, selected cash capability and own nearby use t
   b.advance(6000);await b.fire('regal:cash:request','qa-balance');const balance=b.output.filter(x=>x[0]==='regal:cash:result'&&x[1]==='qa-balance');if(owner==='account:7')assert.deepEqual(JSON.parse(balance[0][2]),{kind:'balance',amount:'0'});else assert.deepEqual(balance,[]);
   await b.fire('regal:inventory:requestOpen');const open=b.output.filter(x=>x[0]==='regal:inventory:open').at(-1);assert.equal(open[1]===true,owner==='account:7');await b.fire('regal:inventory:read','qa-nearby');const view=JSON.parse(b.output.filter(x=>x[0]==='regal:inventory:state').at(-1)[1]);assert.equal(view.status,'ready');if(owner==='account:7')assert.deepEqual(view.ground,{status:'ready',items:[]});else assert.equal(view.ground,undefined);
  }
+});
+
+test('actual selected spawn projects the durable backpack on the local ped even when server clothing stays empty',async t=>{
+ const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};await migrate(c);const store=new Store(c);
+ const bag=require('../packages/rp/inventory/backpack'),movement=require('../packages/rp/inventory/move');
+ const id=(await store.create('alice','bag','Анна','Зорина')).id;await bag.prepareBackpacks(c);assert.equal((await bag.claim(c,'alice',id)).code,'granted');
+ const before=await movement.snapshot(c,'alice',id,false,true);assert.equal((await bag.mutate(c,'alice',id,'wear','wear',before.version,[1])).code,'equipped');
+ const saved=await movement.snapshot(c,'alice',id,false,true);
+ const cfg={...env,REGAL_INVENTORY_ENABLED:'1',REGAL_INVENTORY_MOVE_ENABLED:'1',REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1'};
+ const b=boot(cfg,config,store);let slot=[0,0,0],calls=0;
+ b.player.getClothes=()=>({drawable:0,texture:0,palette:0});b.player.setClothes=()=>{};
+ Object.assign(b.native.players.local,{handle:42,model:101,getDrawableVariation:()=>slot[0],getTextureVariation:()=>slot[1],getPaletteVariation:()=>slot[2],
+   getNumberOfDrawableVariations:()=>111,getNumberOfTextureVariations:()=>10,isComponentVariationValid:()=>true,
+   setComponentVariation:(component,...v)=>{assert.equal(component,5);calls++;slot=v;}});
+ b.native.game.joaat=()=>101;b.startClient();
+ await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture',require('node:crypto').randomBytes(12).toString('hex'));b.emit('regal:ui:ready');await b.drain();
+ await b.fire('regal:characters:select','select',id);b.emit('render');await b.drain();
+ // SQL-backed spawn refresh is asynchronous; wait only for the actual private event.
+ const deadline=Date.now()+2000;
+ while(!b.output.some(x=>x[0]==='regal:backpackVisual:state')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+ const selected=JSON.parse(b.output.find(x=>x[0]==='regal:characters:state'&&JSON.parse(x[1]).status==='selected')[1]);
+ const visual=JSON.parse(b.output.find(x=>x[0]==='regal:backpackVisual:state')[1]);
+ assert.equal(visual.epoch,selected.backpackVisualEpoch);assert.deepEqual(Object.keys(visual).sort(),['epoch','sequence','show']);assert.equal(visual.show,true);
+ assert.deepEqual(slot,[53,9,0]);assert.equal(calls,1);
+ assert.deepEqual(await movement.snapshot(c,'alice',id,false,true),saved);
+ assert.equal(b.events.has('regal:backpackVisual:state'),false);
 });
