@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 153,
+      "mainSha": "bd6e86ee5ac8b454fc72b8c9f977703a0e20d1ca",
+      "prSha": "dd3bb33d22360803f111ff7a53ccd0ce5c96bbe0",
+      "mergedAt": "2026-12-26T12:06:39Z",
+      "title": "Календарь телефона, NPC автошколы и закрытый Fleeca",
+      "changes": [
+        "На иконке календаря телефона отображается подтверждённая игровая дата; улучшена читаемость в компактном режиме.",
+        "Защитный fallback рюкзака требует однозначного подтверждения отсутствия родителя.",
+        "Автошкола без чат-команды, запрет экзамена при сохранённой смене; закрытый внутренний мост Fleeca только для чтения."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "dd3bb33d22360803f111ff7a53ccd0ce5c96bbe0",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51944631973",
+            "browser": "51944631933"
+          }
+        },
+        "push": {
+          "sha": "bd6e86ee5ac8b454fc72b8c9f977703a0e20d1ca",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51945319586",
+            "browser": "51945319556"
+          }
+        },
+        "localTests": {
+          "passed": 970,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "bd6e86ee5a",
+          "observedAt": "2026-12-26T12:15:18Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "bd6e86ee5a",
+          "observedAt": "2026-12-26T12:20:21Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T12:15:18Z",
+          "summary": "В GTA рюкзак виден до и после инвентаря, 30 ячеек доступны, прикрепление подтверждено. Телефон показывает 10:00, Ясно, 01.01.2011 и Янв 01 на иконке календаря. Garage подтвердил пустой список, HUD возвращается. Автошкола и Fleeca выключены; другие игроки и снятие не проверены. После выхода сервер готов, онлайн ноль."
+        }
+      }
+    },
+    {
       "pr": 152,
       "mainSha": "d16b21910d97858ac4bf9bbedf7ea42b07ceae5f",
       "prSha": "3a2c9217de15736b76fbbb626c7b8334ae8846f6",

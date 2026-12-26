@@ -16,7 +16,7 @@ function boot(e,conf,store,identity='alice'){
   if(k==='./qa/diagnostics'){const d=require(path.join(root,k));return {...d,marker:()=>{}};}
   if(k==='./accounts/store')return {loader:()=>async()=>({login:async()=>identity})};
   const real=require(path.join(root,k));
-  if(k==='./phone/preview-session'||k==='./vehicles/owned-cars-command')return {...real,install:(m,o)=>real.install(m,{...o,now:()=>now})};
+  if(k==='./phone/preview-session')return {...real,install:(m,o)=>real.install(m,{...o,now:()=>now})};
   return real;
  },setInterval:()=>1,clearInterval(){}});
  const fire=async(n,...a)=>{for(const f of events.get(n)||[])await f(player,...a);};
@@ -26,9 +26,10 @@ function boot(e,conf,store,identity='alice'){
  const drain=async()=>{while(remote.length){const [n,...a]=remote.shift();await fire(n,...a);}};
  return {player,mp,native,events,commands,output,chat,remote,keys,browsers,waypoints,connections,cursor,emit,fire,startClient,drain,advance:ms=>now+=ms};
 }
-test('closed preview flags require existing private auth profile and no help command in any mode',()=>{
- for(const [e,c,expected] of [[env,config,true],[{...env,REGAL_OWNED_CARS_READ_ENABLED:'0',REGAL_PHONE_PREVIEW_ENABLED:'0'},config,false],[{...env,REGAL_AUTH_ENABLED:'0'},config,false],[env,{...config,announce:true},false],[{...env,REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/postgres'},config,false],[{...env,REGAL_QA_DIAGNOSTICS_ENABLED:'1'},config,false]]){
-  const b=boot(e,c,null);assert.equal(b.commands.has('mycars'),expected);assert.equal(b.events.has(NS+'open'),expected);
+test('closed preview flags require existing private auth profile and never register retired player chat commands',()=>{
+ assert.equal(Object.hasOwn(require('../packages/rp/gameplay-flags.json'),'REGAL_OWNED_CARS_READ_ENABLED'),false);
+ for(const [e,c,expected] of [[env,config,true],[{...env,REGAL_OWNED_CARS_READ_ENABLED:'0',REGAL_PHONE_PREVIEW_ENABLED:'0'},config,false],[{...env,REGAL_PHONE_PREVIEW_ENABLED:'0'},config,false],[{...env,REGAL_OWNED_CARS_READ_ENABLED:'0'},config,true],[{...env,REGAL_AUTH_ENABLED:'0'},config,false],[env,{...config,announce:true},false],[{...env,REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/postgres'},config,false],[{...env,REGAL_QA_DIAGNOSTICS_ENABLED:'1'},config,false]]){
+  const b=boot(e,c,null);assert.equal(b.commands.has('mycars'),false);assert.equal(b.events.has(NS+'open'),expected);assert.deepEqual(b.connections,[]);
   assert.equal(b.commands.has('help'),false);
  }
 });
@@ -41,7 +42,7 @@ test('actual boot plus generated client opens approved phone only after auth, li
  const state=()=>{const [,g,raw]=phone.calls.filter(x=>x[0]===UI+'state').at(-1);return {g,...JSON.parse(raw)};};
  const action=async(name,...args)=>{const s=state();b.emit(UI+'action',s.g,s.seq,name,...args);await b.drain();};
  assert.equal(state().kind,'lock');await action('unlock');assert.equal(state().kind,'home');await action('garage');assert.equal(state().kind,'list');assert.deepEqual(state().vehicles,[]);await action('close');b.emit('render');assert.equal(phone.destroyed,true);assert.equal(b.cursor.visible,false);
- b.advance(1000);await b.commands.get('mycars')(b.player,'');assert.ok(b.chat.includes('Нет личных автомобилей.'));
+ assert.equal(b.commands.has('mycars'),false);
  assert.equal(b.events.has('regal:phoneUI:command'),false);assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,0);
 });
 

@@ -429,13 +429,22 @@ authenticated local non-QA profile, accepted native/UI contracts, validated
 branch+ATM locations, actual player/ped pools, stable selected identity,
 trusted branch NPC registry and game clock, and owning focus callbacks
 `acquireFocus(player)`, `getFocusLease(player)`, `releaseFocus(player, lease)`.
-The trusted future client E owner sends `regal:fleeca:interact` with **no
-arguments**. Only the live branch NPC site is eligible; ATM is not an NPC
-entry. The server emits existing A2 bind/state/invalidate events only to
-that player; incoming `regal:fleeca:ready(generation)` and
-`regal:fleeca:command(generation, action, revision)` accept only current
+The trusted future client E owner sends `regal:fleeca:interact(nonce)` with
+only a fresh 32-lowercase-hex correlation token, no site, identity or money.
+The server emits `regal:fleeca:admitted(nonce,generation)` or a generic
+`regal:fleeca:refused(nonce)`. Refused and pre-cancelled tokens remain
+consumed for this native connection (bounded 4096, no eviction; saturation
+fails closed). A duplicate active request is not re-admitted or refused anew. Only the live branch NPC site is eligible; ATM is not an NPC
+entry. The server emits `regal:fleeca:state(nonce,generation,raw)` and
+`regal:fleeca:invalidate(nonce,generation)` only to that player; external
+transport must unwrap into the exact local A2 owner and browser, which
+binds only after native DOM readiness. Incoming `regal:fleeca:ready(nonce,generation)`
+and `regal:fleeca:command(nonce,generation,action,revision)` accept only current
 close/refresh/recover, not opening or payment. The internal host has no
-opening policy, consent or transaction capability; recovery reads only
+opening policy, consent or transaction capability; exact
+`regal:fleeca:cancel(nonce,generation|null)` never releases another nonce
+or generation; null means cancel before admission delivery and may tombstone
+a not-yet-arrived E request. Recovery reads only
 existing linked receipts. Invalid/late focus, death, vehicle transition,
 identity change or departure closes the exact lease. The owning integration
 must schedule `pulse()` (including the 15-second ready deadline) and call

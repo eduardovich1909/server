@@ -24,7 +24,7 @@ test('missing trusted acceptance/profiles register no E transport or old command
  {env:{...f.config.env,REGAL_FLEECA_READ_ENABLED:'0'}}])assert.equal(install(f.mp,{...f.config,...patch}),null);
  assert.equal(f.events.size,0);
 });
-test('registered no-argument NPC interact opens approved read-only binding, exact generation and native revocation',async t=>{
+test('registered nonce-only NPC interact opens approved read-only binding, exact generation and native revocation',async t=>{
  const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
  await migrate(c);await bank.prepareOpeningIntents(c);const store=new Store(c),a=await store.create('alice','a','Анна','Море');
  await applyCash(c,{owner:'alice',characterId:a.id,operationKey:'fixture:cash',source:'fixture:credit',delta:'100'});
@@ -36,21 +36,22 @@ test('registered no-argument NPC interact opens approved read-only binding, exac
  const bridge=install(f.mp,f.config);t.after(()=>bridge.dispose());
  assert.equal(typeof f.events.get(NS+'interact')[0],'function');
  assert.equal(await f.fire(NS+'interact','foreign'),false);assert.deepEqual(f.out,[]);
- f.p.position.x=10;assert.equal(await f.fire(NS+'interact'),false);assert.deepEqual(f.out,[]);
- f.p.position.x=0;f.time({hour:13,minute:1});assert.equal(await f.fire(NS+'interact'),false);
- f.time({hour:10,minute:0});f.advance();assert.equal(await f.fire(NS+'interact'),true);
- const generation=f.out.at(-1)[1];assert.equal(f.out.at(-1)[0],'regal:fleecaUI:bind');
- assert.equal(await f.fire(NS+'ready','0'.repeat(32)),false);
- assert.equal(await f.fire(NS+'ready',generation),true);
- const view=JSON.parse(f.out.at(-1)[2]);assert.equal(view.payable,false);assert.equal(view.balance,'0');
- assert.equal(await f.fire(NS+'command',generation,'pay',view.revision),false);
- f.p.position.x=100;bridge.pulse();assert.deepEqual(f.out.at(-1),['regal:fleecaUI:invalidate',generation]);assert.equal(f.focus.size,0);
- assert.equal(await f.fire(NS+'ready',generation),false);
- f.p.position.x=0;f.advance();assert.equal(await f.fire(NS+'interact'),true);
- const next=f.out.at(-1)[1];assert.notEqual(next,generation);
- await f.fire('playerDeath');assert.deepEqual(f.out.at(-1),['regal:fleecaUI:invalidate',next]);assert.equal(f.focus.size,0);
- assert.equal(await f.fire(NS+'interact'),false);
- await f.fire('playerSpawn');f.advance();assert.equal(await f.fire(NS+'interact'),true);
+ const nonce=n=>n.toString(16).padStart(32,'0');
+ f.p.position.x=10;assert.equal(await f.fire(NS+'interact',nonce(1)),false);assert.deepEqual(f.out.at(-1),[NS+'refused',nonce(1)]);
+ f.p.position.x=0;f.time({hour:13,minute:1});assert.equal(await f.fire(NS+'interact',nonce(2)),false);
+ f.time({hour:10,minute:0});f.advance();assert.equal(await f.fire(NS+'interact',nonce(3)),true);
+ const generation=f.out.at(-1)[2];assert.deepEqual(f.out.at(-1),[NS+'admitted',nonce(3),generation]);
+ assert.equal(await f.fire(NS+'ready',nonce(3),'0'.repeat(32)),false);
+ assert.equal(await f.fire(NS+'ready',nonce(3),generation),true);
+ const view=JSON.parse(f.out.at(-1)[3]);assert.equal(view.payable,false);assert.equal(view.balance,'0');
+ assert.equal(await f.fire(NS+'command',nonce(3),generation,'pay',view.revision),false);
+ f.p.position.x=100;bridge.pulse();assert.deepEqual(f.out.at(-1),[NS+'invalidate',nonce(3),generation]);assert.equal(f.focus.size,0);
+ assert.equal(await f.fire(NS+'ready',nonce(3),generation),false);
+ f.p.position.x=0;f.advance();assert.equal(await f.fire(NS+'interact',nonce(4)),true);
+ const next=f.out.at(-1)[2];assert.notEqual(next,generation);
+ await f.fire('playerDeath');assert.deepEqual(f.out.at(-1),[NS+'invalidate',nonce(4),next]);assert.equal(f.focus.size,0);
+ assert.equal(await f.fire(NS+'interact',nonce(5)),false);
+ await f.fire('playerSpawn');f.advance();assert.equal(await f.fire(NS+'interact',nonce(6)),true);
  f.advance();f.advance();f.advance();bridge.pulse();assert.equal(f.focus.size,0);
  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,2);
 });
