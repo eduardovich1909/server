@@ -15,7 +15,7 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.equal((await probe.query("SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema='public'")).rows[0].n,0,'Expected a new disposable database');
   }finally{await probe.end();}
   const x=connect(url,conf),y=connect(url,conf);
-  let mine,theirs,first,firstReceipt,typedMine,typedOther,typedReceipt;
+  let mine,theirs,first,firstReceipt,typedMine,typedOther,typedReceipt,durableReceipt;
   try{
     const [a,b]=await Promise.all([x.store(),y.store()]);
     await Promise.all([f.prepareFuel(a.connection),f.prepareFuel(b.connection)]);
@@ -78,6 +78,22 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.equal(await readCash(a.connection,typedMine.owner,typedMine.characterId),'90');
     assert.deepEqual(await paid.readTypedRefuelReceipt(b.connection,typedMine,quote.operationKey),typedReceipt);
     await assert.rejects(a.connection.query('UPDATE regal_vehicle_fuel SET remaining_ml=2000 WHERE vehicle_id=$1::bigint',[typedMine.vehicleId]),/Typed liquid increase/);
+    // Explicit additive reservation migration, independent real PG connections.
+    const {prepareTypedRefuelIntents,createTypedRefuelIntents}=require('../packages/rp/vehicles/typed-refuel-intents');
+    await Promise.all([prepareTypedRefuelIntents(a.connection),prepareTypedRefuelIntents(b.connection)]);
+    assert.deepEqual(await paid.typedRefuelAt(a.connection,quote,()=>true),{code:'replayed',receipt:typedReceipt});
+    const one=createTypedRefuelIntents(a.connection),two=createTypedRefuelIntents(b.connection);
+    const terms={...quote,expectedCapacityMl:5000,expectedRemainingMl:1500,expectedBalance:'90'};
+    const requests=[{...terms,operationKey:'typedrefuel:station:'+'b'.repeat(32)},{...terms,operationKey:'typedrefuel:station:'+'c'.repeat(32)}];
+    const reserved=await Promise.all([one.reserve(requests[0],()=>true),two.reserve(requests[1],()=>true)]);
+    assert.deepEqual(reserved.map(r=>r.code).sort(),['recoveryRequired','reserved']);
+    const winner=reserved.findIndex(r=>r.code==='reserved');
+    assert.equal((await paid.typedRefuelAt(a.connection,{...terms,operationKey:'typedrefuel:station:'+'d'.repeat(32)},()=>true)).code,'recoveryRequired');
+    const settled=await [one,two][winner].pay(reserved[winner].attempt,()=>true);assert.equal(settled.code,'applied');durableReceipt=settled.receipt;
+    assert.equal((await [one,two][winner].pay(reserved[winner].attempt,()=>true)).code,'denied');
+    assert.equal(await readCash(b.connection,typedMine.owner,typedMine.characterId),'80');
+    assert.equal((await b.connection.query('SELECT count(*)::int AS n FROM regal_typed_refuel_intents')).rows[0].n,1);
+
 
 
   }finally{await Promise.all([x.close(),y.close()]);}
@@ -90,9 +106,16 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.deepEqual(await f.consume(a.connection,{...mine,owner:'bob',operationKey:'fuel:once',requestedMl:100}),{code:'denied'});
     assert.equal((await f.consume(a.connection,{...theirs,operationKey:'fuel:rollback',requestedMl:5})).code,'applied');
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_vehicle_fuel_consumption')).rows[0].n,5);
-    assert.deepEqual(await typed.readTypedContents(a.connection,typedMine),{kind:'typed',type:'Regular',policyVersion:'fixture-v1',capacityMl:5000,remainingMl:1500});
+    assert.deepEqual(await typed.readTypedContents(a.connection,typedMine),{kind:'typed',type:'Regular',policyVersion:'fixture-v1',capacityMl:5000,remainingMl:2000});
     assert.deepEqual(await paid.readTypedRefuelReceipt(a.connection,typedMine,'typedrefuel:station:'+'a'.repeat(32)),typedReceipt);
     assert.deepEqual(await paid.recoverTypedStationReceipt(a.connection,typedMine,'a'.repeat(32)),typedReceipt);
     assert.equal(await paid.recoverTypedStationReceipt(a.connection,typedOther,'a'.repeat(32)),null);
+    const {createTypedRefuelIntents}=require('../packages/rp/vehicles/typed-refuel-intents');
+    const recovery=createTypedRefuelIntents(a.connection),discovered=await recovery.discover(typedMine,()=>true);
+    assert.equal(discovered.code,'discovered');assert.equal(discovered.pending,false);
+    const recovered=await recovery.recoverDiscovered(typedMine,discovered.recovery,()=>true);
+    assert.equal(recovered.code,'settled');assert.deepEqual(recovered.receipt,durableReceipt);
+    assert.equal((await recovery.recoverDiscovered(typedOther,discovered.recovery,()=>true)).code,'denied');
+
   }finally{await z.close();}
 });

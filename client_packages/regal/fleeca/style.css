@@ -1,0 +1,30 @@
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:RegalInter,Arial,sans-serif;color:#f3f5f4;user-select:none}
+[hidden]{display:none!important}
+#stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform:translate(-50%,-50%) scale(var(--scale,1));transform-origin:center}
+#panel{position:absolute;left:460px;top:245px;width:1000px;height:590px;border:1px solid #38423cbf;background:#101814d6;border-radius:16px;overflow:hidden}
+p,h1,h2,hr{margin:0;line-height:1.25}p{font-weight:500;color:#abb7b0;font-size:16px}
+#logo{position:absolute;left:23px;top:19px}
+#balance{position:absolute;right:24px;top:33px;width:270px;text-align:right;font-size:17px}
+#caption{position:absolute;left:23px;top:77px;font-size:13px}
+#icon{position:absolute;left:27px;top:115px}
+h1{position:absolute;left:91px;top:120px;font-size:27px;font-weight:700}
+#left,#right{position:absolute;top:175px;height:278px;border-radius:10px;padding:20px;display:flex;flex-direction:column;overflow:hidden}
+#left{left:27px;width:538px;background:#171e1aa8;gap:14px}
+#right{left:589px;width:382px;background:#16281ea8;gap:17px}
+#label,#amount-label,#total-label,#hint{height:21px;flex:none}
+h2{font-weight:600;font-size:24px;height:32px;flex:none;overflow-wrap:anywhere}
+#account{font-weight:400;font-size:17px;height:23px;flex:none}
+hr{border:0;background:#38423cbf;height:1px;width:100%;flex:none}
+.large{font-size:50px;line-height:1.25;height:65px;font-weight:700;flex:none;white-space:nowrap}
+.line{display:flex;align-items:center;justify-content:space-between;height:27px;flex:none}
+.line span{color:#abb7b0;font-size:18px;font-weight:400}.line b{font-size:20px;font-weight:600}
+footer{position:absolute;left:27px;top:477px;width:944px;display:flex;flex-direction:column;gap:12px}
+#status{height:21px;white-space:nowrap}
+.actions{display:flex;gap:12px}
+button{height:54px;border-radius:8px;font:600 18px RegalInter,Arial;color:#f3f5f4;cursor:pointer}
+#back{width:245px;background:#171e1acc;border:1px solid #38423cbf}
+#back:disabled{color:#8c9890;background:#252e29e6;border-color:transparent;cursor:default}
+#primary{width:687px;border:0;background:#252e29e6;color:#8c9890}
+#primary.read{background:#223b2bf2;color:#f3f5f4}
+#primary.fixture-green{background:#40d47bf2;color:#101814}
+button:disabled{cursor:default}button:focus-visible{outline:2px solid #40d47b;outline-offset:-3px}

@@ -228,3 +228,46 @@ Defensive exact terms + optional explicit tracking copy, прежние numeric 
 `readTransferReceipt(c,input[,tracking])` — exact sender scoped owner/character/account + global key + recipient account/character + principal/fee in SQL. Returns original monetary receipt only (recipient name at settlement, amount, fee, debited, sender historical bankAfter), no recipient balance/owner or current balance. If supplied, tracking must exactly match actual linked mark including version/scope/basis/window/observedTick; omission reads monetary history only, not quota proof, not claim that transfer was untracked. Wrong/absent returns null, SQL error not proof of failure. `readTransferReceiptAt(c,input,current[,tracking])` trusted exact current selected sender guard before/after read, settled only exact committed receipt, denied if guard lost before read, unknown if stale/error/no exact receipt. Recovery can be outside original site and never mutates/retries. Future one-shot adapter must persist exact intent/key, actual authority/fee/usage verification and reconciliation; durable transfer pending journal not built in this slice, no auto-retry on missing receipt. No actual card/fee/clock/default or native/boot/CEF/remotes.
 
 Tests `test/fleeca-transfer-guard.test.cjs` PGlite: exact sender/recipient/fee, scoped historical receipt, managed required tracking, revoke after each account/mark and final callback, unknown COMMIT and stale recovery. Existing disposable actual PG `test/fleeca-transfer-postgres.test.cjs` / `REGAL_DISPOSABLE_FLEECATRANSFER_PG_URL` extended real managed mark rollback, independent lost-COMMIT receipt recovery/replay and exact balances/usage. No new migration/CI.
+
+### Closed durable transfer intent (113)
+Call `prepareTransferIntents` explicitly on the isolated database only. A trusted
+private caller supplies exact owner/character and sender account, recipient
+character/account, operation key, principal and fee, and (if applicable) the
+full explicit tracking window and observed tick. `reserveTransferIntent`
+returns a fresh one-shot token only after the reservation commits. It neither
+pays nor recognizes a tariff. `settleTransferIntent` first commits a claim, then
+guards the existing atomic transfer and usage mark; the intent becomes settled
+with the linked receipt in that same monetary transaction. A pending account
+blocks other outgoing transfers, including legacy paths, and the key is
+serialized even between disjoint pairs. `readPendingTransferIntent` discloses
+only the scoped terms, never the token; `recoverTransferIntent` is an exact
+read-only receipt lookup with current identity guard. Lost reservation, claim,
+or settlement responses do not authorize retry. Deliberately no release API,
+timeout or automatic recovery payment: even a known refusal remains locked
+until a future trusted explicit resolution contract. No historic intent
+backfill, card access, fee policy, clock source, UI, native activation or
+production caller is established here.
+
+### Closed Fleeca A2 presentation
+Owner-approved exact A2 Figma source `tQ2if3HUK9Zi07tQ0WaIfR`, original
+`3:3`, exact clone `8:3`, handoff `8:2`, contract `9:2`. The local CEF
+`client_packages/regal/fleeca` uses the original downloaded logo and
+transfer/deposit/withdraw SVGs (Figma asset IDs 2431d627843e38ea,
+9579703def9e2466, c9f270fc1e50f9d1, 49eb9c911c3d13ec) and existing Inter
+font. Transparent body, exact panel geometry, proportional stage scaling.
+Private `createFleecaPresentation(actualNativeHost)` reads the scoped bank
+snapshot, provides bounded one-shot opaque history selection tokens, re-reads
+the exact historical outgoing row under current native authority, and exposes
+no operation key, fee authority, or payment action. Historical receipts do
+not show a current balance. Missing/stale evidence cannot become a receipt.
+The CEF accepts only non-payable state, generation/revision-bound, and can
+emit only local close/refresh requests; there is no registered native/client
+bridge or boot/public activation. Current supported states are unavailable,
+ATM unopened, unknown read and historical outgoing receipt. Other approved
+states are test-only design fixtures, injected from the visual harness
+without production fixture mode. No actual recipient lookup, quote acceptance,
+deposit/withdraw, or settlement action is enabled by this presentation.
+Run `python tools/check-fleeca-visual.py` with isolated Chromium to generate
+11 × 4 labelled fixture frames and check geometry/assets, stale state,
+disabled action and historical-only balance. Local browser executable and
+download unavailable; Chromium workflow verification still required.

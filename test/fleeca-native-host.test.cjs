@@ -178,3 +178,22 @@ test('unresolved capacity fails closed instead of evicting an unknown intent',as
   assert.deepEqual(await h.issueOpening(f.p,'fixture-branch','standard'),{code:'busy'});
   assert.deepEqual(await h.issueOpening(first.player,'fixture-branch','standard'),{code:'recoveryRequired',operationKey:first.operationKey});
 });
+test('A2 private presentation uses paid account and actual receipt history from native host, rejects revoked site',async t=>{
+  const {createFleecaPresentation}=require('../packages/rp/economy/fleeca-presentation');
+  const f=await fixture(t),h=f.make(),ui=createFleecaPresentation(h);
+  await b.prepareTransfers(f.c);
+  const policy=f.config.getPolicy();
+  await applyCash(f.c,{...f.z,operationKey:'fixture:cash:bob',source:'fixture:credit',delta:'100'});
+  for(const p of [f.a,f.z]){
+    await b.openWithCard(f.c,policy,{...p,branchId:'fixture-branch',operationKey:'bank:open:'+p.owner,...b.quoteOpening(policy,'standard')});
+    await b.moveCash(f.c,{...p,operationKey:'bank:cash:'+p.owner,kind:'deposit',amount:'50'});
+  }
+  await b.transfer(f.c,{...f.a,operationKey:'bank:transfer:present',recipientCharacterId:f.z.characterId,recipientAccountNumber:'2',amount:'10',fee:'2'});
+  const view=await ui.open(f.p,'fixture-branch');
+  assert.equal(view.view.balance,'38');assert.equal(view.view.payable,false);assert.equal(view.receipts.length,1);
+  const historical=await ui.receipt(f.p,view.receipts[0].token);
+  assert.deepEqual(historical.view,{kind:'receipt',balance:null,payable:false,amount:'10',fee:'2',total:'12',recipient:'Борис Иванов',account:'2'});
+  const again=await ui.open(f.p,'fixture-branch');
+  f.handlers.get('playerDeath')(f.p);
+  assert.equal((await ui.receipt(f.p,again.receipts[0].token)).view.kind,'unknown');
+});

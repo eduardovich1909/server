@@ -6,12 +6,13 @@ const {createTypedFuelSnapshot}=require('./fuel-snapshot');
 const {createTypedPaymentQuotes}=require('./typed-fuel-quotes');
 const {normalizeStationLocations,createStationObserver,sameStationDriver}=require('./station-context');
 const {recoverTypedStationReceipt}=require('./typed-refuel');
+const {createTypedRefuelIntents}=require('./typed-refuel-intents');
 const TTL=30000,MAX_PENDING=4,clock=()=>Number(process.hrtime.bigint()/1000000n);
 const token=v=>typeof v==='string'&&v.length===32&&/^[0-9a-f]{32}$/.test(v);
 const player=p=>p&&typeof p==='object';
 const actor=s=>JSON.stringify([s.owner,s.characterId]);
 function createTypedStationSession(config){
-  const {locations,readDriver,getIdentity,canRefuel,db,now=clock}=config,stations=normalizeStationLocations(locations);
+  const {locations,readDriver,getIdentity,canRefuel,db,now=clock,durableIntents=false}=config,stations=normalizeStationLocations(locations);
   if(!stations||typeof readDriver!=='function'||typeof getIdentity!=='function'||typeof canRefuel!=='function'||typeof now!=='function')throw new TypeError('Invalid typed station session');
   function selected(p){
     try{
@@ -28,8 +29,9 @@ function createTypedStationSession(config){
       const after=selected(p);return after&&after.identity===i.identity&&after.owner===i.owner&&after.characterId===i.characterId?d:null;
     }catch(_err){return null;}
   }
+  const intents=durableIntents===true?createTypedRefuelIntents(db):null;
   const observe=createStationObserver(stations,gatedDriver);
-  const sessions=new WeakMap(),pending=new WeakSet(),actors=new Set();
+  const sessions=new WeakMap(),discovered=new WeakMap(),pending=new WeakSet(),actors=new Set();
   function time(){try{const t=now();return Number.isSafeInteger(t)&&t>=0&&t<=Number.MAX_SAFE_INTEGER-TTL?t:null;}catch(_err){return null;}}
   function invalidate(p){sessions.delete(p);snapshot.close(p);quotes.close(p);}
   function current(p,s,observation=observe(p)){
@@ -58,6 +60,7 @@ function createTypedStationSession(config){
     const s={...d,sessionId:randomBytes(16).toString('hex'),lastTime:t,deadline:t+TTL,quoteId:null,unknown:false};
     sessions.set(p,s);begin(p,k);
     try{
+      if(intents){const gate=await intents.pending(s,()=>current(p,s));if(!current(p,s))return {code:'denied'};if(gate.code!=='clear'){invalidate(p);return gate;}}
       const result=await snapshot.read(p);
       if(!current(p,s))return {code:'denied'};
       if(result.code!=='ready'){invalidate(p);return result;}
@@ -88,6 +91,7 @@ function createTypedStationSession(config){
     return run(p,id,async s=>{
       if(s.unknown)return {code:'unknown'};
       s.quoteId=null;quotes.close(p);
+      if(intents){const gate=await intents.pending(s,()=>current(p,s));if(gate.code!=='clear')return gate;}
       const q=await quotes.issue(p,type,quantityMl);
       if(q.code==='quoted')s.quoteId=q.quoteId;
       return q;
@@ -121,10 +125,32 @@ function createTypedStationSession(config){
     }catch(_err){return {code:'unknown'};}
     finally{finish(p,k);}
   }
+  async function recoveryRead(p,method,row){
+    if(!intents||!player(p))return {code:'unavailable'};
+    const i=selected(p),start=time();if(!i||start===null)return {code:'denied'};
+    if(method==='recover'){const cap=discovered.get(row);if(!cap||cap.player!==p||cap.identity!==i.identity)return {code:'denied'};}
+    const k=actor(i);if(busy(p,k))return {code:'busy'};begin(p,k);
+    let last=start,revoked=false;
+    const guard=()=>{const after=selected(p),t=time();
+      if(revoked||!after||after.identity!==i.identity||after.owner!==i.owner||after.characterId!==i.characterId||t===null||t<last||t-start>=8000){revoked=true;return false;}
+      last=t;return true;};
+    try{const r=method==='discover'?await intents.discover(i,guard):await intents.recoverDiscovered(i,row,guard);
+      if(!guard())return {code:'denied'};
+      if(r.code==='discovered')discovered.set(r.recovery,{player:p,identity:i.identity});
+      if(r.code==='settled'){
+        const s=sessions.get(p);if(s&&s.identity===i.identity&&'typedrefuel:station:'+s.unknown===r.operationKey)s.unknown=false;
+        const {model,stationId,...receipt}=r.receipt;return {code:'settled',historical:true,receipt};
+      }
+      if(r.code==='released'){const s=sessions.get(p);if(s&&s.identity===i.identity&&'typedrefuel:station:'+s.unknown===r.operationKey)s.unknown=false;return {code:'released'};}
+      return r;
+    }catch(_err){return {code:'unknown'};}finally{finish(p,k);}
+  }
+  function discoverRecovery(p,...extra){return extra.length?Promise.resolve({code:'invalid'}):recoveryRead(p,'discover');}
+  function recoverDiscovered(p,row,...extra){return extra.length||!row||typeof row!=='object'?Promise.resolve({code:'invalid'}):recoveryRead(p,'recover',row);}
   function close(p,id,...extra){
     if(extra.length||!player(p)||!token(id)||sessions.get(p)?.sessionId!==id)return false;
     invalidate(p);return true;
   }
-  return {open,refresh,quote,pay,recover,close,invalidate};
+  return {open,refresh,quote,pay,recover,close,invalidate,...(intents?{discoverRecovery,recoverDiscovered}:{})};
 }
 module.exports={createTypedStationSession};

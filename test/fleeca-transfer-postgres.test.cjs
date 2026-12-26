@@ -155,6 +155,21 @@ test('real PostgreSQL Fleeca transfers: opposite locks, duplicate and disjoint g
         assert.equal((await b.readAccount(z.connection,recipient)).balance,(BigInt(beforeRecipient)+3n).toString());
         assert.equal((await b.readManagedTransferUsage(z.connection,sender,renewed)).trackedPrincipal,'5');
 
+        await Promise.all([b.prepareTransferIntents(fresh.connection),b.prepareTransferIntents(z.connection)]);
+        const intent={...q(sender,recipient,'durable-intent','2','1'),senderAccountNumber:sender.number};
+        const beforeIntent=(await b.readAccount(z.connection,sender)).balance;
+        const reservations=await Promise.all([b.reserveTransferIntent(fresh.connection,intent,()=>true,renewed),
+          b.reserveTransferIntent(z.connection,intent,()=>true,renewed)]);
+        assert.deepEqual(reservations.map(v=>v.code).sort(),['recoveryRequired','reserved']);
+        const token=reservations.find(v=>v.code==='reserved').attemptToken;
+        assert.equal((await b.transfer(z.connection,intent,renewed)).code,'recoveryRequired');
+        let commits=0;
+        const lostIntent={tx:async fn=>{const result=await fresh.connection.tx(fn);if(++commits===2)throw Error('lost debit COMMIT');return result;}};
+        assert.equal((await b.settleTransferIntent(lostIntent,intent,token,()=>true,renewed)).code,'unknown');
+        assert.equal((await b.recoverTransferIntent(z.connection,intent,()=>true,renewed)).code,'settled');
+        assert.equal((await b.settleTransferIntent(z.connection,intent,token,()=>true,renewed)).code,'conflict');
+        assert.equal((await b.readAccount(z.connection,sender)).balance,(BigInt(beforeIntent)-3n).toString());
+        assert.equal((await b.readManagedTransferUsage(z.connection,sender,renewed)).trackedPrincipal,'7');
         assert.deepEqual(await b.readManagedTransferUsage(fresh.connection,sender,managed),final);
         assert.equal((await b.closeManagedTransferUsage(z.connection,sender,{...renewed,observedTick:'60'})).code,'closed');
 

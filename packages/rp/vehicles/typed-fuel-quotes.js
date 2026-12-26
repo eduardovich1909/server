@@ -10,6 +10,7 @@ const {readFuel,refuelCost,refuelBounds}=require('./fuel');
 const {readCash}=require('../economy/cash');
 const {readTypedContents}=require('./typed-fuel-contents');
 const {typedRefuelAt}=require('./typed-refuel');
+const {createTypedRefuelIntents}=require('./typed-refuel-intents');
 const TTL=30000,MAX_PENDING=4,clock=()=>Number(process.hrtime.bigint()/1000000n);
 const liquid=t=>FUEL_TYPES.includes(t)&&t!=='Electro';
 const keys=(o,ks)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.prototype.hasOwnProperty.call(o,k));
@@ -56,10 +57,11 @@ function createTypedFuelPolicy(input,storageMode='legacy-liquid-ml'){
 }
 function createTypedFuelQuotes(config){return createQuoteSession(config,false);}
 function createTypedPaymentQuotes(config){return createQuoteSession(config,true);}
-function createQuoteSession({catalog,locations,policy:raw,readDriver,db,now=clock},payable){
+function createQuoteSession({catalog,locations,policy:raw,readDriver,db,now=clock,durableIntents=false},payable){
   const policy=createTypedFuelPolicy({catalog,policy:raw},payable?'typed-liquid-ml':'legacy-liquid-ml'),stations=normalizeStationLocations(locations);
   if(!policy||!stations||stations.length!==catalog.stations.length||stations.some(s=>!policy.hasStation(s.id))||
     typeof readDriver!=='function'||!db||typeof db.query!=='function'||typeof now!=='function')throw new TypeError('Invalid typed fuel quote');
+  const intents=payable&&durableIntents===true?createTypedRefuelIntents(db):null;
   const observe=createStationObserver(stations,readDriver),sessions=new WeakMap(),pending=new WeakSet(),actors=new Set();
   function time(){try{const t=now();return Number.isSafeInteger(t)&&t>=0&&t<=Number.MAX_SAFE_INTEGER-TTL?t:null;}catch(_err){return null;}}
   function current(p,s){
@@ -143,10 +145,15 @@ function createQuoteSession({catalog,locations,policy:raw,readDriver,db,now=cloc
       if(d.code!=='quoted'||d.model!==s.data.model||d.balance!==s.data.balance||
         d.tank.capacityMl!==s.data.tank.capacityMl||d.tank.remainingMl!==s.data.tank.remainingMl||
         d.expectedCost!==s.data.expectedCost||d.terms.pricePerLitre!==s.data.terms.pricePerLitre)return {code:'stale'};
-      return await typedRefuelAt(db,{owner:s.owner,characterId:s.characterId,vehicleId:s.vehicleId,
+      const terms={owner:s.owner,characterId:s.characterId,vehicleId:s.vehicleId,
         operationKey:'typedrefuel:station:'+quoteId,stationId:s.station.id,model:d.model,policyVersion:policy.version,
         type:s.type,quantityMl:s.quantityMl,pricePerLitre:d.terms.pricePerLitre,expectedCost:d.expectedCost,
-        expectedRemainingMl:d.tank.remainingMl,expectedBalance:d.balance},()=>current(p,s));
+        expectedRemainingMl:d.tank.remainingMl,expectedCapacityMl:d.tank.capacityMl,expectedBalance:d.balance};
+      const guard=()=>current(p,s);
+      if(!intents)return await typedRefuelAt(db,terms,guard);
+      const reserved=await intents.reserve(terms,guard);
+      if(reserved.code!=='reserved')return reserved;
+      return guard()?await intents.pay(reserved.attempt,guard):{code:'unknown'};
     }catch(_err){return {code:'unknown'};}
     finally{finish(p,k);}
   }
