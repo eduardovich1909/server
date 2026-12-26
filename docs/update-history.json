@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 154,
+      "mainSha": "e97395e4b1933a8117d95fcacf2754efa8fe5aff",
+      "prSha": "ef0bd7fe3493505b9274b29d05cd2a67a596c890",
+      "mergedAt": "2026-12-26T12:52:29Z",
+      "title": "Погода телефона, Garage без чат-команды, закрытые улучшения рюкзака и Fleeca",
+      "changes": [
+        "Добавлено приложение Погода с подтверждёнными игровыми временем, датой и текущими условиями без выдуманного прогноза.",
+        "Удалена прежняя чат-команда просмотра автомобилей, которая заменена приложением Garage.",
+        "Подготовлена закрытая синхронизация рюкзака для других игроков и защищённое чтение Fleeca; активация не выполнена."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "ef0bd7fe3493505b9274b29d05cd2a67a596c890",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51949939528",
+            "browser": "51949939493"
+          }
+        },
+        "push": {
+          "sha": "e97395e4b1933a8117d95fcacf2754efa8fe5aff",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51950410971",
+            "browser": "51950411021"
+          }
+        },
+        "localTests": {
+          "passed": 1005,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "e97395e4b1",
+          "observedAt": "2026-12-26T13:00:28Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "e97395e4b1",
+          "observedAt": "2026-12-26T13:05:58Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T13:00:28Z",
+          "summary": "В GTA открылась Погода: Ясно, 10:00, 01.01.2011, совпадает с HUD. Garage получил пустой список. Рюкзак виден до и после инвентаря, 30 ячеек доступны, прикрепление подтверждено; посадка слегка наклонена. После выхода сервер готов, онлайн ноль. Снятие, другие игроки, закрытые системы не проверены."
+        }
+      }
+    },
+    {
       "pr": 153,
       "mainSha": "bd6e86ee5ac8b454fc72b8c9f977703a0e20d1ca",
       "prSha": "dd3bb33d22360803f111ff7a53ccd0ce5c96bbe0",
