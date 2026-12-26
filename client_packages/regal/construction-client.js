@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Session bridge: the foreman modal and passive HUD consume confirmed state.
 module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now){
  const NS='regal:construction:',hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
@@ -15,7 +16,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,presentation=true;
  const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
  const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
- const alive=()=>{try{return selected&&!!office&&Number.isFinite(mp.players.local.health)&&mp.players.local.health>0&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
+ const alive=()=>{try{return selected&&!!office&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
  const at=t=>alive()&&!mp.players.local.vehicle&&distance(t)<=3;
  const free=()=>{try{const p=mp.players.local,t=p.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}};
  function shiftOf(s,ended=false){

@@ -5,6 +5,7 @@ const {randomBytes}=require('crypto');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const {prepareShifts,activeShift,startShift,endShift}=require('./shifts');
 const ns='regal:jobs:';
+const listings=new WeakSet();
 function position(p){if(!p||![p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||!Number.isSafeInteger(p.dimension)||p.dimension<0)return null;return {x:p.x,y:p.y,z:p.z,dimension:p.dimension};}
 function normalize(raw){const p=position(raw);return p&&Number.isFinite(raw.heading)&&raw.heading>=0&&raw.heading<360?Object.freeze({...p,heading:raw.heading}):null;}
 function options(env,config){
@@ -15,6 +16,7 @@ function options(env,config){
 // One listing handler can serve courier + construction + school, or standalone
 // construction. Providers expose confirmed public points, never mutation rights.
 function installListing(mp,{getContext,getJobs,getSchools=()=>[],embeddedMap=false,roadLayer=null,now=Date.now}){
+  if(listings.has(mp))return false;
   const requests=new WeakMap();
   mp.events.add(ns+'request',(p,...args)=>{
     const [key]=args;if(args.length!==1||typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||!Number.isFinite(p.health)||p.health<=0)return;
@@ -26,7 +28,7 @@ function installListing(mp,{getContext,getJobs,getSchools=()=>[],embeddedMap=fal
         p.call(ns+'result',[key,JSON.stringify({status:'ready',jobs,...(embeddedMap===true?{embeddedMap:true,...(roadLayer?{roadLayer}:{})}:{}),...(Array.isArray(schools)&&schools.length?{schools}: {})})]);
     }catch(_){}
   });
-  mp.events.add('playerQuit',p=>requests.delete(p));
+  mp.events.add('playerQuit',p=>requests.delete(p));listings.add(mp);return true;
 }
 function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],getConstruction=()=>null,embeddedMap=false,roadLayer=null,thresholds=DEFAULT_THRESHOLDS}){
   const office=normalize(configured),cfg=normalizeThresholds(thresholds);if(!cfg||!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
@@ -122,4 +124,13 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
   mp.events.add('playerQuit',p=>{officeRequests.delete(p);uniform?.drop(p);});
   return {announce,isNear:near,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)};
 }
-module.exports={options,install,installListing};
+// Coordinator installs this only as the sole fallback listing, never beside
+// the full directory, school or construction listing. Actual installed trial
+// session provides current pickup; no fake dispatcher or office.
+function installTrialListing(mp,{courier,getContext,now=Date.now}={}){
+  if(typeof courier?.directory!=='function'||typeof getContext!=='function')return null;
+  const getJobs=p=>{const entry=courier.directory(p);return entry?.id==='trial-courier'?[entry]:[];};
+  if(!installListing(mp,{getContext,getJobs,now}))return null;
+  return {announce(p){try{if(getJobs(p).length)p.call(ns+'available',[]);}catch(_){}}};
+}
+module.exports={options,install,installListing,installTrialListing};

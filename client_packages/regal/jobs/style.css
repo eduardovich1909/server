@@ -7,6 +7,7 @@ body{background:rgba(9,10,16,.72);}
 button{border:none;font:inherit;cursor:pointer;}button:focus-visible{outline:2px solid #fff;outline-offset:3px;}button:disabled{opacity:.55;cursor:default;}
 .escape{position:absolute;right:32px;top:26px;width:50px;height:28px;border-radius:6px;background:#34353c;color:var(--delivery-white);font-weight:700;font-size:13px;}
 h1{position:absolute;margin:0;left:32px;top:249px;width:336px;text-align:center;font-size:42px;font-weight:800;letter-spacing:-.03em;line-height:normal;}
+.trial-mode h1{font-size:34px;line-height:46px;}
 #description{position:absolute;margin:0;left:32px;top:330px;width:336px;text-align:center;color:var(--delivery-muted);font-size:18px;font-weight:500;line-height:normal;}
 .primary{position:absolute;left:32px;top:496px;width:376px;height:52px;background:var(--delivery-lime);border-radius:9px;color:var(--delivery-panel);font-weight:700;font-size:17px;}
 .office{position:absolute;left:442px;top:80px;width:490px;height:468px;overflow:hidden;border-radius:12px;}

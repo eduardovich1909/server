@@ -73,7 +73,7 @@ test('chat stays locked across login and selection and recovers after failure or
 
 test('packaged opt-in native material handler is passive and installs without exposing builder mutations',()=>{
  const handlers=new Map(),data=new Map(),remote=[],timers=[];
- const local={id:0,type:'player',handle:1,health:100,dimension:0,position:{x:0,y:0,z:0},getVariable:()=>''};
+ const local={id:0,type:'player',handle:1,getHealth:()=>200,isDead:()=>false,dimension:0,position:{x:0,y:0,z:0},getVariable:()=>''};
  const mp={events:{add(k,f){handlers.set(k,[...(handlers.get(k)||[]),f]);},addDataHandler(k,f){data.set(k,f);},callRemote(...a){remote.push(a)}},
   players:{local,exists:p=>p===local,at:id=>id===0?local:null},
   gui:{cursor:{visible:false},chat:{push(){}}}
@@ -93,7 +93,7 @@ test('packaged entry exposes one E only for current rendered builder action and 
  let time=100000;
  class Clock extends Date{static now(){return time}}
  const office={x:0,y:0,z:0,dimension:0},pickup={...office,x:20},site={...office,x:40};
- const local={health:100,position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const local={getHealth:()=>200,isDead:()=>false,position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
  const mp={events:{add(k,f){handlers.set(k,[...(handlers.get(k)||[]),f]);},callRemote(...a){remote.push(a)}},players:{local},
   keys:{bind(k,up,f){keys.set(k,[...(keys.get(k)||[]),f]);}},gui:{cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}},
   game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},blips:{new(){const b={handle:1,active:false,destroyed:false,setRoute(v){this.active=v;},destroy(){this.destroyed=true;}};blips.push(b);return b;}},
@@ -133,7 +133,7 @@ test('packaged entry exposes one E only for current rendered builder action and 
 test('packaged dealer window uses only rendered fresh E, shares focus and never opens while another modal owns input',()=>{
  const handlers=new Map(),remote=[],browsers=[],keys=new Map(),intervals=[];
  let time=100000;class Clock extends Date{static now(){return time}}
- const point={x:200,y:200,z:30,dimension:0},local={health:100,position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const point={x:200,y:200,z:30,dimension:0},local={getHealth:()=>200,isDead:()=>false,position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
  const mp={events:{add(k,f){handlers.set(k,[...(handlers.get(k)||[]),f]);},callRemote(...a){remote.push(a)}},players:{local},
   keys:{bind(k,up,f){keys.set(k,[...(keys.get(k)||[]),f]);}},gui:{cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}},
   game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(url){const b={url,calls:[],destroyed:false,call(...a){this.calls.push(a)},destroy(){this.destroyed=true}};browsers.push(b);return b}}};

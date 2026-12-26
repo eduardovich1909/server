@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client.js');
 // Server-confirmed office; E is dispatched in the shared entry point, not bound twice.
 module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,timing={set:(...a)=>setTimeout(...a),clear:id=>clearTimeout(id)}){
   const ns='regal:jobs:',ui='regal:deliveryOfficeUI:';
@@ -19,7 +20,7 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
   }
   const validReport=r=>r&&Number.isSafeInteger(r.deliveries)&&r.deliveries>=0&&Number.isSafeInteger(r.seconds)&&r.seconds>=0&&[r.earned,r.xp].every(v=>typeof v==='string'&&/^[0-9]{1,30}$/.test(v));
   function near(){
-    try{const p=mp.players.local,v=p?.position;return !!(selected&&office&&p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&p.dimension===office.dimension&&[v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-office.x)**2+(v.y-office.y)**2+(v.z-office.z)**2<=9);}
+    try{const p=mp.players.local,v=p?.position;return !!(selected&&office&&isLocalPlayerAlive(p)&&!p.vehicle&&p.dimension===office.dimension&&[v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-office.x)**2+(v.y-office.y)**2+(v.z-office.z)**2<=9);}
     catch(_){return false;}
   }
   function free(){

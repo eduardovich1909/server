@@ -5,7 +5,7 @@ const install=require('../client_packages/regal/driving-school-client');
 const token='a'.repeat(32),next='b'.repeat(32),point={x:8,y:0,z:30,dimension:3};
 function fixture(){
   const events=new Map(),blips=[];let time=1000;
-  const local={health:100,dimension:3},mp={players:{local},events:{add:(k,v)=>events.set(k,v)},
+  const local={health:100,getHealth(){return this.health;},isDead(){return this.health<=0;},dimension:3},mp={players:{local},events:{add:(k,v)=>events.set(k,v)},
     Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},blips:{new:(_,position)=>{
       const b={position,handle:1,route:false,destroyed:false,setRoute(v){this.route=v;},destroy(){this.destroyed=true;}};
       blips.push(b);return b;
@@ -33,4 +33,10 @@ test('native route is removed on lost heartbeat, dimension/death or auth reset; 
   f.event('ready',next,3);f.sample();f.local.dimension=4;f.sample();assert.equal(f.blips[1].destroyed,true);
   f.local.dimension=3;f.event('ready',next,4);f.sample();f.local.health=0;f.sample();assert.equal(f.blips[2].destroyed,true);
   f.local.health=100;f.event('ready',next,5);f.sample();f.events.get('regal:auth:open')();assert.equal(f.blips[3].destroyed,true);
+});
+test('method-only live native route; dead and missing native proof remove exact owned blip',()=>{
+ const f=fixture();delete f.local.health;f.local.getHealth=()=>100;f.local.isDead=()=>false;
+ f.select();f.event('ready');f.sample();assert.equal(f.blips[0]?.route,true);
+ f.local.isDead=()=>true;f.sample();assert.equal(f.blips[0].destroyed,true);
+ f.local.isDead=undefined;f.event('ready',next,2);f.sample();assert.equal(f.blips.length,1);
 });

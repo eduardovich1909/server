@@ -5,7 +5,7 @@ const NS='regal:jobs:',UI='regal:deliveryOfficeUI:',point={x:1,y:2,z:3,dimension
 const shift={shiftId:'a'.repeat(32),transport:'walk',state:'active',startedAt:'2026-12-22T13:00:00.000Z',endedAt:null};
 function fixture(){
  const events=new Map(),requests=[],views=[],locks=[],timers=new Map();let now=1000,id=0,locked=false;
- const player={health:100,dimension:0,position:point,isTypingInTextChat:false};
+ const player={getHealth:()=>200,isDead:()=>false,dimension:0,position:point,isTypingInTextChat:false};
  const mp={events:{add:(k,v)=>events.set(k,v),callRemote:(...a)=>requests.push(a)},players:{local:player},gui:{cursor:{visible:false,show(a){this.visible=a;}},chat:{active:false}},game:{ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false}},browsers:{new(url){const b={url,calls:[],destroyed:false,call:(...a)=>b.calls.push(a),destroy:()=>{b.destroyed=true;}};views.push(b);return b;}}};
  const office=install(mp,(...a)=>locks.push(a),()=>locked,()=>now,{set:(cb,ms)=>{timers.set(++id,{cb,ms});return id;},clear:id=>timers.delete(id)});
  const fire=(n,...a)=>events.get(n)?.(...a);const reply=(r)=>fire(NS+'officeResult',requests.at(-1)[1],JSON.stringify(r));
@@ -85,4 +85,14 @@ test('unknown outcome of office mutation makes menu read-only until re-opened',(
  f.fire(UI+'end');f.reply({code:'unavailable'});
  assert.deepEqual(JSON.parse(f.views[0].calls.at(-1)[1]),{code:'notReady',shift:null});
  f.advance(1200);f.fire(UI+'end');f.fire(UI+'start');assert.equal(f.requests.length,2);
+});
+test('method-only client player opens E; dead or missing client health evidence never opens or mutates office',()=>{
+ const f=fixture();ready(f);assert.equal(f.player.health,undefined);
+ f.player.isDead=()=>true;assert.equal(f.office(),false);f.office.interact();assert.equal(f.requests.length,0);
+ f.player.isDead=()=>false;delete f.player.getHealth;f.player.health=100;
+ assert.equal(f.office(),false);f.office.interact();assert.equal(f.requests.length,0);
+ f.player.getHealth=()=>200;delete f.player.health;f.office.interact();
+ assert.equal(f.requests.at(-1)[0],NS+'officeOpen');f.reply({code:'ready',shift:null});f.fire(UI+'ready');
+ f.player.isDead=()=>true;f.fire(UI+'start');assert.equal(f.requests.length,1);
+ f.fire('render');assert.equal(f.views[0].destroyed,true);
 });

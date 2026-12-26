@@ -96,6 +96,7 @@ function install(mp,{route:configured,getStore,getContext,now=Date.now,prepare=p
   }
   for(const action of ['sync','start','finish'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',p=>requests.delete(p));
-  return {announce};
+  function directory(p){try{return getContext(p)&&Number.isFinite(p.health)&&p.health>0&&p.dimension===route.pickup.dimension?{id:'trial-courier',pickup:point(route.pickup)}:null;}catch(_){return null;}}
+  return {announce,directory};
 }
 module.exports={options,install};

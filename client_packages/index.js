@@ -425,13 +425,15 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   };
   factories["./regal/jobs-client.js"]=function(module,exports,require){
 'use strict';
-module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,timing={set:(...a)=>setTimeout(...a),clear:id=>clearTimeout(id)}){
+const {isLocalPlayerAlive}=require('./phone/native-client.js');
+module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,timing={set:(...a)=>setTimeout(...a),clear:id=>clearTimeout(id)},canMarkTrial=()=>false){
   const ns='regal:jobs:',ui='regal:jobsUI:',school='regal:school:';
   let enabled=false,selected=false,pending=null,requestType=null,requestTimer=null,loadTimer=null,browser=null,ready=false,ownsCursor=false,office=null,receivedAt=0,seq=0,last=-Infinity,lastSchool=-Infinity;
-  let construction=null,native=null,locations=[],schools=[],mode='directory',offerKey=null,embeddedMap=false,roadLayer=null;
+  let trial=false,construction=null,native=null,locations=[],schools=[],mode='directory',offerKey=null,embeddedMap=false,roadLayer=null;
   const validPoint=p=>p&&[p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(p.dimension)&&p.dimension>=0;
   const point=p=>({x:p.x,y:p.y,z:p.z,dimension:p.dimension});
-  function alive(){try{const p=mp.players.local;return p&&Number.isFinite(p.health)&&p.health>0;}catch(_){return false;}}
+  function trialAllowed(expected=office){try{return validPoint(expected)&&canMarkTrial(expected)===true;}catch(_){return false;}}
+  function alive(){try{const p=mp.players.local;return isLocalPlayerAlive(p);}catch(_){return false;}}
   function controlsFree(){try{const p=mp.players.local,t=p?.isTypingInTextChat;return alive()&&!isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)!==true&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}}
   function at(p){try{const q=mp.players.local,v=q.position;return alive()&&!q.vehicle&&q.dimension===p.dimension&&[v?.x,v?.y,v?.z].every(Number.isFinite)&&Math.hypot(v.x-p.x,v.y-p.y,v.z-p.z)<=3;}catch(_){return false;}}
   function parseSchools(data,exam=false){
@@ -443,7 +445,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   function clearRequest(){if(requestTimer!==null)timing.clear(requestTimer);requestTimer=null;pending=null;requestType=null;}
   function close(){
     clearRequest();if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
-    const old=browser;browser=null;ready=false;office=null;construction=null;schools=[];mode='directory';offerKey=null;receivedAt=0;embeddedMap=false;roadLayer=null;
+    const old=browser;browser=null;ready=false;office=null;trial=false;construction=null;schools=[];mode='directory';offerKey=null;receivedAt=0;embeddedMap=false;roadLayer=null;
     if(!old&&!ownsCursor)return;
     try{old?.destroy();}catch(_){}finally{focusMenu('jobs',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
@@ -473,9 +475,10 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     let d;try{d=JSON.parse(raw);}catch(_){return;}
     if(d?.status!=='ready'||!Array.isArray(d.jobs)||d.jobs.length>2)return;
     const known=new Set();
-    for(const entry of d.jobs){if(!entry||!['courier','construction'].includes(entry.id)||known.has(entry.id)||!validPoint(entry.office)||entry.id==='construction'&&typeof entry.uniform!=='boolean')return;known.add(entry.id);}
+    for(const entry of d.jobs){if(!entry||!['courier','trial-courier','construction'].includes(entry.id)||known.has(entry.id)||!validPoint(entry.id==='trial-courier'?entry.pickup:entry.office)||entry.id==='construction'&&typeof entry.uniform!=='boolean')return;known.add(entry.id);}
+    if(known.has('trial-courier')&&(known.size!==1||d.embeddedMap===true||d.schools?.length))return;
     const entries=parseSchools(d.schools??[]);if(!entries)return;
-    const p=d.jobs.find(e=>e.id==='courier')?.office,b=d.jobs.find(e=>e.id==='construction');office=p&&p.dimension===mp.players.local.dimension?point(p):null;construction=b&&b.office.dimension===mp.players.local.dimension?{office:point(b.office),uniform:b.uniform}:null;schools=entries;locations=entries;if(!office&&!construction&&!schools.length)return;
+    trial=known.has('trial-courier');const p=trial?d.jobs.find(e=>e.id==='trial-courier').pickup:d.jobs.find(e=>e.id==='courier')?.office,b=d.jobs.find(e=>e.id==='construction');office=p&&p.dimension===mp.players.local.dimension?point(p):null;construction=b&&b.office.dimension===mp.players.local.dimension?{office:point(b.office),uniform:b.uniform}:null;schools=entries;locations=entries;if(!office&&!construction&&!schools.length)return;
     embeddedMap=d.embeddedMap===true;roadLayer=embeddedMap&&d.roadLayer&&typeof d.roadLayer==='object'?d.roadLayer:null;mode='directory';openBrowser();
   });
   mp.events.add(school+'officeResult',(key,raw)=>{
@@ -487,7 +490,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   });
   mp.events.add(ui+'ready',()=>{
     if(!browser||ready||!office&&!construction&&!schools.length)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
-    const snapshot={status:'ready',job:office?'courier':null,...(construction?{construction:{uniform:construction.uniform}}:{}),nativeMap:mode==='directory'&&nativeAvailable(),...(schools.length?{schools:schools.map(e=>({category:e.category,...(mode==='exam'?{licensed:e.licensed}:{})}))}:{}),...(mode==='exam'?{mode:'exam'}:{})};
+    const snapshot={status:'ready',job:office?(trial?'trial-courier':'courier'):null,...(construction?{construction:{uniform:construction.uniform}}:{}),nativeMap:mode==='directory'&&nativeAvailable()&&(!trial||trialAllowed()),...(trial?{trialRouteEnabled:trialAllowed()}:{}),...(schools.length?{schools:schools.map(e=>({category:e.category,...(mode==='exam'?{licensed:e.licensed}:{})}))}:{}),...(mode==='exam'?{mode:'exam'}:{})};
     if(mode==='directory'&&embeddedMap){
       if(roadLayer)snapshot.roadLayer=roadLayer;
       snapshot.mapPoints=[...(office?[{id:'courier',label:'Курьер',...office}]:[]),...(construction?[{id:'construction',label:'Стройплощадка',...construction.office}]:[]),...schools.map(e=>({id:'school:'+e.category,label:'Автошкола '+e.category,...e.office}))];
@@ -495,13 +498,14 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     }
     try{browser.call(ui+'state',JSON.stringify(snapshot));}catch(_){close();}
   });
-  function target(args){if(args.length===0&&office)return {point:office,name:'Курьер • Офис REGAL DELIVERY',color:5};if(args.length!==1)return null;if(args[0]==='construction'&&construction)return {point:construction.office,name:'Строитель • Стройплощадка',color:1};const e=schools.find(e=>e.category===args[0]);return e?{point:e.office,name:'Автошкола • Категория '+e.category,color:1}:null;}
+  function target(args){if(args.length===0&&office)return {point:office,name:trial?'Курьер • Выдача посылки':'Курьер • Офис REGAL DELIVERY',color:5,trial};if(args.length!==1)return null;if(args[0]==='construction'&&construction)return {point:construction.office,name:'Строитель • Стройплощадка',color:1};const e=schools.find(e=>e.category===args[0]);return e?{point:e.office,name:'Автошкола • Категория '+e.category,color:1}:null;}
+  function denyTrial(){if(!trial||trialAllowed())return false;try{browser.call(ui+'state',JSON.stringify({status:'ready',job:'trial-courier',nativeMap:false,trialRouteEnabled:false}));}catch(_){close();}return true;}
   mp.events.add(ui+'mark',(...args)=>{
-    if(!browser||!ready||mode!=='directory')return;const t=target(args);if(!t)return;if(!validSession(t.point,receivedAt)){close();return;}
+    if(!browser||!ready||mode!=='directory'||denyTrial())return;const t=target(args);if(!t)return;if(!validSession(t.point,receivedAt)){close();return;}
     try{mp.game.ui.setNewWaypoint(t.point.x,t.point.y);close();}catch(_){try{browser.call(ui+'state',JSON.stringify({status:'unavailable'}));}catch(_){close();}}
   });
   mp.events.add(ui+'map',(...args)=>{
-    if(!browser||!ready||mode!=='directory'||!nativeAvailable())return;const t=target(args);if(!t)return;if(!validSession(t.point,receivedAt)){close();return;}
+    if(!browser||!ready||mode!=='directory'||!nativeAvailable()||denyTrial())return;const t=target(args);if(!t)return;if(!validSession(t.point,receivedAt)){close();return;}
     const atTime=receivedAt;close();clearNative();native={...t,at:atTime,deadline:now()+2000,blip:null,opening:false,seen:false};
   });
   mp.events.add(ui+'startExam',(...args)=>{
@@ -513,7 +517,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   mp.events.add('render',()=>{
     if(browser&&((mode==='exam'&&!schools.some(e=>at(e.office)))||mode==='directory'&&![(office||null),construction?.office,...schools.map(e=>e.office)].some(p=>p&&validSession(p,receivedAt))||now()-receivedAt>30000))close();
     if(!native)return;const n=native;
-    try{if(!validSession(n.point,n.at)||isMenuOpen()&&n.opening){clearNative();return;}
+    try{if(n.trial&&!trialAllowed(n.point)||!validSession(n.point,n.at)||isMenuOpen()&&n.opening){clearNative();return;}
       if(n.opening){if(mp.game.ui.isPauseMenuActive())n.seen=true;else if(n.seen||now()>n.deadline)clearNative();return;}
       if(now()>n.deadline){clearNative();return;}if(!controlsFree())return;
       if(!n.blip)n.blip=mp.blips.new(1,new mp.Vector3(n.point.x,n.point.y,n.point.z),{name:n.name,color:n.color,shortRange:false,dimension:n.point.dimension});
@@ -527,6 +531,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   };
   factories["./regal/delivery-office-client.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client.js');
 // Server-confirmed office; E is dispatched in the shared entry point, not bound twice.
 module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,timing={set:(...a)=>setTimeout(...a),clear:id=>clearTimeout(id)}){
   const ns='regal:jobs:',ui='regal:deliveryOfficeUI:';
@@ -547,7 +552,7 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
   }
   const validReport=r=>r&&Number.isSafeInteger(r.deliveries)&&r.deliveries>=0&&Number.isSafeInteger(r.seconds)&&r.seconds>=0&&[r.earned,r.xp].every(v=>typeof v==='string'&&/^[0-9]{1,30}$/.test(v));
   function near(){
-    try{const p=mp.players.local,v=p?.position;return !!(selected&&office&&p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&p.dimension===office.dimension&&[v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-office.x)**2+(v.y-office.y)**2+(v.z-office.z)**2<=9);}
+    try{const p=mp.players.local,v=p?.position;return !!(selected&&office&&isLocalPlayerAlive(p)&&!p.vehicle&&p.dimension===office.dimension&&[v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-office.x)**2+(v.y-office.y)**2+(v.z-office.z)**2<=9);}
     catch(_){return false;}
   }
   function free(){
@@ -623,6 +628,7 @@ module.exports=function installDeliveryOffice(mp,focusMenu=()=>{},isMenuOpen=()=
   };
   factories["./regal/delivery-orders-client.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client.js');
 // Separate closed profession; no offer, money or route is synthesized on the client.
 module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now){
   const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:',BUI='regal:deliveryBatchUI:';
@@ -651,7 +657,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{const p=mp.players.local,v=p?.position;if(!p||p.dimension!==target.dimension||![v?.x,v?.y,v?.z].every(Number.isFinite))return null;return Math.hypot(v.x-target.x,v.y-target.y,v.z-target.z);}catch(_){return null;}
   }
   function at(target){
-    try{const p=mp.players.local,d=target&&distance(target);return !!p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&d!==null&&d!==false&&d<=3;}catch(_){return false;}
+    try{const p=mp.players.local,d=target&&distance(target);return isLocalPlayerAlive(p)&&!p.vehicle&&d!==null&&d!==false&&d<=3;}catch(_){return false;}
   }
   function free(){
     try{const p=mp.players.local,t=p?.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}
@@ -668,7 +674,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   }
   function chooseBatch(id,line){
     const b=state?.batch,j=b?.jobs.find(x=>x.jobId===line);
-    if(hasExpired()||!b||b.batchId!==id||!j||seconds(j)<=0||distance(j.destination)===null||!(mp.players?.local?.health>0))return false;
+    if(hasExpired()||!b||b.batchId!==id||!j||seconds(j)<=0||distance(j.destination)===null||!isLocalPlayerAlive(mp.players?.local))return false;
     change(batchDelivery(b,j));notice=null;clearBlip();blipRetry=-Infinity;updateBlip();return true;
   }
   function decode(raw){try{if(typeof raw==='string'&&raw.length<=4096){const d=JSON.parse(raw);if(d&&typeof d.code==='string')return d;}}catch(_){}return null;}
@@ -687,7 +693,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     close();change(null);if(notice?.kind!=='paid')notice=null;cancelLookup();nextSync=now()+2000;
   }
   function updateBlip(){
-    const p=state?.point;if(hasExpired()||!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
+    const p=state?.point;if(hasExpired()||!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!isLocalPlayerAlive(mp.players?.local)){clearBlip();return;}
     if(blip&&!same(p,blipPoint))clearBlip();
     if(!blip){
       if(now()-blipRetry<3000)return;blipRetry=now();
@@ -718,7 +724,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{focusMenu('delivery-warehouse',true);browserMode='warehouse';browser=mp.browsers.new('http://package/regal/delivery-warehouse/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;}
     catch(_){focusMenu('delivery-warehouse',false);close();}
   }
-  const onFoot=()=>{try{const p=mp.players.local;return p&&p.health>0&&!p.vehicle&&state?.batch?.jobs.every(j=>seconds(j)>0&&distance(j.destination)!==null);}catch(_){return false;}};
+  const onFoot=()=>{try{const p=mp.players.local;return isLocalPlayerAlive(p)&&!p.vehicle&&state?.batch?.jobs.every(j=>seconds(j)>0&&distance(j.destination)!==null);}catch(_){return false;}};
   function drawBatch(){
     if(!browser||!browserReady||browserMode!=='batch'||!state?.batch)return;
     const b=state.batch,jobs=b.jobs.filter(j=>seconds(j)>0).map(j=>({jobId:j.jobId,address:j.address,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),distance:distance(j.destination),...(embeddedMap?{destination:j.destination}:{})}));
@@ -777,18 +783,18 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)||d.code==='batch'&&validBatch(d.batch)))initialSync=false;
     if(req.lookup){
       const {id,callback}=req.lookup;
-      if(d?.code==='active'&&validJob(d.job)&&d.job.remainingSeconds>0&&d.job.jobId===id&&distance(d.job.destination)!==null&&mp.players?.local?.health>0){
+      if(d?.code==='active'&&validJob(d.job)&&d.job.remainingSeconds>0&&d.job.jobId===id&&distance(d.job.destination)!==null&&isLocalPlayerAlive(mp.players?.local)){
         change(jobState(d.job));nextSync=now()+15000;
         const confirmed=state,confirmedAt=now();let used=false;
         callback({jobId:id,address:state.job.address},()=>{
-          if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed||seconds(confirmed.job)<=0||distance(confirmed.point)===null||!(mp.players?.local?.health>0))return false;
+          if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed||seconds(confirmed.job)<=0||distance(confirmed.point)===null||!isLocalPlayerAlive(mp.players?.local))return false;
           used=true;clearBlip();blipRetry=-Infinity;updateBlip();return !!blip;
         });return;
       }
       if(d?.code==='batch'&&validBatch(d.batch)){
         applyBatch(d.batch);nextSync=now()+15000;
         const b=state.batch,j=b.jobs.find(x=>x.jobId===id&&seconds(x)>0&&distance(x.destination)!==null);
-        if(j&&mp.players?.local?.health>0){
+        if(j&&isLocalPlayerAlive(mp.players?.local)){
           const confirmed=state,confirmedAt=now();let used=false;
           callback({jobId:id,address:j.address},()=>{
             if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed)return false;
@@ -899,7 +905,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add('render',tick);
   const seconds=j=>Math.max(0,j.remainingSeconds-Math.floor(Math.max(0,now()-j.confirmedAt)/1000));
   const hasExpired=()=>!!(state?.batch?.jobs.some(j=>seconds(j)<=0)||state?.kind==='delivery'&&seconds(state.job)<=0);
-  const resumeAvailable=()=>notice?.kind==='restored'&&state?.kind==='delivery'&&notice.jobId===state.job.jobId&&seconds(state.job)>0&&!pending&&!browser&&free()&&distance(state.point)!==null&&mp.players?.local?.health>0;
+  const resumeAvailable=()=>notice?.kind==='restored'&&state?.kind==='delivery'&&notice.jobId===state.job.jobId&&seconds(state.job)>0&&!pending&&!browser&&free()&&distance(state.point)!==null&&isLocalPlayerAlive(mp.players?.local);
   const canChoose=()=>!!state?.batch&&(!notice||notice.kind==='batchRestored')&&!pending&&!browser&&free()&&onFoot()&&(state.kind==='batchSelect'||!at(state.point));
   const near=()=>!hasExpired()&&(canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point));
   function sample(){
@@ -938,6 +944,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   };
   factories["./regal/construction-client.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Session bridge: the foreman modal and passive HUD consume confirmed state.
 module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now){
  const NS='regal:construction:',hex=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
@@ -954,7 +961,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,presentation=true;
  const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
  const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
- const alive=()=>{try{return selected&&!!office&&Number.isFinite(mp.players.local.health)&&mp.players.local.health>0&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
+ const alive=()=>{try{return selected&&!!office&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
  const at=t=>alive()&&!mp.players.local.vehicle&&distance(t)<=3;
  const free=()=>{try{const p=mp.players.local,t=p.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}};
  function shiftOf(s,ended=false){
@@ -1184,6 +1191,7 @@ module.exports=function installOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   };
   factories["./regal/construction-material-client.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Internal passive renderer. No remote events, inventory or economy authority.
 const KEY='regal:construction:material',BONE=57005,MAX=64;
 const vec=(v,n)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=n);
@@ -1208,7 +1216,7 @@ module.exports=function install(mp,now=()=>typeof performance!=='undefined'?perf
   }
   function eligible(p){
     try{return exactPlayer(p)&&!streamedOut.has(p)&&Number.isInteger(p.handle)&&p.handle>0&&
-      Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&Number.isSafeInteger(p.dimension)&&p.dimension>=0&&
+      isLocalPlayerAlive(p)&&!p.vehicle&&Number.isSafeInteger(p.dimension)&&p.dimension>=0&&
       p.dimension===mp.players.local.dimension&&[p.position.x,p.position.y,p.position.z].every(Number.isFinite)&&
       (p!==mp.players.local||selected);}catch(_){return false;}
   }
@@ -1443,6 +1451,7 @@ module.exports={normalizeScene};
   };
   factories["./regal/dealer-client.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Closed native session bridge. No browser, key binding, boot registration or
 // optimistic money/vehicle changes. A future showroom owns its actual focus.
 module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>false,now=Date.now,normalizeScene=require('./dealer-scene').normalizeScene}={}){
@@ -1461,7 +1470,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  const denials=new Set(['position','denied','invalid','priceChanged','insufficient','conflict','busy']);
  const unresolved=new Map();let selected=null,locations=[],generation=null,lastClosed=null,offer=null,pending=null,receipt=null,receiptToken=null,recovery=null,error=null,seq=0,lastRemote=-Infinity,hadFocus=false;
  const intent=()=>selected?unresolved.get(selected):null;
- function near(target){try{const p=mp.players.local,v=p.position;return !!selected&&!!target&&!p.vehicle&&Number.isFinite(p.health)&&p.health>0&&p.dimension===target.point.dimension&&[v.x,v.y,v.z].every(Number.isFinite)&&distance({x:v.x,y:v.y,z:v.z,dimension:p.dimension},target.point)<=4;}catch(_){return false;}}
+ function near(target){try{const p=mp.players.local,v=p.position;return !!selected&&!!target&&!p.vehicle&&isLocalPlayerAlive(p)&&p.dimension===target.point.dimension&&[v.x,v.y,v.z].every(Number.isFinite)&&distance({x:v.x,y:v.y,z:v.z,dimension:p.dimension},target.point)<=4;}catch(_){return false;}}
  function controls(){try{const p=mp.players.local,t=p.isTypingInTextChat;return (typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}}
  function free(){try{return controls()&&!isMenuOpen()&&mp.gui.cursor.visible===false;}catch(_){return false;}}
  function focused(){try{return controls()&&isMenuOpen()===true&&ownsFocus()===true&&mp.gui.cursor.visible===true;}catch(_){return false;}}
@@ -1535,7 +1544,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  function retryRecovery(){tick();if(!recovery||pending||recovery.attempts<MAX_READS||now()-lastRemote<INTERVAL)return false;recovery.attempts=0;recovery.nextAt=now();return recover();}
  function acknowledge(...args){
   tick();if(args.length||!receipt||!hex(receiptToken)||pending||recovery||intent()||!focused()||now()-lastRemote<INTERVAL)return false;
-  try{if(!(mp.players.local.health>0))return false;}catch(_){return false;}
+  try{if(!isLocalPlayerAlive(mp.players.local))return false;}catch(_){return false;}
   return send('ack',[receiptToken],{token:receiptToken});
  }
  mp.events.add(NS+'points',raw=>{if(!selected)return;const next=pointsOf(parse(raw));if(JSON.stringify(next)!==JSON.stringify(locations)){close();locations=next;}});
@@ -1585,6 +1594,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
   };
   factories["./regal/dealer-preview.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Isolated local-only preview lifecycle. The caller must supply the exact
 // current browser generation and native offer context; no CEF/remote here.
 module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,normalizeScene=require('./dealer-scene').normalizeScene}={}){
@@ -1601,7 +1611,7 @@ module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,n
    if(!c||!generation(c.generation)||!Array.isArray(c.models)||c.models.length<1||c.models.length>25||
      !c.models.every(model)||new Set(c.models).size!==c.models.length)return null;
    const scene=normalizeScene(c.scene,{id:c.dealerId,point:c.point});
-   if(!scene||!p||!Number.isFinite(p.health)||p.health<=0||p.vehicle||p.dimension!==0||!vec(p.position)||distance(p.position,c.point)>4)return null;
+   if(!scene||!p||!isLocalPlayerAlive(p)||p.vehicle||p.dimension!==0||!vec(p.position)||distance(p.position,c.point)>4)return null;
    const key=JSON.stringify([c.generation,c.dealerId,c.point,scene,c.models]);return {key,scene,models:[...c.models],player:p};
   }catch(_){return null;}
  }
@@ -1886,6 +1896,7 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
   };
   factories["./regal/driving-school-client.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Native-only route for the isolated practical acceptance profile. No remote
 // requests, no fabricated checkpoints or CEF. Server owns every route point.
 module.exports=function installSchoolRoute(mp,now=Date.now){
@@ -1921,7 +1932,7 @@ module.exports=function installSchoolRoute(mp,now=Date.now){
   function sample(){
     if(!state)return;
     const p=state.point,local=mp.players?.local,t=now();
-    if(!selected||!local||!Number.isFinite(local.health)||local.health<=0||local.dimension!==p.dimension){forget();return;}
+    if(!selected||!local||!isLocalPlayerAlive(local)||local.dimension!==p.dimension){forget();return;}
     if(!Number.isFinite(t)||t>=state.expires){state=null;dropBlip();retry=-Infinity;return;}
     if(!blip){
       if(t-retry<2000)return;
@@ -1939,6 +1950,7 @@ module.exports=function installSchoolRoute(mp,now=Date.now){
   };
   factories["./regal/courier-client.js"]=function(module,exports,require){
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client.js');
 module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>false,nearGarage=()=>false,now=Date.now,bindKey=true){
   const ns='regal:courier:';
   const dollars=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&Number(v)<=Number.MAX_SAFE_INTEGER;
@@ -1988,7 +2000,7 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     if(!state||pending||needSync||notice||isMenuOpen()||nearWelcome()||nearGarage())return false;
     try{
       const p=mp.players.local,v=p?.position,t=p?.isTypingInTextChat,target=state.point;
-      return !!p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&p.dimension===target.dimension&&
+      return isLocalPlayerAlive(p)&&!p.vehicle&&p.dimension===target.dimension&&
         (typeof t==='function'?t.call(p):t)===false&&!mp.gui.cursor.visible&&mp.gui.chat.active!==true&&
         !mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true&&
         [v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-target.x)**2+(v.y-target.y)**2+(v.z-target.z)**2<=9;
@@ -2061,6 +2073,9 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
   }
   sample.interact=interact;
   sample.near=closeToPoint;
+  // F3 may mark pickup only while the actual current confirmed courier
+  // state is a pickup; active saved delivery/unknown never overwritten.
+  sample.canMarkPickup=expected=>{try{const target=point(expected);return !!target&&enabled&&selected&&!pending&&!needSync&&!notice&&state?.kind==='pickup'&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===state.point.dimension&&target.x===state.point.x&&target.y===state.point.y&&target.z===state.point.z&&target.dimension===state.point.dimension;}catch(_){return false;}};
   return sample;
 };
   };
@@ -2627,6 +2642,7 @@ function validDraft(v){
   };
   function load(id){
     if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';
+    if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';
     if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);
     if(cache[id])return cache[id].exports;
     const module={exports:{}};
@@ -2666,7 +2682,7 @@ mp.events.add('render',()=>{
 require('./regal/auth-client.js')(mp,focusMenu);
 const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
-const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
+const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked,undefined,undefined,point=>sampleCourier?.canMarkPickup(point)===true);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
 const construction=require('./regal/construction-office-client.js')(mp,focusMenu,()=>locked,Date.now,require('./regal/construction-client.js'));

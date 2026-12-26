@@ -5,7 +5,7 @@ const point={x:0,y:0,z:30,dimension:0};
 const scene={id:'premium',preview:{x:10,y:0,z:30,dimension:0,heading:90},camera:{x:10,y:12,z:33,dimension:0,fov:45},target:{x:10,y:0,z:31,dimension:0}};
 function setup(){
  let now=100000,context={generation:'a'.repeat(32),dealerId:'premium',point,scene,models:['blista','futo']},rendering=0,loaded=false,fail=null,hash=1,seq=20,dimensions={min:{x:-1,y:-2,z:-.5},max:{x:1,y:2,z:1.2}};
- const calls=[],entities=new Map(),cams=new Map(),p={health:100,position:point,dimension:0,vehicle:null};
+ const calls=[],entities=new Map(),cams=new Map(),p={health:100,getHealth(){return this.health;},isDead(){return this.health<=0;},position:point,dimension:0,vehicle:null};
  const mp={players:{local:p},Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},game:{
   joaat:m=>m==='blista'?101:m==='futo'?102:999,
   streaming:{isModelInCdimage:h=>[101,102].includes(h),isModelAVehicle:h=>[101,102].includes(h),requestModel(h){calls.push(['request',h]);if(fail==='request')throw Error('load');},hasModelLoaded(){return loaded;},setModelAsNoLongerNeeded(h){calls.push(['release',h]);if(fail==='release')throw Error('release');}},
@@ -63,4 +63,10 @@ test('control snapshot reflects an actually active owned preview and its applied
  const f=setup(),s=f.preview;assert.equal(s.controls(),null);f.load(true);s.select('blista');assert.equal(s.controls(),null);f.advance(200);
  const initial=s.controls();assert.equal(initial.model,'blista');assert.equal(initial.angle,0);assert.ok(initial.zoom>=0&&initial.zoom<=100);
  assert.ok(s.rotate(330));assert.ok(s.zoom(100));assert.deepEqual(s.controls(),{model:'blista',angle:330,zoom:100});f.foreign();f.advance(200);assert.equal(s.controls(),null);
+});
+test('method-only live native showroom preview and death retire exact owned resources',()=>{
+ const f=setup();delete f.p.health;f.p.getHealth=()=>100;f.p.isDead=()=>false;f.load(true);
+ assert.equal(f.preview.select('blista'),true);f.advance(100);assert.equal(f.preview.status(),'active');
+ f.p.isDead=()=>true;f.advance(100);assert.equal(f.entities.size,0);assert.equal(f.cams.size,0);
+ f.p.isDead=undefined;assert.equal(f.preview.select('futo'),false);
 });

@@ -5,7 +5,7 @@ const KEY='regal:construction:material';
 const wire=(over={})=>JSON.stringify({revision:'a'.repeat(16),heartbeat:1,model:123,bone:57005,offset:[0.2,0,-0.1],rotation:[0,80,0],ttlMs:1000,...over});
 function fixture(){
  let time=0,pulse,handler,serial=0;const events=new Map(),players=new Map(),objects=new Map(),made=[];
- const player=(id=1)=>{const p={id,handle:100+id,type:'player',health:100,dimension:0,position:{x:1,y:2,z:3},raw:'',getVariable:k=>k===KEY?p.raw:null,getBoneIndex:bone=>bone===57005?42:-1};players.set(id,p);return p;};
+ const player=(id=1)=>{const p={id,handle:100+id,type:'player',health:100,getHealth(){return this.health;},isDead(){return this.health<=0;},dimension:0,position:{x:1,y:2,z:3},raw:'',getVariable:k=>k===KEY?p.raw:null,getBoneIndex:bone=>bone===57005?42:-1};players.set(id,p);return p;};
  const local=player(0),mp={players:{local,exists:p=>players.get(p.id)===p,at:id=>players.get(id)},game:{streaming:{isModelValid:n=>n===123,isModelInCdimage:n=>n===123}},Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},events:{add:(n,f)=>events.set(n,f),addDataHandler:(k,f)=>{assert.equal(k,KEY);handler=f;}},objects:{exists:o=>objects.get(o.id)===o,at:id=>objects.get(id),new:(model,pos,opts)=>{
    const o={id:++serial,handle:200+serial,alpha:opts.alpha,collision:true,dimension:opts.dimension,model,args:null,setCollision(a,b){this.collision=a;},attachTo(...args){this.args=args;},isAttachedTo(h){return this.args?.[0]===h;},setAlpha(a){this.alpha=a;},destroy(){objects.delete(this.id);}};
    objects.set(o.id,o);made.push(o);return o;
@@ -71,4 +71,11 @@ test('bounded objects and exact pool check never destroy a recycled object ID',(
  const old=f.made[0], replacement={id:old.id,alpha:255,destroy(){throw Error('wrong object');}};
  f.objects.set(old.id,replacement);f.emit('entityStreamOut',f.players.get(1));
  assert.equal(f.objects.get(old.id),replacement);assert.equal(replacement.alpha,255);
+});
+test('method-only local and remote players attach exact materials, dead or absent native proof removes them',()=>{
+ const f=fixture(),p=f.player();for(const v of [p,f.local]){delete v.health;v.getHealth=()=>100;v.isDead=()=>false;}
+ f.data(p,wire());f.advance(150);assert.equal(f.made[0]?.alpha,255);
+ p.isDead=()=>true;f.advance(100);assert.equal(f.objects.size,0);
+ f.data(f.local,wire());f.advance(150);assert.equal(f.made.at(-1).alpha,255);
+ f.local.getHealth=undefined;f.advance(100);assert.equal(f.objects.size,0);
 });

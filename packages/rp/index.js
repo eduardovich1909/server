@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView, trialJobsView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   backpackLook?.nativeReset(player);
@@ -79,6 +79,7 @@ function spawn(player, character, context) {
     if(garageView)garageView.showPoint(player);
     if(courierView)courierView.announce(player);
     if(jobsView)jobsView.announce(player);
+    if(trialJobsView)trialJobsView.announce(player);
     if(warehouseView)warehouseView.announce(player);
     if(schoolView)schoolView.announce(player);
     if(constructionView)constructionView.announce(player);
@@ -243,6 +244,7 @@ if(testUrl) {
       constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,coordinator});
       if(!jobsView)require('./jobs/directory').installListing(mp,{getContext:selectedContext,getJobs:p=>{const job=constructionView.directory(p);return job?[job]:[];}});
     }catch(_){console.warn('[Regal] Строитель выключен: нужен закрытый профиль и раздельные рабочие точки.');}
+    if(courierView&&!jobsView&&!schoolView&&!constructionView)trialJobsView=require('./jobs/directory').installTrialListing(mp,{courier:courierView,getContext:selectedContext});
     // Closed explicit test profile only. Configuration reservation is not
     // sufficient when an enabled neighbouring adapter failed during boot.
     if(process.env.REGAL_DEALER_ENABLED==='1')try{

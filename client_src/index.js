@@ -29,7 +29,7 @@ mp.events.add('render',()=>{
 require('./regal/auth-client.js')(mp,focusMenu);
 const styleController=require('./regal/appearance-client.js')(mp,
   require('./regal/atelier-camera.js'), require('./regal/atelier-preview.js'),focusMenu);
-const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked);
+const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked,undefined,undefined,point=>sampleCourier?.canMarkPickup(point)===true);
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
 const construction=require('./regal/construction-office-client.js')(mp,focusMenu,()=>locked,Date.now,require('./regal/construction-client.js'));

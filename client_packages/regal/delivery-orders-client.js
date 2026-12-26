@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client.js');
 // Separate closed profession; no offer, money or route is synthesized on the client.
 module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now){
   const NS='regal:delivery:',UI='regal:deliveryWarehouseUI:',BUI='regal:deliveryBatchUI:';
@@ -27,7 +28,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{const p=mp.players.local,v=p?.position;if(!p||p.dimension!==target.dimension||![v?.x,v?.y,v?.z].every(Number.isFinite))return null;return Math.hypot(v.x-target.x,v.y-target.y,v.z-target.z);}catch(_){return null;}
   }
   function at(target){
-    try{const p=mp.players.local,d=target&&distance(target);return !!p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&d!==null&&d!==false&&d<=3;}catch(_){return false;}
+    try{const p=mp.players.local,d=target&&distance(target);return isLocalPlayerAlive(p)&&!p.vehicle&&d!==null&&d!==false&&d<=3;}catch(_){return false;}
   }
   function free(){
     try{const p=mp.players.local,t=p?.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}
@@ -44,7 +45,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   }
   function chooseBatch(id,line){
     const b=state?.batch,j=b?.jobs.find(x=>x.jobId===line);
-    if(hasExpired()||!b||b.batchId!==id||!j||seconds(j)<=0||distance(j.destination)===null||!(mp.players?.local?.health>0))return false;
+    if(hasExpired()||!b||b.batchId!==id||!j||seconds(j)<=0||distance(j.destination)===null||!isLocalPlayerAlive(mp.players?.local))return false;
     change(batchDelivery(b,j));notice=null;clearBlip();blipRetry=-Infinity;updateBlip();return true;
   }
   function decode(raw){try{if(typeof raw==='string'&&raw.length<=4096){const d=JSON.parse(raw);if(d&&typeof d.code==='string')return d;}}catch(_){}return null;}
@@ -63,7 +64,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     close();change(null);if(notice?.kind!=='paid')notice=null;cancelLookup();nextSync=now()+2000;
   }
   function updateBlip(){
-    const p=state?.point;if(hasExpired()||!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!(mp.players?.local?.health>0)){clearBlip();return;}
+    const p=state?.point;if(hasExpired()||!p||['paid','damaged'].includes(notice?.kind)||mp.players?.local?.dimension!==p.dimension||!isLocalPlayerAlive(mp.players?.local)){clearBlip();return;}
     if(blip&&!same(p,blipPoint))clearBlip();
     if(!blip){
       if(now()-blipRetry<3000)return;blipRetry=now();
@@ -94,7 +95,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{focusMenu('delivery-warehouse',true);browserMode='warehouse';browser=mp.browsers.new('http://package/regal/delivery-warehouse/index.html');browser.inputEnabled=true;browser.mouseInputEnabled=true;mp.gui.cursor.show(true,true);ownsCursor=true;loadDeadline=now()+10000;}
     catch(_){focusMenu('delivery-warehouse',false);close();}
   }
-  const onFoot=()=>{try{const p=mp.players.local;return p&&p.health>0&&!p.vehicle&&state?.batch?.jobs.every(j=>seconds(j)>0&&distance(j.destination)!==null);}catch(_){return false;}};
+  const onFoot=()=>{try{const p=mp.players.local;return isLocalPlayerAlive(p)&&!p.vehicle&&state?.batch?.jobs.every(j=>seconds(j)>0&&distance(j.destination)!==null);}catch(_){return false;}};
   function drawBatch(){
     if(!browser||!browserReady||browserMode!=='batch'||!state?.batch)return;
     const b=state.batch,jobs=b.jobs.filter(j=>seconds(j)>0).map(j=>({jobId:j.jobId,address:j.address,reward:j.reward,xp:j.xp,remainingSeconds:seconds(j),distance:distance(j.destination),...(embeddedMap?{destination:j.destination}:{})}));
@@ -153,18 +154,18 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(first&&d&&(['offShift','ready','transportRequired'].includes(d.code)||d.code==='active'&&validJob(d.job)||d.code==='batch'&&validBatch(d.batch)))initialSync=false;
     if(req.lookup){
       const {id,callback}=req.lookup;
-      if(d?.code==='active'&&validJob(d.job)&&d.job.remainingSeconds>0&&d.job.jobId===id&&distance(d.job.destination)!==null&&mp.players?.local?.health>0){
+      if(d?.code==='active'&&validJob(d.job)&&d.job.remainingSeconds>0&&d.job.jobId===id&&distance(d.job.destination)!==null&&isLocalPlayerAlive(mp.players?.local)){
         change(jobState(d.job));nextSync=now()+15000;
         const confirmed=state,confirmedAt=now();let used=false;
         callback({jobId:id,address:state.job.address},()=>{
-          if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed||seconds(confirmed.job)<=0||distance(confirmed.point)===null||!(mp.players?.local?.health>0))return false;
+          if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed||seconds(confirmed.job)<=0||distance(confirmed.point)===null||!isLocalPlayerAlive(mp.players?.local))return false;
           used=true;clearBlip();blipRetry=-Infinity;updateBlip();return !!blip;
         });return;
       }
       if(d?.code==='batch'&&validBatch(d.batch)){
         applyBatch(d.batch);nextSync=now()+15000;
         const b=state.batch,j=b.jobs.find(x=>x.jobId===id&&seconds(x)>0&&distance(x.destination)!==null);
-        if(j&&mp.players?.local?.health>0){
+        if(j&&isLocalPlayerAlive(mp.players?.local)){
           const confirmed=state,confirmedAt=now();let used=false;
           callback({jobId:id,address:j.address},()=>{
             if(used||now()-confirmedAt>1000||!enabled||!selected||state!==confirmed)return false;
@@ -275,7 +276,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add('render',tick);
   const seconds=j=>Math.max(0,j.remainingSeconds-Math.floor(Math.max(0,now()-j.confirmedAt)/1000));
   const hasExpired=()=>!!(state?.batch?.jobs.some(j=>seconds(j)<=0)||state?.kind==='delivery'&&seconds(state.job)<=0);
-  const resumeAvailable=()=>notice?.kind==='restored'&&state?.kind==='delivery'&&notice.jobId===state.job.jobId&&seconds(state.job)>0&&!pending&&!browser&&free()&&distance(state.point)!==null&&mp.players?.local?.health>0;
+  const resumeAvailable=()=>notice?.kind==='restored'&&state?.kind==='delivery'&&notice.jobId===state.job.jobId&&seconds(state.job)>0&&!pending&&!browser&&free()&&distance(state.point)!==null&&isLocalPlayerAlive(mp.players?.local);
   const canChoose=()=>!!state?.batch&&(!notice||notice.kind==='batchRestored')&&!pending&&!browser&&free()&&onFoot()&&(state.kind==='batchSelect'||!at(state.point));
   const near=()=>!hasExpired()&&(canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point));
   function sample(){

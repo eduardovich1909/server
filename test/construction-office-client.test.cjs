@@ -7,7 +7,7 @@ const task={taskId:'b'.repeat(32),shiftId:shift.shiftId,routeId:'wood',material:
 function setup(){
  let time=100000,blocked=false;
  const handlers=new Map(),requests=[],views=[],focus=[];
- const p={health:100,position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const p={health:100,getHealth(){return this.health;},isDead(){return this.health<=0;},position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
  const mp={players:{local:p},events:{add(n,f){handlers.set(n,[...(handlers.get(n)||[]),f]);},callRemote(...a){requests.push(a)}},gui:{cursor:{visible:false,show(a,b){this.visible=b;}}},game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z})},blips:{new(){return {handle:1,setRoute(){},destroy(){}}}},browsers:{new(url){const b={url,calls:[],destroyed:false,call(...a){this.calls.push(a)},destroy(){this.destroyed=true}};views.push(b);return b}}};
  const s=install(mp,(name,open)=>{focus.push([name,open]);blocked=open;},()=>blocked,()=>time);
  const fire=(n,...a)=>{for(const f of handlers.get(n)||[])f(...a);};const advance=ms=>{time+=ms;fire('render');return s.sample()};const reply=(data,key=requests.at(-1)?.[1])=>{fire(NS+'result',key,JSON.stringify(data));return s.sample();};

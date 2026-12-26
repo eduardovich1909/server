@@ -20,6 +20,7 @@ const output=[
   ...wrappers,
   '  function load(id){',
   "    if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';",
+  "    if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';",
   "    if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);",
   '    if(cache[id])return cache[id].exports;',
   '    const module={exports:{}};',

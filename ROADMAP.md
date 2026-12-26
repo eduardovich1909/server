@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 14:00 — приоритет фактической интеграции
+
+First verify the newly connected trial F3/E, HUD, phone, backpack and normal camera in the updated authorized test client. Full delivery office/warehouse, construction, school and dealer remain closed until verified configurations and genuine native acceptance; no guessed sites, routes or prices. Continue supported nearby inventory and other approved existing UI paths without new speculative designs.
+
 ## 26.12 13:00: native дефекты и игровая UX-миграция
 
 Priority actual GTA corrections (phone and HUD local native health, backpack exact server native verification, idle camera, creation draft). Remove ordinary chat entrypoints after real replacements, `/style` and `/inv` retired, other temporary diagnostics until accepted native menus. Existing appearance persisted on selection only. Next fresh owner-authorized launch verify phone/real cash, bag rear, creation preview/idle and focus. Then actual F3/E professional jobs and verified vehicle/shop profiles; no fabricated operator data.

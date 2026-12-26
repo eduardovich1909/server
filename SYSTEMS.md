@@ -1,5 +1,9 @@
 # Regal RP: реестр игровых систем
 
+## 26.12 14:00 — native entry status
+
+Trial-only closed authenticated courier directory F3 lists one true configured pickup, with native route action and E interaction; private full professions and other closed adapters retain their flags. F3/E delivery, construction, school and dealer native alive checks use documented getHealth/isDead rather than server-only `.health`; no ownership, payment or operator configuration changes. `/help` removed from main; actual fresh GTA acceptance pending.
+
 ## 26.12 13:00: исправления по реальной GTA-приёмке
 
 - Телефон и наличные: исправлена проверка здоровья на документированные клиентские API, изолированная регрессия нового входа и реального баланса пройдена. Нативный повтор ожидается.

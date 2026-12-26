@@ -4,10 +4,11 @@ const install=require('../client_packages/regal/construction-client');
 const NS='regal:construction:', office={x:0,y:0,z:0,dimension:0}, pickup={...office,x:20},site={...office,x:40};
 const shift={shiftId:'a'.repeat(32),office,state:'active',startedAt:'2026-12-23T00:00:00.000Z',endedAt:null};
 const task={taskId:'b'.repeat(32),shiftId:shift.shiftId,routeId:'wood',material:'Доски',pickup,site,reward:'150',xp:10,buildSeconds:3,remainingSeconds:60};
-function setup(){
+function setup(methodOnly=false){
  let time=100000,blocked=false;
  const handlers=new Map(),requests=[],blips=[];
- const p={health:100,position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const p={health:100,getHealth(){return this.health;},isDead(){return this.health<=0;},position:office,dimension:0,vehicle:null,isTypingInTextChat:false};
+ if(methodOnly){delete p.health;p.getHealth=()=>100;p.isDead=()=>false;}
  const mp={players:{local:p},events:{add(n,f){handlers.set(n,f)},callRemote(...a){requests.push(a)}},gui:{cursor:{visible:false}},game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z})},blips:{new(_type,position){const b={position,handle:1,route:false,destroyed:false,setRoute(v){this.route=v},destroy(){this.destroyed=true}};blips.push(b);return b}}};
  const s=install(mp,()=>blocked,()=>time);
  const fire=(n,...a)=>handlers.get(n)?.(...a), advance=ms=>{time+=ms;return s.sample()},reply=(data,key=requests.at(-1)?.[1])=>fire(NS+'result',key,JSON.stringify(data));
@@ -64,4 +65,9 @@ test('late server result before next tick cannot resurrect expired request or ac
  const key=f.requests.at(-1)[1];
  advance(8100);reply({code:'paid',receipt:{taskId:task.taskId,reward:'150',xp:10,balanceAfter:'150'},next:ready},key);
  assert.notEqual(s.sample().kind,'paid');
+});
+test('method-only native player reaches actual foreman E flow and dead/missing methods fail closed',()=>{
+ const f=setup(true);assert.equal(f.requests[0]?.[0],NS+'sync');f.reply({code:'offShift'});assert.equal(f.s.interact(),true);
+ f.p.isDead=()=>true;assert.equal(f.s.sample(),undefined);assert.equal(f.s.interact(),false);
+ f.p.isDead=undefined;assert.equal(f.s.interact(),false);
 });

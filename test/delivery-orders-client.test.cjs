@@ -7,7 +7,7 @@ const job={jobId:'a'.repeat(32),shiftId:'b'.repeat(32),routeId:'docs',destinatio
 const offers=[{routeId:'docs',type:'documents',address:'Адрес стенда',reward:'150',xp:5}];
 function fixture(){
  const events=new Map(),requests=[],views=[],locks=[],blips=[];let now=1000,locked=false;
- const player={health:100,dimension:0,position:pickup,isTypingInTextChat:false};
+ const player={getHealth:()=>200,isDead:()=>false,dimension:0,position:pickup,isTypingInTextChat:false};
  const mp={events:{add:(k,v)=>events.set(k,v),callRemote:(...a)=>requests.push(a)},players:{local:player},gui:{cursor:{visible:false,show(a){this.visible=a;}},chat:{active:false}},game:{ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false}},Vector3:class{},blips:{new(_type,_point,opts){const b={opts,handle:1,route:false,destroyed:false,setRoute(v){b.route=v;},destroy(){b.destroyed=true;}};blips.push(b);return b;}},browsers:{new(url){const b={url,calls:[],destroyed:false,call:(...a)=>b.calls.push(a),destroy:()=>{b.destroyed=true;}};views.push(b);return b;}}};
  const sample=install(mp,(...a)=>locks.push(a),()=>locked,()=>now);
  const fire=(n,...a)=>events.get(n)?.(...a);const reply=r=>fire(NS+'result',requests.at(-1)[1],JSON.stringify(r));
@@ -289,4 +289,18 @@ test('inventory watch reconciles expired parcels during modal focus even without
  f.advance(2100);f.fire('render');assert.equal(f.requests.length,2);assert.equal(f.requests.at(-1)[0],NS+'sync');
  f.reply({code:'ready',pickup});assert.deepEqual(changes,[[]]);
  f.sample.watchInventory(null);f.advance(16000);f.fire('render');assert.equal(f.requests.length,2);
+});
+test('method-only local entity routes real confirmed parcel; dead or missing getter cannot E or use deferred route',()=>{
+ const f=fixture();assert.equal(f.player.health,undefined);
+ f.ready();f.reply({code:'active',job});f.sample();f.sample.interact();
+ f.advance(1200);let route;
+ assert.equal(f.sample.lookupParcel(job.jobId,(_item,choose)=>{route=choose;}),true);
+ f.reply({code:'active',job});assert.equal(typeof route,'function');
+ f.player.isDead=()=>true;assert.equal(route(),false);f.sample();assert.equal(f.blips.at(-1).destroyed,true);
+ f.player.position=dropoff;f.advance(1200);const n=f.requests.length;
+ f.sample.interact();assert.equal(f.requests.length,n);
+ f.player.isDead=()=>false;delete f.player.getHealth;f.player.health=100;
+ assert.equal(f.sample.near(),false);f.sample.interact();assert.equal(f.requests.length,n);
+ f.player.getHealth=()=>200;delete f.player.health;
+ assert.equal(f.sample.near(),true);f.sample.interact();assert.equal(f.requests.at(-1)[0],NS+'finish');
 });

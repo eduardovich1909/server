@@ -60,3 +60,15 @@ test('road capability follows the embedded directory opt-in and is off by defaul
  events.get('regal:jobs:request')(p,'id1');assert.deepEqual(JSON.parse(output[0][1][1]).roadLayer,embeddedMap?layer:undefined);
  }
 });
+test('installed trial courier exposes exact configured pickup only through fallback read-only listing',()=>{
+ const {install:installCourier}=require('../packages/rp/jobs/session'),{installTrialListing}=require('../packages/rp/jobs/directory');
+ const events=new Map(),out=[],p={health:100,dimension:0,call:(...a)=>out.push(a)};let context=null;
+ const mp={events:{add:(n,f)=>{if(n==='regal:jobs:request')assert.equal(events.has(n),false);events.set(n,f);}}};
+ const route={id:'fixture',pickup:{x:7,y:8,z:9,dimension:0},dropoff:{x:101,y:8,z:9,dimension:0},reward:'250',minSeconds:90,maxSeconds:2700};
+ const getContext=q=>q===p?context:null,courier=installCourier(mp,{route,getStore:()=>{throw Error('must not read DB');},getContext});
+ const directory=installTrialListing(mp,{courier,getContext,now:()=>1000});directory.announce(p);events.get('regal:jobs:request')(p,'one');assert.equal(out.length,0);
+ context={owner:'fixture',characterId:'1'};directory.announce(p);assert.deepEqual(out.pop(),['regal:jobs:available',[]]);
+ events.get('regal:jobs:request')(p,'two');assert.deepEqual(JSON.parse(out[0][1][1]),{status:'ready',jobs:[{id:'trial-courier',pickup:route.pickup}]});
+ assert.equal(events.has('regal:jobs:officeOpen'),false);assert.equal(installTrialListing(mp,{courier,getContext}),null);
+ p.dimension=1;assert.equal(courier.directory(p),null);p.dimension=0;p.health=0;assert.equal(courier.directory(p),null);
+});
