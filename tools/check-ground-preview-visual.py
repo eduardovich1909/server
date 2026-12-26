@@ -34,6 +34,13 @@ with sync_playwright() as pw:
             assert all(b and b["x"] >= 0 and b["y"] >= 0 and b["x"] + b["width"] <= width+1 and b["y"] + b["height"] <= height+1 for b in boxes), boxes
             assert boxes[0]["x"] == boxes[1]["x"] and boxes[0]["y"] + boxes[0]["height"] < boxes[1]["y"]
             assert boxes[2]["x"] - (boxes[0]["x"] + boxes[0]["width"]) > width*.25
+            def close_gap():
+                personal = p.locator(".inventory").bounding_box()
+                close = p.locator(".close").bounding_box()
+                gap = close["y"] - personal["y"] - personal["height"]
+                assert gap >= 8 * min(1, height / 1080, width / 960), (width, height, name, personal, close, gap)
+                assert close["y"] + close["height"] <= height + 1, close
+            close_gap()
             assert p.locator("#ground-slots .slot").count() == 30
             assert p.locator("#bag-slots .slot").count() == 30
             assert p.locator("#slots .slot").count() == 100
@@ -48,6 +55,7 @@ with sync_playwright() as pw:
             if name == "ready":
                 p.locator("#ground-slots .slot").first.drag_to(p.locator("#slots .slot").nth(2))
                 p.locator("#slots .slot").first.click()
+                close_gap()
                 assert not p.evaluate("sent.some(args=>/ground(Pick|Drop)$/.test(args[0]))")
             if name == "unavailable":
                 assert p.locator("#ground-slots .slot").first.get_attribute("aria-label") == "Окружение, данные недоступны"

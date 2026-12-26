@@ -6,6 +6,8 @@
 const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
 const {readWorld}=require('../hud-telemetry');
+const {createSettingsBinding}=require('./settings-binding');
+const {createQaSettingsInput}=require('./settings-qa-input');
 function world(game){
  const sample=readWorld(game);
  // GTA in-game month is zero-based; never fall back to PC/system date.
@@ -14,8 +16,9 @@ function world(game){
  }catch(_){}return sample;
 }
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
-module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
+module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAccepted=false,nativeConfirm,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
+ const qaInput=()=>{try{return settingsQaAccepted===true&&typeof nativeConfirm?.arm==='function'&&typeof mp.storage?.flush==='function'&&!!mp.storage.data;}catch(_){return false;}};
  let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,polledRelease=false,lastKey=-Infinity;
  const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.', 'browser-create':'Не удалось создать браузер телефона.', 'native-timeout':'Истекло время подтверждения готовности телефона.', 'native-input':'Браузер телефона не подтвердил ввод (inputEnabled).', 'native-mouse':'Браузер телефона не подтвердил мышь (mouseInputEnabled).', 'native-inactive':'Браузер телефона не активен (active).', 'native-cursor':'Телефон не подтвердил видимость курсора.', 'native-getter':'Не удалось прочитать состояние нативного интерфейса телефона.', 'native-lost':'Телефон потерял готовность браузера или курсора.', 'focus':'Телефон потерял фокус или активного персонажа.', 'dom-timeout':'Экран телефона не подтвердил загрузку.', 'dom-load':'Ошибка загрузки экрана телефона.', 'dom-bind':'Экран телефона не подтвердил привязку.'});
  const reported=new Map();
@@ -24,7 +27,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  const blocked=()=>{try{if(isMenuOpen()!==false||mp.game.ui.isPauseMenuActive()!==false)return 'modal';if(mp.gui.cursor.visible!==false)return 'cursor';if(!isLocalPlayerAlive(mp.players.local))return 'health';return null;}catch(_){return 'health';}};
  function report(code){const t=clock(),last=reported.get(code);if(!profile||!Object.prototype.hasOwnProperty.call(messages,code)||t===null||last!==undefined&&t-last<8000)return;reported.set(code,t);try{mp.gui.chat?.push?.('Regal: '+messages[code]);}catch(_){} }
  const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive();};
- const close=()=>{request=null;const a=active;if(!a)return;active=null;if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
+ const close=()=>{request=null;const a=active;if(!a)return;active=null;a.settings?.dispose();if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
  const show=(a,s)=>{
   if(!valid(a)||!a.opened)return false;
   const frame={...s,seq:a.seq+1};
@@ -37,11 +40,11 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(raw==='{}'&&!a.worldSent)return;
   if(owner.deliver(a.opened.lease,a.opened.endpoint,UI+'world',a.g,raw))a.worldSent=raw!=='{}';
  }
- owner=createPhoneClientOwner(mp,{clientUiAccepted:true,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
+ owner=createPhoneClientOwner(mp,{clientUiAccepted:true,settingsAccepted:qaInput(),focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
    const ok=owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});if(ok)refreshWorld(a);return ok;},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
-  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
+  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active.settings?.dispose();active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
  function toggle(){
   if(active){close();return;}
@@ -74,9 +77,10 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   const r=request;request=null;const t=clock(),g=args[1];
   if(t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player)return;
   if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
-  if(args.length!==2||!token(g)){report('unavailable');return;}
+  const qaSettings=args.length===3&&args[2]==='qa-settings-v1';
+  if((args.length!==2&&!qaSettings)||!token(g)){report('unavailable');return;}
   profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null,nextWorld:0,worldSent:false};active=a;
+  const a={g,qaSettings:qaSettings&&qaInput(),settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null,nextWorld:0,worldSent:false};active=a;
   a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
  }
  function read(a,kind){
@@ -100,10 +104,21 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   const a=active,t=clock();if(!valid(a)||!a.state||g!==a.g||seq!==a.seq||!owner.isReady(a.opened.lease,a.opened.endpoint))return;
   if(name==='close'&&args.length===0)return close();
   if(a.pending)return;
+  if(a.settings){
+   const snap=a.settings.snapshot();
+   if(name==='settingsClose'&&args.length===1&&snap?.id===args[0]){const old=a.settings;a.settings=null;if(!old.close())close();return;}
+   if(name==='settingsHint'&&args.length===3&&snap?.id===args[0])a.settings.hint(...args);
+   return;
+  }
+  if(name==='settings'&&args.length===0&&a.qaSettings&&qaInput()&&a.state.kind==='home'&&a.state.settingsEnabled===true){
+   let binding;try{binding=createSettingsBinding({accepted:true,owner,storage:mp.storage,lease:a.opened.lease,endpoint:a.opened.endpoint,generation:a.g,seq:a.seq});}catch(_){close();return;}
+   if(binding)a.settings=createQaSettingsInput({binding,lease:a.opened.lease,endpoint:a.opened.endpoint,arm:(request,confirm)=>nativeConfirm.arm(request,confirm),current:()=>valid(a)&&a.qaSettings&&qaInput(),now});
+   else close();return;
+  }
   const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
   if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
   if(args.length!==0)return;
-  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather'].includes(k)||name==='back'&&['list','error','weather'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true});}
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather'].includes(k)||name==='back'&&['list','error','weather'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true,...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
   if(name==='weather'&&k==='home'&&a.state.weatherEnabled===true){a.list=null;return show(a,{kind:'weather'});}
   if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
   if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
@@ -125,6 +140,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(!valid(a)){close();if(a.seq===0)report('load');return;}
   if(!owner.pulse()){close();return;}
   if(a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();report('timeout');return;}
+  if(a.settings&&!a.settings.pulse()){close();return;}
   refreshWorld(a);
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });

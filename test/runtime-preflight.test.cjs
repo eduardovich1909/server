@@ -171,9 +171,15 @@ for flag in REGAL_AUTH_ENABLED REGAL_SPAWN_SELECTION REGAL_APPEARANCE_ENABLED RE
 done
 test -z "$REGAL_COURIER_ENABLED" && test -z "$REGAL_WELCOME_SUPPLY_ENABLED" && test -z "$REGAL_TEST_PROBE" || exit 84
 test "$REGAL_QA_DIAGNOSTICS_ENABLED" = 1 && test "$REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS" = 7 || exit 85
-for flag in REGAL_QA_CASH_HUD_ENABLED REGAL_QA_PHONE_PREVIEW_ENABLED REGAL_QA_GROUND_ENABLED; do
+for flag in REGAL_QA_CASH_HUD_ENABLED REGAL_QA_PHONE_PREVIEW_ENABLED; do
   test "$(printenv "$flag")" = 1 || exit 89
 done
+case "$EXPECTED_GROUND_MODE" in
+  preview) test "$REGAL_QA_GROUND_PREVIEW_ENABLED" = 1 && test -z "$REGAL_QA_GROUND_ENABLED" || exit 91 ;;
+  transfer) test "$REGAL_QA_GROUND_ENABLED" = 1 && test -z "$REGAL_QA_GROUND_PREVIEW_ENABLED" || exit 92 ;;
+  disabled) test -z "$REGAL_QA_GROUND_ENABLED" && test -z "$REGAL_QA_GROUND_PREVIEW_ENABLED" || exit 93 ;;
+  *) exit 94 ;;
+esac
 for flag in REGAL_CASH_HUD_ENABLED REGAL_PHONE_PREVIEW_ENABLED REGAL_GROUND_ENABLED; do
   test -z "$(printenv "$flag")" || exit 90
 done
@@ -185,8 +191,8 @@ exit 19
   const qa='postgresql://test:qa-private@127.0.0.1:5432/regal_qa';
   const live='postgresql://test:legacy-private@127.0.0.1:5432/regal_test';
   const sha=spawnSync('git',['rev-parse','HEAD'],{cwd:project,encoding:'utf8'}).stdout.trim();
-  const go=(url,tool=starter)=>spawnSync(process.execPath,[tool,'--qa','--commit',sha,root],
-    {encoding:'utf8',env:{...baseEnv,REGAL_TEST_DATABASE_URL:live,REGAL_QA_DATABASE_URL:url,REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1',REGAL_THIRST_ENABLED:'1',REGAL_COURIER_ENABLED:'1',REGAL_WELCOME_SUPPLY_ENABLED:'1',REGAL_TEST_PROBE:'ordinary',REGAL_CASH_HUD_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_GROUND_ENABLED:'1',REGAL_QA_CASH_HUD_ENABLED:'1',REGAL_QA_PHONE_PREVIEW_ENABLED:'1',REGAL_QA_GROUND_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7',REGAL_QA_BUILD_SHA:'forged',REGAL_QA_RESOURCE_DIGEST:'forged',REGAL_QA_BOOT_ID:'forged'},timeout:45000});
+  const go=(url,tool=starter,patch={})=>spawnSync(process.execPath,[tool,'--qa','--commit',sha,root],
+    {encoding:'utf8',env:{...baseEnv,REGAL_TEST_DATABASE_URL:live,REGAL_QA_DATABASE_URL:url,REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1',REGAL_THIRST_ENABLED:'1',REGAL_COURIER_ENABLED:'1',REGAL_WELCOME_SUPPLY_ENABLED:'1',REGAL_TEST_PROBE:'ordinary',REGAL_CASH_HUD_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_GROUND_ENABLED:'1',REGAL_QA_CASH_HUD_ENABLED:'1',REGAL_QA_PHONE_PREVIEW_ENABLED:'1',REGAL_QA_GROUND_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7',REGAL_QA_BUILD_SHA:'forged',REGAL_QA_RESOURCE_DIGEST:'forged',REGAL_QA_BOOT_ID:'forged',EXPECTED_GROUND_MODE:'transfer',...patch},timeout:45000});
   assert.equal(go(qa).status,1);
   const confPath=path.join(root,'conf.json'), conf=JSON.parse(fs.readFileSync(confPath));
   fs.writeFileSync(confPath,JSON.stringify({...conf,port:22105}));
@@ -198,6 +204,9 @@ exit 19
   assert.notEqual(spawnSync(process.execPath,[starter,'--qa',root],{encoding:'utf8',env:{...baseEnv,REGAL_QA_DATABASE_URL:qa}}).status,0,'legacy QA invocation cannot start');
   const proof=require('../tools/qa-build-proof.cjs').createBuildProof(project,sha);const proofPath=path.join(root,'regal-qa-build.json');fs.writeFileSync(proofPath,JSON.stringify(proof));
   assert.equal(go(qa).status,19);
+  assert.equal(go(qa,starter,{REGAL_QA_GROUND_ENABLED:'0',REGAL_QA_GROUND_PREVIEW_ENABLED:'1',EXPECTED_GROUND_MODE:'preview'}).status,19);
+  assert.equal(go(qa,starter,{REGAL_QA_GROUND_ENABLED:'1',REGAL_QA_GROUND_PREVIEW_ENABLED:'1',EXPECTED_GROUND_MODE:'disabled'}).status,19);
+  assert.equal(go(qa,starter,{REGAL_QA_GROUND_ENABLED:'0',REGAL_QA_GROUND_PREVIEW_ENABLED:'0',EXPECTED_GROUND_MODE:'disabled'}).status,19);
   fs.writeFileSync(proofPath,JSON.stringify({...proof,resourcesSha256:'0'.repeat(64)}));assert.equal(go(qa).status,1);fs.writeFileSync(proofPath,JSON.stringify(proof));
   const checked=go(qa,cli);assert.equal(checked.status,0,checked.stderr);assert.match(checked.stdout,/127\.0\.0\.1:22105/);
 });

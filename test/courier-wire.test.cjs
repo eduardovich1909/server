@@ -13,9 +13,9 @@ function bridge(){
   let time=10000,context={owner:'fixture-owner',characterId:'1'},queries=0,txs=0,job=null;
   const server=new Map(),client=new Map(),sent=[],blips=[],operations=[];
   const native={position:{...pickup},dimension:0,getHealth:()=>200,isDead:()=>false,isTypingInTextChat:false};
-  const actor={position:{...pickup},dimension:0,health:100,call:(name,args)=>client.get(name)?.(...args)};
-  const serverApi=installServer({events:{add:(name,fn)=>server.set(name,fn)}},{
-    route,now:()=>time,getContext:p=>p===actor?context:null,prepare:async()=>{},
+  const actor={id:1,position:{...pickup},dimension:0,health:100,call:(name,args)=>client.get(name)?.(...args)};
+  const serverApi=installServer({events:{add:(name,fn)=>server.set(name,fn)},players:{at:id=>id===actor.id?actor:null,exists:p=>p===actor}},{
+    route,now:()=>time,getIdentity:p=>p===actor?context:null,prepare:async()=>{},
     getStore:async()=>({connection:{query:async(sql,params)=>{
       assert.match(sql,/ch.owner_id=\$1 AND ch.id=\$2/);
       assert.deepEqual(params,['fixture-owner','1']);queries++;

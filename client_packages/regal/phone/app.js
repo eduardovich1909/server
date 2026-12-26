@@ -2,7 +2,7 @@
 (function(){
  const NS='regal:phoneUI:',$=id=>document.getElementById(id),phone=$('phone');let gen=null,retired=false,seq=0,state=null,timer=null,pending=false;
  const {parse,parseWorld,token,validDraft,contactKinds,messageKinds}=window.regalPhoneStateWire;
- let worldTimer=null;
+ let worldTimer=null,settings=null,settingsCount=0;
  const calendarMonths=Object.freeze(['ЯНВ','ФЕВ','МАР','АПР','МАЙ','ИЮН','ИЮЛ','АВГ','СЕН','ОКТ','НОЯ','ДЕК']);
  const weatherLabels=new Map([['clear','Ясно'],['cloudy','Облачно'],['overcast','Пасмурно'],['rain','Дождь'],['clearing','Проясняется'],['storm','Гроза'],['haze','Дымка'],['fog','Туман'],['snow','Снег'],['blizzard','Метель'],['changing','Смена погоды']]);
  function displayWorld(s){
@@ -76,10 +76,11 @@
   if(list||s.kind==='contactConfirm')timer=setTimeout(()=>{if(state===s)render({kind:'contactUnavailable',seq:s.seq});},s.remainingMs);
  }
  function fit(){phone.style.setProperty('--scale',String(Math.min(innerWidth/1920,innerHeight/1080)));}fit();window.addEventListener('resize',fit);
- function hide(){displayWorld({});clearTimeout(timer);phone.hidden=true;state=null;pending=false;retired=true;$('rows').replaceChildren();$('selected').replaceChildren();resetMessages();resetContacts();}
+ function closeSettings(){$('settings-range').hidden=true;$('settings-range').disabled=true;$('settings-track').setAttribute('aria-disabled','true');if(settings){const old=settings;settings=null;old.view.close(old.lease);}}
+ function hide(){closeSettings();$('screen').style.filter='';displayWorld({});clearTimeout(timer);phone.hidden=true;state=null;pending=false;retired=true;$('rows').replaceChildren();$('selected').replaceChildren();resetMessages();resetContacts();}
  function send(action,index){if(!gen||retired||!state||pending&&action!=='close'||!window.mp||typeof mp.trigger!=='function')return;try{pending=true;if(index===undefined)mp.trigger(NS+'action',gen,seq,action);else mp.trigger(NS+'action',gen,seq,action,index);}catch(_){hide();}}
  function card(v,i){const el=document.createElement(i===undefined?'div':'button');el.className='card';const thumb=document.createElement('span');thumb.className='thumb';thumb.textContent='—';const label=document.createElement('span');label.className='car-name';label.textContent=v?v.label:'Автомобиль';const owner=document.createElement('span');owner.className='ownership';owner.textContent=v?'Личный транспорт':'Принадлежность —';el.append(thumb,label,owner);if(i!==undefined){const ch=document.createElement('span');ch.className='chevron';ch.textContent='›';el.append(ch);el.addEventListener('click',()=>send('inspect',i));}return el;}
- function render(s){clearTimeout(timer);state=s;pending=false;phone.hidden=false;$('screen').classList.toggle('shell',s.kind==='home'||s.kind==='lock');$('lock').hidden=s.kind!=='lock';$('home').hidden=s.kind!=='home';$('garage').hidden=['lock','home','weather',...messageKinds,...contactKinds].includes(s.kind);$('weather-app').hidden=s.kind!=='weather';$('open-weather').disabled=s.weatherEnabled!==true;$('open-weather').setAttribute('aria-disabled',String(s.weatherEnabled!==true));$('open-weather').setAttribute('aria-label',s.weatherEnabled?'Погода':'Погода — недоступно');$('messages-app').hidden=!messageKinds.includes(s.kind);$('screen').classList.toggle('messages-screen',messageKinds.includes(s.kind)||contactKinds.includes(s.kind));$('contacts-app').hidden=!contactKinds.includes(s.kind);$('open-contacts').disabled=s.contactsEnabled!==true;$('open-contacts').setAttribute('aria-disabled',String(s.contactsEnabled!==true));$('open-contacts').setAttribute('aria-label',s.contactsEnabled?'Контакты':'Контакты — недоступно');resetContacts();$('open-messages').disabled=s.messagesEnabled!==true;$('open-messages').setAttribute('aria-disabled',String(s.messagesEnabled!==true));$('open-messages').setAttribute('aria-label',s.messagesEnabled?'Сообщения':'Сообщения — недоступно');resetMessages();$('home-button').disabled=['lock','contactPending','contactsLoading','contactConfirm','contactRecovery','dialoguePending','dialogueUnknown','routePending'].includes(s.kind);$('back').disabled=s.kind==='routePending';$('rows').replaceChildren();$('selected').replaceChildren();$('detail').hidden=true;$('garage-inline').hidden=false;$('route-status').hidden=true;$('message').hidden=true;$('retry').hidden=true;$('refresh').hidden=true;$('next').hidden=true;document.querySelector('.personal').classList.toggle('selected',s.kind==='list');
+ function render(s){closeSettings();clearTimeout(timer);state=s;pending=false;phone.hidden=false;$('screen').classList.toggle('shell',s.kind==='home'||s.kind==='lock');$('lock').hidden=s.kind!=='lock';$('home').hidden=s.kind!=='home';$('garage').hidden=['lock','home','weather',...messageKinds,...contactKinds].includes(s.kind);$('weather-app').hidden=s.kind!=='weather';$('open-settings').disabled=s.settingsEnabled!==true;$('open-settings').setAttribute('aria-disabled',String(s.settingsEnabled!==true));$('open-settings').setAttribute('aria-label',s.settingsEnabled?'Настройки':'Настройки — недоступно');$('open-weather').disabled=s.weatherEnabled!==true;$('open-weather').setAttribute('aria-disabled',String(s.weatherEnabled!==true));$('open-weather').setAttribute('aria-label',s.weatherEnabled?'Погода':'Погода — недоступно');$('messages-app').hidden=!messageKinds.includes(s.kind);$('screen').classList.toggle('messages-screen',messageKinds.includes(s.kind)||contactKinds.includes(s.kind));$('contacts-app').hidden=!contactKinds.includes(s.kind);$('open-contacts').disabled=s.contactsEnabled!==true;$('open-contacts').setAttribute('aria-disabled',String(s.contactsEnabled!==true));$('open-contacts').setAttribute('aria-label',s.contactsEnabled?'Контакты':'Контакты — недоступно');resetContacts();$('open-messages').disabled=s.messagesEnabled!==true;$('open-messages').setAttribute('aria-disabled',String(s.messagesEnabled!==true));$('open-messages').setAttribute('aria-label',s.messagesEnabled?'Сообщения':'Сообщения — недоступно');resetMessages();$('home-button').disabled=['lock','contactPending','contactsLoading','contactConfirm','contactRecovery','dialoguePending','dialogueUnknown','routePending'].includes(s.kind);$('back').disabled=s.kind==='routePending';$('rows').replaceChildren();$('selected').replaceChildren();$('detail').hidden=true;$('garage-inline').hidden=false;$('route-status').hidden=true;$('message').hidden=true;$('retry').hidden=true;$('refresh').hidden=true;$('next').hidden=true;document.querySelector('.personal').classList.toggle('selected',s.kind==='list');
   if(messageKinds.includes(s.kind)){renderMessages(s);return;}
   if(contactKinds.includes(s.kind)){renderContacts(s);return;}
   if(s.kind==='list'){if(s.vehicles.length){for(let i=0;i<s.vehicles.length;i++)$('rows').append(card(s.vehicles[i],i));}else message('Нет личного транспорта','Список получен. Личные автомобили не найдены.',false);$('refresh').hidden=false;$('next').hidden=!s.hasMore;}
@@ -95,11 +96,40 @@
    mp.events.add(NS+'bind',g=>{if(!gen&&!retired&&token(g)){gen=g;seq=0;}});
    mp.events.add(NS+'state',(g,raw)=>{if(retired||g!==gen||!gen)return;const s=parse(raw);if(!s){hide();return;}if(s.seq<=seq)return;seq=s.seq;render(s);});
    mp.events.add(NS+'world',(g,raw)=>{if(retired||g!==gen||!state)return;displayWorld(parseWorld(raw)||{});});
+   // Frames require the explicit current QA Home capability and exact owning channel. Outgoing CEF Settings events are untrusted hints only.
+   mp.events.add(NS+'settingsFrame',(g,homeSeq,id,raw)=>{
+    if(retired||g!==gen||!state||state.kind!=='home'||state.settingsEnabled!==true||seq!==homeSeq||!Number.isSafeInteger(id)||id<1)return;
+    const v=window.regalPhoneSettingsView.parseSettings(raw);if(!v)return;
+    if(!settings){
+     if(id<=settingsCount||v.seq!==1)return;
+     const lease={},entry={id,lease,view:null};settings=entry;settingsCount=id;
+     entry.view=window.regalPhoneSettingsView.createSettingsView({accepted:true,lease,document,current:l=>!retired&&settings===entry&&l===lease&&gen===g&&seq===homeSeq});
+     if(!entry.view){settings=null;return;}
+    }
+    if(settings.id!==id)return;
+    if(!settings.view.present(settings.lease,raw)){if(!settings.view.pulse(settings.lease)){closeSettings();$('screen').style.filter='';render(state);}return;}
+    pending=false;settings.revision=v.seq;settings.kind=v.kind;
+    const qa=state.settingsEnabled===true;
+    $('settings-back').disabled=!qa;$('settings-back').setAttribute('aria-label',qa?'Назад':'Назад — недоступно');
+    const range=$('settings-range');range.hidden=!qa||v.kind!=='ready';range.disabled=range.hidden;$('settings-track').setAttribute('aria-disabled',String(range.disabled));if('brightness' in v)range.value=String(v.brightness);
+    $('home').hidden=true;$('home-button').disabled=true;$('screen').classList.toggle('shell',false);
+    // Only confirmed local readback changes the phone screen, not GTA, HUD or the game world.
+    if(v.kind==='ready')$('screen').style.filter=window.regalPhoneBrightness.brightnessCss(v.brightness);
+    else if(v.kind==='unknown'||v.kind==='unavailable')$('screen').style.filter='';
+   });
+   mp.events.add(NS+'settingsClose',(g,homeSeq,id)=>{if(!retired&&g===gen&&seq===homeSeq&&settings?.id===id){closeSettings();render(state);}});
    mp.events.add(NS+'hide',g=>{if(gen&&g===gen)hide();});
  }
  $('open-contacts').addEventListener('click',()=>send('contacts'));$('contacts-back').addEventListener('click',()=>send('back'));$('contacts-plus').addEventListener('click',()=>send('contactNoTarget'));$('contacts-search').addEventListener('input',()=>{if(state?.kind==='contacts'&&!pending)contactRows(state,$('contacts-search').value);});
  $('contact-main-action').addEventListener('click',()=>send(state.kind==='contactNoTarget'?'contactDone':'contactRefresh'));$('contact-sheet-primary').addEventListener('click',()=>send(state.kind==='contactConfirm'?'contactApply':'contactRefresh'));$('contact-sheet-cancel').addEventListener('click',()=>send('contactCancel'));
  $('open-messages').addEventListener('click',()=>send('messages'));$('open-compose').addEventListener('click',()=>send('compose'));$('compose-back').addEventListener('click',()=>send('back'));$('dialogue-refresh').addEventListener('click',()=>send('dialogueRefresh'));$('message-input').addEventListener('input',updateSend);$('message-send').addEventListener('click',()=>{if(readyToSend()){const text=$('message-input').value;$('message-input').disabled=true;$('message-send').disabled=true;send('sendMessage',text);}});for(const id of ['messages-back','dialogue-back'])$(id).addEventListener('click',()=>send('back'));$('messages-refresh').addEventListener('click',()=>send('messagesRefresh'));$('messages-more').addEventListener('click',()=>send(state.kind==='dialogue'?'olderMessages':'olderThreads'));
+ function settingsHint(name,...args){
+  if(retired||!state?.settingsEnabled||!settings||!window.mp||typeof mp.trigger!=='function')return;
+  try{mp.trigger(NS+'action',gen,seq,name,settings.id,...args);}catch(_){hide();}
+ }
+ $('open-settings').addEventListener('click',()=>send('settings'));
+ $('settings-back').addEventListener('click',()=>settingsHint('settingsClose'));
+ $('settings-range').addEventListener('change',()=>{if(settings?.kind==='ready'&&!$('settings-range').disabled)settingsHint('settingsHint',settings.revision,Number($('settings-range').value));});
  $('open-weather').addEventListener('click',()=>send('weather'));$('weather-back').addEventListener('click',()=>send('back'));
  $('unlock').addEventListener('click',()=>send('unlock'));$('open-garage').addEventListener('click',()=>send('garage'));$('back').addEventListener('click',()=>send('back'));$('home-button').addEventListener('click',()=>send('home'));for(const id of ['refresh','retry','refresh-detail','route-status-refresh'])$(id).addEventListener('click',()=>send('refresh'));$('close-detail').addEventListener('click',()=>send('back'));$('next').addEventListener('click',()=>send('next'));document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();send('close');}});
 })();

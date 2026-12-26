@@ -145,6 +145,19 @@ with sync_playwright() as pw:
         settings_fixture(3,'unknown');assert p.locator('#settings-value').inner_text()=='—';assert p.locator('#settings-fill').is_hidden();assert p.locator('#settings-ready-thumb').is_hidden();assert p.locator('#settings-pending-thumb').is_hidden();shot('settings-unknown')
         assert p.evaluate('sent.length')==sent_count and p.locator('#screen').evaluate('e=>getComputedStyle(e).filter')=='none'
         p.evaluate('settingsCurrent=false;settingsView.pulse(settingsLease)');assert p.locator('#settings-app').is_hidden()
+        # Actual CEF handler path with synthetic opt-in: ordinary frame is inert, input emits only hint.
+        def settings_frame(channel, frame_seq, kind, **data):
+            p.evaluate("([g,s,id,d])=>handlers['regal:phoneUI:settingsFrame'](g,s,id,JSON.stringify(d))",[GEN,seq,channel,{'seq':frame_seq,'kind':kind,**data}])
+        draw('home');settings_frame(1,1,'ready',brightness=50);assert p.locator('#settings-app').is_hidden();assert p.locator('#screen').evaluate('e=>getComputedStyle(e).filter')=='none'
+        draw('home',settingsEnabled=True);assert p.locator('#open-settings').is_enabled();p.locator('#open-settings').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'settings']
+        settings_frame(1,1,'ready',brightness=100);fit();assert p.locator('#settings-range').is_enabled() and p.locator('#settings-range').is_visible();assert p.locator('#settings-value').inner_text()=='100%';shot('qa-settings-ready')
+        p.locator('#settings-range').focus();p.locator('#settings-range').press('Home');assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'settingsHint',1,1,50]
+        assert p.locator('#settings-value').inner_text()=='100%' and p.locator('#screen').evaluate('e=>e.style.filter')=='brightness(1)'
+        settings_frame(1,2,'pending',brightness=50);assert p.locator('#settings-range').is_disabled();assert p.locator('#screen').evaluate('e=>e.style.filter')=='brightness(1)';shot('qa-settings-pending')
+        settings_frame(1,3,'ready',brightness=50);assert p.locator('#screen').evaluate('e=>e.style.filter')=='brightness(0.5)';assert p.locator('#phone').evaluate('e=>e.style.filter')=='';shot('qa-settings-observed')
+        settings_frame(1,4,'unknown');assert p.locator('#settings-value').inner_text()=='—' and p.locator('#screen').evaluate('e=>e.style.filter')=='';shot('qa-settings-unknown')
+        p.locator('#settings-back').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'settingsClose',1]
+        p.evaluate("([g,s])=>handlers['regal:phoneUI:settingsClose'](g,s,1)",[GEN,seq]);assert p.locator('#home').is_visible() and p.locator('#settings-app').is_hidden()
         p.evaluate("g=>handlers['regal:phoneUI:hide'](g)",GEN);assert p.locator('#phone').is_hidden();assert not errors,errors;p.close()
     br.close()
 print('phone matrix OK:',OUT)

@@ -202,3 +202,39 @@ test('Arrow Up preview observes actual world native clock/weather/calendar, refr
  unavailable=true;now+=1000;events.get('render')();assert.deepEqual(JSON.parse(latest()[2]),{});
  assert.equal(remote.length,1);action(g,3,'back');assert.equal(screen().kind,'home');action(g,4,'weather');assert.equal(screen().kind,'weather');action(g,5,'home');assert.equal(screen().kind,'home');action(g,6,'close');const count=frames.length;now+=1000;events.get('render')();assert.equal(frames.length,count);
 });
+
+test('closed QA Settings proof and native explicit confirmation gate device-local brightness, no CEF write or new network',()=>{
+ const events=new Map(),keys=new Map(),frames=[],remote=[],modals=new Set();let now=1000,locked=false,armed=null,flushes=0;
+ const storage={data:{},flush(){flushes++;}},cursor={visible:false,show:(_,v)=>{cursor.visible=v;}},browser={inputEnabled:false,mouseInputEnabled:false,call:(...x)=>frames.push(x),destroy(){this.destroyed=true;}};
+ const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remote.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor},storage,browsers:{new:()=>browser}};
+ require('../client_packages/regal/phone/preview-client')(mp,{settingsQaAccepted:true,nativeConfirm:{arm:(request,confirm)=>{armed={request,confirm};return ()=>{};}},focusMenu:(n,o)=>{if(o){modals.add(n);locked=true;}else modals.delete(n);},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ const g='a'.repeat(32),action=events.get(UI+'action'),screen=()=>JSON.parse(frames.filter(x=>x[0]===UI+'state').at(-1)[2]);
+ keys.get(0x26)();events.get(NS+'opened')(remote[0][1],g,'qa-settings-v1');events.get('browserDomReady')(browser);action(g,1,'unlock');
+ assert.equal(screen().settingsEnabled,true);
+ action(g,2,'settings');const frame=frames.filter(x=>x[0]===UI+'settingsFrame').at(-1);assert.ok(frame);const id=frame[3];
+ action(g,2,'settingsHint',id,1,75);assert.equal(flushes,0);assert.equal(armed.request.brightness,75);
+ action(g,2,'settingsHint',id,1,50);assert.equal(armed.request.brightness,75);assert.equal(flushes,0);
+ armed.confirm();assert.equal(flushes,1);assert.equal(storage.data.regalPhoneAppearanceV1.brightness,75);armed.confirm();assert.equal(flushes,1);
+ now+=1000;action(g,2,'settingsHint',id,3,80);assert.equal(armed.request.brightness,80);const old=armed.confirm;
+ action(g,2,'settingsClose',id);old();assert.equal(flushes,1);assert.equal(remote.length,1);
+});
+
+test('QA capability is emitted only for explicitly accepted dedicated allowlisted QA session',()=>{
+ const qa={REGAL_AUTH_ENABLED:'1',REGAL_QA_PHONE_PREVIEW_ENABLED:'1',REGAL_QA_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_qa',REGAL_QA_DIAGNOSTICS_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7',REGAL_QA_BUILD_SHA:'a'.repeat(40),REGAL_QA_RESOURCE_DIGEST:'b'.repeat(64),REGAL_QA_BOOT_ID:'c'.repeat(32)},qaConfig={bind:'127.0.0.1',announce:false,port:22105};
+ for(const [env0,config0,accepted,owner,expected] of [[qa,qaConfig,true,'account:7',true],[qa,qaConfig,false,'account:7',false],[qa,qaConfig,true,'account:8',false],[env,config,true,'account:7',false]]){
+  const events=new Map(),out=[],scope={owner,characterId:'1'},player={id:1,health:100,call:(n,args)=>out.push(args)},mp={events:{add:(n,f)=>events.set(n,f)},players:{at:()=>player,exists:()=>true}};
+  require('../packages/rp/phone/preview-session').install(mp,{env:env0,config:config0,settingsQaAccepted:accepted,getIdentity:()=>scope,getStore(){assert.fail('settings must not query DB');},now:()=>1000});
+  events.get(NS+'open')(player,'abc');assert.equal(out.some(x=>x.includes('qa-settings-v1')),expected);
+ }
+});
+
+test('ordinary profile true or missing native confirmation adapter cannot enable QA Settings',()=>{
+ for(const [marker,withAdapter] of [[false,true],[true,false]]){
+  const events=new Map(),keys=new Map(),frames=[],remote=[],modals=new Set();let locked=false;
+  const cursor={visible:false,show:(_,v)=>{cursor.visible=v;}},browser={inputEnabled:false,mouseInputEnabled:false,call:(...x)=>frames.push(x),destroy(){}};
+  const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remote.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor},storage:{data:{},flush(){assert.fail('must not write');}},browsers:{new:()=>browser}};
+  require('../client_packages/regal/phone/preview-client')(mp,{settingsQaAccepted:true,...(withAdapter?{nativeConfirm:{arm(){assert.fail('must not arm');}}}:{}),focusMenu:(n,o)=>{if(o){modals.add(n);locked=true;}else modals.delete(n);},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>1000});
+  const g='a'.repeat(32);events.get(NS+'profile')(true);keys.get(0x26)();events.get(NS+'opened')(remote[0][1],g,...(marker?['qa-settings-v1']:[]));events.get('browserDomReady')(browser);events.get(UI+'action')(g,1,'unlock');events.get(UI+'action')(g,2,'settings');
+  assert.deepEqual(JSON.parse(frames.filter(x=>x[0]===UI+'state').at(-1)[2]),{kind:'home',weatherEnabled:true,seq:2});assert.equal(frames.some(x=>x[0]===UI+'settingsFrame'),false);
+ }
+});

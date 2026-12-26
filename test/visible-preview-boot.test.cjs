@@ -4,12 +4,13 @@ const {PGlite}=require('@electric-sql/pglite'),{Store,migrate}=require('../packa
 const root=path.join(__dirname,'../packages/rp'),NS='regal:phonePreview:',UI='regal:phoneUI:';
 const env={REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_test',REGAL_OWNED_CARS_READ_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_CASH_HUD_ENABLED:'1'};
 const config={bind:'127.0.0.1',announce:false,port:22005};
-function boot(e,conf,store,identity='alice'){
+function boot(e,conf,store,identity='alice',poolSupported=true){
  const events=new Map(),commands=new Map(),output=[],chat=[],remote=[],clientEvents=new Map(),keys=new Map(),browsers=[],waypoints=[],connections=[];let now=100000;
  class Clock extends Date{static now(){return now;}}
  const emit=(n,...a)=>{for(const f of clientEvents.get(n)||[])f(...a);};
  const player={id:1,rgscId:'6062',health:100,dimension:0,position:{x:0,y:0,z:30},vehicle:null,spawn(){},outputChatBox:s=>chat.push(s),call:(n,a)=>{output.push([n,...a]);emit(n,...a);}};
  const mp={events:{add(n,f){events.set(n,[...(events.get(n)||[]),f]);},addCommand(n,f){commands.set(n,f);}},players:{exists:p=>p===player,at:id=>id===1?player:null},Vector3:class{},joaat:()=>101};
+ if(!poolSupported)delete mp.players.at;
  vm.runInNewContext(fs.readFileSync(path.join(root,'index.js'),'utf8'),{mp,process:{env:e},Date:Clock,console:{warn(){},error(){}},require:k=>{
   if(k==='fs')return {readFileSync:()=>JSON.stringify(conf)};if(k==='path')return path;
   if(k==='./characters/database')return {connect:(...args)=>{assert.ok(store,'boot must not query DB');connections.push(args);return {store:async()=>store};}};
@@ -152,4 +153,32 @@ test('actual selected spawn projects saved backpack from correlated inventory re
  assert.equal(ui.backpackVisual,undefined);prop.assertAttached();
  assert.deepEqual(await movement.snapshot(c,'alice',id,false,true),saved);
  assert.equal(b.events.has('regal:backpackVisual:state'),false);
+});
+
+test('QA nearby preview boot is explicit, never registers ground writes, and missing native pool falls back',()=>{
+ const preview={...qaEnv,REGAL_QA_GROUND_ENABLED:'0',REGAL_QA_GROUND_PREVIEW_ENABLED:'1'};
+ const prefix='regal:inventory:';
+ for(const [e,c,pool,wanted] of [[preview,qaConfig,true,true],[preview,qaConfig,false,false],[{...preview,REGAL_QA_GROUND_ENABLED:'1'},qaConfig,true,false],[{...preview,REGAL_QA_GROUND_PREVIEW_ENABLED:'0'},qaConfig,true,false],[{...preview,REGAL_QA_BOOT_ID:'bad'},qaConfig,true,false],[preview,{...qaConfig,announce:true},true,false],[{...env,REGAL_INVENTORY_ENABLED:'1',REGAL_QA_GROUND_PREVIEW_ENABLED:'1'},config,true,false]]){
+  const b=boot(e,c,null,'account:7',pool);
+  assert.equal(b.events.has(prefix+'requestOpen'),true);
+  assert.equal(b.events.has(prefix+'close'),wanted);
+  for(const name of ['groundDrop','groundPick'])assert.equal(b.events.has(prefix+name),false);
+  assert.deepEqual(b.connections,[]);
+ }
+});
+
+test('QA preview open is issued only to the exact authenticated selected allowlisted owner',async()=>{
+ const preview={...qaEnv,REGAL_QA_GROUND_ENABLED:'0',REGAL_QA_GROUND_PREVIEW_ENABLED:'1',REGAL_QA_CASH_HUD_ENABLED:'0',REGAL_QA_PHONE_PREVIEW_ENABLED:'0'};
+ const name='regal:inventory:open', character={id:'12',firstName:'Анна',lastName:'Зорина'};
+ for(const owner of ['account:7','account:8']){
+  const store={list:async value=>{assert.equal(value,owner);return [character];},select:async(value,id)=>{assert.equal(value,owner);assert.equal(id,character.id);return character;},connection:{query:()=>assert.fail('open must not query or migrate inventory')}};
+  const b=boot(preview,qaConfig,store,owner);
+  await b.fire('regal:inventory:requestOpen');assert.equal(b.output.some(x=>x[0]===name),false);
+  await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture','fixture-pass-123');
+  await b.fire('regal:inventory:requestOpen');assert.equal(b.output.some(x=>x[0]===name),false);
+  await b.fire('regal:characters:select','select',character.id);
+  await b.fire('regal:inventory:requestOpen');
+  assert.deepEqual(b.output.filter(x=>x[0]===name),[owner==='account:7'?[name,'preview']:[name]]);
+  assert.ok(b.connections.length>0&&b.connections.every(x=>x[0]===preview.REGAL_QA_DATABASE_URL&&x[2]===true));
+ }
 });

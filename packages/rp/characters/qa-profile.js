@@ -16,7 +16,7 @@ function runtimeEnv(source,qa) {
   if(!qa) {
     // Windows environment names are case-insensitive. Remove every casing of
     // precisely the isolated QA keys without changing other ordinary flags.
-    const qaOnly=/^REGAL_QA_(?:DATABASE_URL|DIAGNOSTICS_ENABLED|DIAGNOSTICS_ACCOUNT_IDS|BUILD_SHA|RESOURCE_DIGEST|BOOT_ID|CASH_HUD_ENABLED|PHONE_PREVIEW_ENABLED|GROUND_ENABLED)$/i;
+    const qaOnly=/^REGAL_QA_(?:DATABASE_URL|DIAGNOSTICS_ENABLED|DIAGNOSTICS_ACCOUNT_IDS|BUILD_SHA|RESOURCE_DIGEST|BOOT_ID|CASH_HUD_ENABLED|PHONE_PREVIEW_ENABLED|GROUND_ENABLED|GROUND_PREVIEW_ENABLED)$/i;
     for(const key of Object.keys(env))if(qaOnly.test(key))delete env[key];
     return env;
   }

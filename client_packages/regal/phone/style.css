@@ -43,3 +43,5 @@
 .settings-other{position:absolute;left:18px;top:340px;width:354px;height:184px;border:1px solid var(--line);border-radius:13px;background:var(--panel);padding:0 13px}
 .settings-other>div{display:flex;justify-content:space-between;align-items:center;height:44px;border-bottom:1px solid var(--line);font-size:14px;color:#a3a4ae;font-weight:500}
 .settings-other>div:last-child{border-bottom:0}.settings-other>div span:last-child{font-size:13px;font-weight:400}
+
+#settings-range{position:absolute;left:0;top:-12px;width:320px;height:30px;margin:0;opacity:0;cursor:pointer;z-index:2}#settings-app:focus-within #settings-track:focus-within{outline:2px solid #f6f6f8;outline-offset:5px}

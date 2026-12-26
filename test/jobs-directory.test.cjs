@@ -62,10 +62,10 @@ test('road capability follows the embedded directory opt-in and is off by defaul
 });
 test('installed trial courier exposes exact configured pickup only through fallback read-only listing',()=>{
  const {install:installCourier}=require('../packages/rp/jobs/session'),{installTrialListing}=require('../packages/rp/jobs/directory');
- const events=new Map(),out=[],p={health:100,dimension:0,call:(...a)=>out.push(a)};let context=null;
- const mp={events:{add:(n,f)=>{if(n==='regal:jobs:request')assert.equal(events.has(n),false);events.set(n,f);}}};
+ const events=new Map(),out=[],p={id:1,health:100,dimension:0,call:(...a)=>out.push(a)};let context=null;
+ const mp={events:{add:(n,f)=>{if(n==='regal:jobs:request')assert.equal(events.has(n),false);events.set(n,f);}},players:{at:id=>id===p.id?p:null,exists:q=>q===p}};
  const route={id:'fixture',pickup:{x:7,y:8,z:9,dimension:0},dropoff:{x:101,y:8,z:9,dimension:0},reward:'250',minSeconds:90,maxSeconds:2700};
- const getContext=q=>q===p?context:null,courier=installCourier(mp,{route,getStore:()=>{throw Error('must not read DB');},getContext});
+ const getContext=q=>q===p?context:null,courier=installCourier(mp,{route,getStore:()=>{throw Error('must not read DB');},getIdentity:getContext});
  const directory=installTrialListing(mp,{courier,getContext,now:()=>1000});directory.announce(p);events.get('regal:jobs:request')(p,'one');assert.equal(out.length,0);
  context={owner:'fixture',characterId:'1'};directory.announce(p);assert.deepEqual(out.pop(),['regal:jobs:available',[]]);
  events.get('regal:jobs:request')(p,'two');assert.deepEqual(JSON.parse(out[0][1][1]),{status:'ready',jobs:[{id:'trial-courier',pickup:route.pickup}]});

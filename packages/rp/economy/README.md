@@ -505,3 +505,67 @@ admission proof. Actual E is still uninstalled and must independently
 obtain a fresh server admission. Test:
 `node --test test/fleeca-availability-client.test.cjs` (native doubles,
 including the actual closed client owner, no GTA).
+
+### Closed site preflight and owned NPC registry
+`fleeca-site-profile.js::createSiteProfile({locations,reservations})` reuses
+the existing branch/ATM geometry normalizer. Strict branch records add
+`npc:{role:"bank-clerk",model,heading}`; ATM records have no NPC. Every
+point is explicit `{x,y,z,dimension}`, radius explicit, heading [0,360),
+model an explicit canonical native model name. No real values are supplied.
+Reservations are explicit trusted existing interaction spheres
+`{id,point,radius}`; unique IDs and dimension-aware touching/overlap
+with bank sites are denied. The owning preflight must build the complete
+reservation list from actual installed systems; an explicit empty list
+does not prove the world has no other interaction. Config is deep-copied
+and immutable; validation is not native acceptance.
+
+`createOwnedRegistry({profile,nativeAccepted:true,adapter,readGameTime})`
+accepts only the exact locally validated profile, explicit native
+acceptance and injected audited game clock. The trusted adapter provides
+`snapshot()` (complete current native ped pool, max 4096), `at(id)`,
+`exists(entity)`, `resolveModel(name)` (actual native hash),
+`createNpc(plan)` (new owned entity only; must itself roll back any
+partial failure before returning), `observeNpc(entity)` (actual position,
+dimension, modelHash, heading), `destroyNpc(entity)`. No actual native
+adapter is registered. The registry pre-resolves models, captures the
+pool before each creation, rejects existing/duplicate native identity,
+observes exact entity/model/heading/dimension/radius and rolls back
+already proven owned entities on failure. It cannot adopt or destroy a
+foreign replacement. A lost/mismatched observed NPC is permanently
+unavailable until a fresh registry is deliberately created; failed
+cleanup quarantines that adapter rather than retrying spawn. Exact owned
+cleanup can be retried with `dispose()` when a registry was successfully
+returned; ambiguous factory failure requires operator inspection.
+`locations`, `getBranchNpc(siteId)` and `readGameTime()` are direct
+trusted inputs for the closed availability/read bridge. No DB, financial
+authority, boot, QA setting or player-facing entry is added. Native
+acceptance still requires actual approved sites, world models, clock and
+QA. Lightweight regression:
+`node --test test/fleeca-site-profile.test.cjs test/fleeca-access.test.cjs`.
+
+### Private QA-only acceptance probe (no gameplay entry)
+`fleeca-qa-probe.js::preflight(env,config,proof)` reuses the existing QA
+diagnostic profile validator with stricter unique supported account IDs,
+exact externally supplied wrapper SHA/resource digest/boot ID comparison,
+dedicated loopback `regal_qa` and no ordinary database environment.
+This is a pure comparison of trusted wrapper-reported values, not
+attestation of installed resources or native execution. It forwards no
+environment and does not add a QA feature flag.
+
+`createQaFleecaProbe(mp,{env,config,proof,qaAccepted:true,registry,player,
+getSelectedIdentity,acquireFocus,getFocusLease,releaseFocus})` consumes
+only an existing active exact owned registry, never creates or disposes
+one. It binds a single chosen allowlisted actual selected actor and uses
+the existing branch gate and exact native player/ped pool checks.
+`availability()` is a boolean branch observation, `open()` returns a
+private frozen empty acceptance handle or null, `current(handle)`
+rechecks the selected reference/site/NPC/clock/focus, and
+`close(handle)` releases only its exact focus, never a replacement.
+The trusted caller must continuously recheck and close on actual native
+transitions, and call `dispose()` on teardown. A changed chosen identity
+cannot resurrect the probe; focus leases must be stable unique references
+from their actual owner. This probe registers no event, remote, timer, E
+binding, CEF, spawn, DB read/write, payment or boot; existing ordinary
+Fleeca gates still deny QA. A fixture acceptance handle is **not** real
+account data or GTA/native acceptance. Lightweight regression:
+`node --test test/fleeca-qa-probe.test.cjs`.

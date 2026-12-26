@@ -7,7 +7,7 @@ const test=require('node:test');
 const entry=fs.readFileSync(path.join(__dirname,'../packages/rp/index.js'),'utf8');
 function launch(env,config) {
   const commands=new Map(),event=new Map(),chat=[],transport=[];
-  const player={id:5,rgscId:'70101',spawn(){},outputChatBox:s=>chat.push(s),call:(name,args)=>transport.push([name,args])};
+  const player={id:5,health:100,rgscId:'70101',spawn(){},outputChatBox:s=>chat.push(s),call:(name,args)=>transport.push([name,args])};
   let time=0;
   const store={select:async(owner,id)=>({id,firstName:'Анна',lastName:'Север'})};
   const mocks={
@@ -19,7 +19,7 @@ function launch(env,config) {
   const mp={events:{
     add(k,f){event.set(k,[...(event.get(k)||[]),f]);},
     addCommand(k,f){assert.equal(commands.has(k),false,'one command handler per command');commands.set(k,f);}
-  },joaat:()=>1,Vector3:class {}};
+  },players:{at:id=>id===player.id?player:null,exists:p=>p===player},joaat:()=>1,Vector3:class {}};
   vm.runInNewContext(entry,{mp,console,process:{env},Date:{now:()=>time},
     require:k=>mocks[k]??require('../packages/rp/'+k)});
   return {commands,chat,transport,event,tick(ms){time+=ms;},

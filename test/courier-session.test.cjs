@@ -15,9 +15,9 @@ const conf={bind:'127.0.0.1',announce:false};
 function fixture(getStore,ctx,prepare=prepareCourier,activeRoute=route){
   let time=0,context=ctx;
   const events=new Map(),outputs=[];
-  const p={health:100,position:{...activeRoute.pickup},dimension:0,call:(name,args)=>outputs.push([name,...args])};
+  const p={id:1,health:100,position:{...activeRoute.pickup},dimension:0,call:(name,args)=>outputs.push([name,...args])};
   const getContext=actor=>actor===p?context:null;
-  const api=install({events:{add:(name,fn)=>events.set(name,fn)}},{route:activeRoute,getStore,getContext,now:()=>time,prepare});
+  const api=install({events:{add:(name,fn)=>events.set(name,fn)},players:{at:id=>id===p.id?p:null,exists:q=>q===p}},{route:activeRoute,getStore,getIdentity:getContext,now:()=>time,prepare});
   return {events,outputs,p,api,select:v=>context=v,advance:()=>time+=1001,
     last:()=>{const [event,request,payload]=outputs.at(-1);assert.equal(event,NS+'result');return {request,...JSON.parse(payload)};}};
 }
@@ -136,4 +136,42 @@ test('manifest enables courier trial on closed build; boot only registers on ver
   assert.deepEqual(boot(env,conf),{installed:1,warnings:0});
   assert.deepEqual(boot({...env,REGAL_COURIER_ENABLED:'0'},conf),{installed:0,warnings:0});
   assert.deepEqual(boot(env,{...conf,announce:true}),{installed:0,warnings:1});
+});
+test('trial payout rolls back cash and job when actual native player leaves during cash SQL, then exact replay pays once',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());
+ let f,arm=false;
+ const c={query:(...a)=>db.query(...a),tx:fn=>db.transaction(tx=>fn({query:async(...a)=>{
+  const r=await tx.query(...a);
+  if(arm&&typeof a[0]==='string'&&a[0].startsWith('INSERT INTO regal_cash_ledger')){arm=false;f.p.position={...route.pickup};}
+  return r;
+ }}))};
+ await prepareCourier(c);const store=new Store(c),a=await store.create('alice','stale','Анна','Север');
+ f=fixture(async()=>store,Object.freeze({owner:'alice',characterId:a.id}));
+ await f.events.get(NS+'start')(f.p,'start');const job=f.last().job;
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ f.p.position={...route.dropoff};f.advance();arm=true;
+ await f.events.get(NS+'finish')(f.p,'late',job.jobId);
+ assert.equal(await readCash(c,'alice',a.id),'0');
+ assert.equal((await c.query('SELECT state FROM regal_courier_jobs WHERE job_id=$1',[job.jobId])).rows[0].state,'active');
+ f.p.position={...route.dropoff};f.advance();await f.events.get(NS+'finish')(f.p,'actual',job.jobId);
+ assert.equal(f.last().code,'paid');assert.equal(await readCash(c,'alice',a.id),'250');
+ f.p.position={...route.pickup};f.advance();await f.events.get(NS+'finish')(f.p,'replay',job.jobId);
+ assert.equal(f.last().code,'replayed');assert.equal(await readCash(c,'alice',a.id),'250');
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,1);
+});
+test('same scalar selected identity replaced while waiting for sync cannot disclose old context',async()=>{
+ let release,queries=0;
+ const a=Object.freeze({owner:'alice',characterId:'1'}),f=fixture(()=>new Promise(r=>release=r),a,async()=>{});
+ const pending=f.events.get(NS+'sync')(f.p,'old');while(!release)await Promise.resolve();
+ f.select(Object.freeze({...a}));release({connection:{query:async()=>{queries++;return {rows:[]};}}});await pending;
+ assert.equal(queries,0);assert.deepEqual(f.outputs,[]);
+});
+test('native actor rekey or lifecycle event while waiting revokes old request before DB read',async()=>{
+ for(const revoke of [f=>{f.p.id=9;},f=>f.events.get('playerDeath')(f.p),f=>f.events.get('playerStartEnterVehicle')(f.p)]){
+  let release,queries=0;
+  const f=fixture(()=>new Promise(r=>release=r),Object.freeze({owner:'alice',characterId:'1'}),async()=>{});
+  const pending=f.events.get(NS+'sync')(f.p,'old');while(!release)await Promise.resolve();
+  revoke(f);release({connection:{query:async()=>{queries++;return {rows:[]};}}});await pending;
+  assert.equal(queries,0);assert.deepEqual(f.outputs,[]);
+ }
 });

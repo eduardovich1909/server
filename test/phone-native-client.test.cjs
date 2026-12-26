@@ -94,7 +94,7 @@ function cefFixture(){
  sandbox.window=sandbox;vm.createContext(sandbox);
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
- return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,hidden:id=>get(id).hidden,disabled:id=>get(id).disabled,click:id=>get(id).onclick(),expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,filter:id=>get(id).style.filter,hidden:id=>get(id).hidden,disabled:id=>get(id).disabled,click:id=>get(id).onclick(),change:(id,v)=>{get(id).value=v;get(id).onchange();},expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
 }
 test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
  const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false},{kind:'home',weatherEnabled:false},{kind:'weather',temperature:20}];
@@ -190,4 +190,61 @@ test('actual Weather CEF opens only via home capability, displays independent fi
  cef.call(NS+'world',G,JSON.stringify({date:'27.12.2013',weather:'rain'}));assert.equal(cef.text('weather-condition'),'Дождь');assert.equal(cef.text('weather-time'),'—:—');assert.equal(cef.text('weather-date'),'27.12.2013');
  cef.expireWorld();assert.equal(cef.text('weather-date'),'Дата неизвестна');assert.equal(cef.text('weather-condition'),'Погода недоступна');
  cef.click('weather-back');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,3,'back']);send('home',4,{weatherEnabled:true});assert.equal(cef.hidden('weather-app'),true);
+});
+
+test('accepted Settings binding uses actual native lease and readback, no false storage acknowledgement or foreign actions',()=>{
+ const {createSettingsBinding}=require('../client_packages/regal/phone/settings-binding');
+ const f=fixture(),ui=f.make({settingsAccepted:true}),a=ui.open(),cef=cefFixture();ui.browserDomReady(a.endpoint);
+ const call=a.endpoint.call;a.endpoint.call=function(...args){call.apply(this,args);cef.call(...args);};
+ ui.deliver(a.lease,a.endpoint,NS+'bind',G);ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":1,"settingsEnabled":true}');
+ let flushes=0;const storage={data:{},flush(){flushes++;}};
+ assert.equal(createSettingsBinding({accepted:false,owner:ui,storage,lease:a.lease,endpoint:a.endpoint,generation:G,seq:1}),null);
+ const binding=createSettingsBinding({accepted:true,owner:ui,storage,lease:a.lease,endpoint:a.endpoint,generation:G,seq:1});
+ assert.ok(binding);assert.equal(cef.text('settings-value'),'100%');
+ assert.equal(binding.change({},a.endpoint,1,75),false);assert.equal(binding.change(a.lease,{},1,75),false);assert.equal(binding.change(a.lease,a.endpoint,2,75),false);
+ assert.deepEqual(binding.change(a.lease,a.endpoint,1,75),{status:'observed',brightness:75});
+ assert.equal(flushes,1);assert.equal(cef.text('settings-value'),'75%');assert.equal(cef.filter('screen'),'brightness(0.75)');assert.equal(cef.filter('phone'),undefined);
+ assert.equal(binding.change(a.lease,a.endpoint,1,75),false);
+ f.focusMenu('inventory',true);assert.equal(binding.change(a.lease,a.endpoint,3,80),false);assert.equal(flushes,1);assert.equal(f.cursor.visible,true);
+});
+
+
+test('Settings channel defaults closed, unknown flush blocks repeats and stale channel cannot close replacement',()=>{
+ const {createSettingsBinding}=require('../client_packages/regal/phone/settings-binding');
+ const f0=fixture(),off=f0.make(),o=off.open();off.browserDomReady(o.endpoint);off.deliver(o.lease,o.endpoint,NS+'bind',G);off.deliver(o.lease,o.endpoint,NS+'state',G,'{"kind":"home","seq":1}');
+ assert.equal(createSettingsBinding({accepted:true,owner:off,storage:{data:{},flush(){assert.fail('disabled');}},lease:o.lease,endpoint:o.endpoint,generation:G,seq:1}),null);
+ const f=fixture(),ui=f.make({settingsAccepted:true}),a=ui.open(),cef=cefFixture();ui.browserDomReady(a.endpoint);
+ const call=a.endpoint.call;a.endpoint.call=function(...args){call.apply(this,args);cef.call(...args);};
+ ui.deliver(a.lease,a.endpoint,NS+'bind',G);ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":1,"settingsEnabled":true}');
+ let flushes=0;const storage={data:{},flush(){flushes++;throw Error('do not expose');}};
+ const binding=createSettingsBinding({accepted:true,owner:ui,storage,lease:a.lease,endpoint:a.endpoint,generation:G,seq:1});
+ assert.deepEqual(binding.change(a.lease,a.endpoint,1,60),{status:'unknown'});
+ assert.equal(flushes,1);assert.equal(cef.text('settings-value'),'—');assert.equal(cef.filter('screen'),'');
+ assert.equal(binding.change(a.lease,a.endpoint,3,70),false);assert.equal(flushes,1);
+ assert.equal(binding.close(a.lease,a.endpoint),true);assert.equal(cef.hidden('settings-app'),true);
+ const b=createSettingsBinding({accepted:true,owner:ui,storage,lease:a.lease,endpoint:a.endpoint,generation:G,seq:1});
+ assert.ok(b);assert.equal(cef.text('settings-value'),'60%');assert.equal(binding.close(a.lease,a.endpoint),false);assert.equal(cef.hidden('settings-app'),false);
+ ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"weather","seq":2}');
+ assert.equal(b.change(a.lease,a.endpoint,1,90),false);assert.equal(flushes,1);assert.equal(cef.hidden('settings-app'),true);
+});
+
+
+test('QA Settings CEF produces only correlated hints and close, never a confirmation event',()=>{
+ const cef=cefFixture();cef.call(NS+'bind',G);cef.call(NS+'state',G,'{"kind":"home","seq":1}');
+ assert.equal(cef.disabled('open-settings'),true);
+ cef.call(NS+'settingsFrame',G,1,1,'{"kind":"ready","seq":1,"brightness":50}');assert.equal(cef.hidden('settings-app'),true);assert.equal(cef.filter('screen')||'','');
+ cef.call(NS+'state',G,'{"kind":"home","seq":2,"settingsEnabled":true}');cef.click('open-settings');
+ assert.deepEqual(cef.commands.at(-1),[NS+'action',G,2,'settings']);
+ cef.call(NS+'settingsFrame',G,2,1,'{"kind":"ready","seq":1,"brightness":100}');assert.equal(cef.disabled('settings-range'),false);
+ cef.change('settings-range','75');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,2,'settingsHint',1,1,75]);assert.equal(cef.filter('screen'),'brightness(1)');
+ cef.call(NS+'settingsFrame',G,2,1,'{"kind":"pending","seq":2,"brightness":75}');assert.equal(cef.disabled('settings-range'),true);
+ const n=cef.commands.length;cef.change('settings-range','50');assert.equal(cef.commands.length,n);
+ cef.click('settings-back');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,2,'settingsClose',1]);
+});
+
+test('native Settings owner also requires current exact Home capability, rather than accepted factory alone',()=>{
+ const f=fixture(),ui=f.make({settingsAccepted:true}),a=ui.open();ui.browserDomReady(a.endpoint);ui.deliver(a.lease,a.endpoint,NS+'bind',G);
+ ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":1}');assert.equal(ui.openSettingsChannel(a.lease,a.endpoint,G,1),null);
+ ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":2,"settingsEnabled":true}');const c=ui.openSettingsChannel(a.lease,a.endpoint,G,2);assert.ok(c);
+ ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":3}');assert.equal(c.current(),false);assert.equal(ui.openSettingsChannel(a.lease,a.endpoint,G,3),null);
 });
