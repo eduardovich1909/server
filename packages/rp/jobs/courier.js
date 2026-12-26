@@ -40,6 +40,18 @@ async function activeDelivery(c,owner,id){
     "WHERE ch.owner_id=$1 AND ch.id=$2 AND j.state='active' AND to_jsonb(j)->>'delivery_shift_id' IS NULL AND clock_timestamp()<j.started_at+j.max_seconds*interval '1 second'",[owner,id])).rows[0];
   return row?job(row):null;
 }
+// Historical receipt only: no job expiry, creation, payout, replay mutation
+// or current-balance implication. Require the exact original matching cash
+// journal rather than treating a paid-looking row alone as a receipt.
+async function readDeliveryReceipt(c,input){
+  if(!valid(input))return null;
+  const row=(await c.query('SELECT j.job_id AS "jobId",j.reward::text AS reward,j.balance_after::text AS "balanceAfter" '+
+    'FROM regal_courier_jobs j JOIN regal_characters ch ON ch.id=j.character_id '+
+    "JOIN regal_cash_ledger l ON l.operation_key='courier:'||j.job_id AND l.character_id=j.character_id AND l.source='job:courier' AND l.delta=j.reward AND l.balance_after=j.balance_after "+
+    "WHERE ch.owner_id=$1 AND ch.id=$2 AND j.job_id=$3 AND j.state='paid' AND to_jsonb(j)->>'delivery_shift_id' IS NULL",
+    [input.owner,input.characterId,input.jobId])).rows[0];
+  return row?receipt(row):null;
+}
 async function lockCharacter(t,input){
   return Boolean((await t.query('SELECT id FROM regal_characters WHERE owner_id=$1 AND id=$2 FOR UPDATE',[input.owner,input.characterId])).rows[0]);
 }
@@ -121,4 +133,4 @@ async function finishDelivery(c,input,current){
   }
 }
 
-module.exports={prepareCourier,activeDelivery,startDelivery,finishDelivery,validRoute};
+module.exports={prepareCourier,activeDelivery,startDelivery,finishDelivery,readDeliveryReceipt,validRoute};

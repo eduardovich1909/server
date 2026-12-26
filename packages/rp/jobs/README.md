@@ -402,3 +402,27 @@ CONNECT к существующей `regal_test`. Несовпадение бл�
 совместим автоматически, его сценарии/флаги не изменены. Нативная
 проверка маршрута/сдачи остаётся BLOCKED до авторизованного отдельного
 QA запуска; обычный сервер вместо него не использовать.
+
+### Read-only recovery of a lost trial payout acknowledgement
+
+The actual existing trial client retains only its locally pending finish
+job ID and confirmed reward if the finish response is lost or invalid.
+During that selected character scope it requests `regal:courier:recover`
+with the original exact job ID, never sends a second finish automatically.
+Recovery is bounded to three attempts/30 seconds, then falls back to the
+existing read-only sync. Reset, different selected character or local
+actor, late request or expired receipt attempt cannot show a stale notice.
+Unknown/mismatched receipt never shows a payout.
+
+The same ordinary/explicit QA server adapter checks the current selected
+native owner, request and identity before/after its read. A positive
+historical receipt requires the exact paid trial job, owner/character and
+matching `courier:<jobId>` cash journal (source, reward delta and historical
+balance). No job or balance mutation, no expiry update, no automatic
+finish. Existing lazy schema preparation is unchanged. A recovered receipt
+shows the existing confirmed payout notice once, with the fresh current
+job/offer only from a separate actual scoped read. Historical balance is
+not the current HUD balance. Reconnect without the original local job ID
+uses ordinary sync only; no claimed complete receipt history. Actual
+native GTA acceptance remains separate from disposable PGlite/transport
+tests. Trial route, amount, full profession and QA flags are unchanged.

@@ -79,11 +79,25 @@ test('real storage through adapter: sync, native pickup, arrival, receipt and re
   assert.equal(await readCash(c,'alice',a.id),'250');
   events.get('playerQuit')(p);
   const next=fixture(async()=>store,ctx);
+  await next.events.get(NS+'recover')(next.p,'historical',jobId);
+  assert.deepEqual(next.last(),{request:'historical',code:'recovered',receipt:{jobId,reward:'250',balanceAfter:'250'},pickup:route.pickup,reward:'250'});
+  assert.equal(await readCash(c,'alice',a.id),'250');
+  const other=await store.create('bob','bob','Пётр','Север'),foreign=fixture(async()=>store,{owner:'bob',characterId:other.id});
+  await foreign.events.get(NS+'recover')(foreign.p,'foreign',jobId);assert.equal(foreign.last().code,'unknown');
+  next.advance();
   await next.events.get(NS+'finish')(next.p,'replay',jobId);
   assert.equal(next.last().code,'replayed');
   next.advance();await next.events.get(NS+'start')(next.p,'new');
   const newer=next.last().job;
   assert.notEqual(newer.jobId,jobId);
+  next.advance();await next.events.get(NS+'recover')(next.p,'old-receipt',jobId);
+  assert.equal(next.last().code,'recovered');assert.deepEqual(next.last().job,newer);
+  next.advance();await next.events.get(NS+'recover')(next.p,'active-unknown',newer.jobId);
+  assert.deepEqual(next.last(),{request:'active-unknown',code:'unknown'});
+  await c.query("UPDATE regal_cash_ledger SET balance_after=balance_after+1 WHERE operation_key=$1",['courier:'+jobId]);
+  next.advance();await next.events.get(NS+'recover')(next.p,'contradictory',jobId);
+  assert.deepEqual(next.last(),{request:'contradictory',code:'unknown'});
+  await c.query("UPDATE regal_cash_ledger SET balance_after=balance_after-1 WHERE operation_key=$1",['courier:'+jobId]);
   next.advance();await next.events.get(NS+'finish')(next.p,'old',jobId);
   assert.equal(next.last().code,'replayed');
   assert.deepEqual(next.last().job,newer);
@@ -206,4 +220,19 @@ test('last native exists callback in payout guard replacing pool wrapper rolls b
  f.advance();await f.events.get(NS+'finish')(f.p,'replay',job.jobId);
  assert.equal(f.last().code,'replayed');assert.equal(await readCash(c,'alice',a.id),'250');
  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,1);
+});
+
+test('read-only receipt recovery discards late old selected identity and performs no fresh route read',async()=>{
+ let release,reads=0;
+ const initial=Object.freeze({owner:'alice',characterId:'1'});
+ const f=fixture(async()=>({connection:{query:(sql,args)=>{
+  reads++;assert.match(sql,/regal_cash_ledger/);assert.deepEqual(args,['alice','1','a'.repeat(32)]);
+  return new Promise(resolve=>{release=resolve;});
+ },tx:()=>assert.fail('receipt recovery never starts a payout transaction')}}),initial,async()=>{});
+ await f.events.get(NS+'recover')(f.p,'invalid','forged');assert.equal(reads,0);
+ const pending=f.events.get(NS+'recover')(f.p,'bound','a'.repeat(32));
+ while(!release)await Promise.resolve();
+ f.select(Object.freeze({...initial}));
+ release({rows:[{jobId:'a'.repeat(32),reward:'250',balanceAfter:'250'}]});
+ await pending;assert.equal(reads,1);assert.deepEqual(f.outputs,[]);
 });

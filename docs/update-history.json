@@ -4,6 +4,57 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 169,
+      "mainSha": "9b67db6be79e04f6dd057448a88651baddecdc5e",
+      "prSha": "19145b87df0558d29ba38562a1b72fe8cdeef167",
+      "mergedAt": "2026-12-26T20:22:37Z",
+      "title": "Исправление активного телефона и нейтрального списка работ",
+      "changes": [
+        "Повторное Домой на главном экране не посылает неподдерживаемое действие и не блокирует приложения. Быстрое обновление Гаража выдерживает существующий лимит и отменяется при потере точного сеанса; серверный лимит и стиль сохранены.",
+        "F3 при загрузке, пустом состоянии и недоступности больше не показывает вымышленного курьера или склад. Реальные подтверждённые состояния работы не меняются."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "19145b87df0558d29ba38562a1b72fe8cdeef167",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52002854475",
+            "browser": "52002854517"
+          }
+        },
+        "push": {
+          "sha": "9b67db6be79e04f6dd057448a88651baddecdc5e",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52003566852",
+            "browser": "52003566810"
+          }
+        },
+        "localTests": {
+          "passed": 1255,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "9b67db6be7",
+          "observedAt": "2026-12-26T20:31:33Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 168,
       "mainSha": "982e90997b73cf04154437539935be1fbc9064b0",
       "prSha": "9e15bc148fc5bf7e579fc6b7dbd853c166afad3c",
