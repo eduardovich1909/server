@@ -73,7 +73,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  mp.events.add(UI+'action',action);
  mp.events.add('browserDomReady',b=>owner.browserDomReady(b));
  mp.events.add('browserLoadingFailed',b=>owner.browserLoadingFailed(b));
- for(const event of ['regal:auth:open','regal:characters:open','regal:appearance:open','playerDeath'])mp.events.add(event,close);
+ for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
  mp.events.add('render',()=>{
   const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false))request=null;
   const a=active;if(!a)return;

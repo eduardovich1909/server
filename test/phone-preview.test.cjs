@@ -66,6 +66,7 @@ test('client preview owns focus only after exact server open; stale, malformed, 
  page(g,1,JSON.stringify({kind:'list',seq:1}));assert.equal(browsers[0].destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);
  now+=1000;toggle();opened(remote.at(-1)[1],g);ready(browsers[1]);action(g,1,'unlock');action(g,2,'garage');now+=8000;render();assert.equal(browsers[1].destroyed,true);assert.equal(modals.size,0);
  now+=1000;toggle();opened(remote.at(-1)[1],g);ready(browsers[2]);modals.add('inventory');locked=true;render();assert.equal(browsers[2].destroyed,true);assert.equal(cursor.visible,true);assert.deepEqual([...modals],['inventory']);
+ modals.clear();locked=false;cursor.visible=false;now+=1000;toggle();opened(remote.at(-1)[1],g);ready(browsers[3]);events.get('regal:style:open')();assert.equal(browsers[3].destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);
 });
 test('fresh private character database lazily prepares existing ownership schema only on Garage, retries failed preparation, then confirms empty',async t=>{
  const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());let fail=false;

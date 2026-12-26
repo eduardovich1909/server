@@ -48,7 +48,9 @@ function cameraView(raw){
  if(camera){scene.tabIndex=0;scene.removeAttribute('aria-hidden');scene.setAttribute('aria-label','Камера: стрелки влево и вправо вращают, плюс и минус приближают.');}
  else{scene.tabIndex=-1;scene.setAttribute('aria-hidden','true');}
  if(first)aim(meta[page][3],meta[page][4]);
- if(!busy&&!locked&&value)status(preview?'Изменения видны на примерке.':'Образ применится после сохранения.');
+ const diagnostic={'camera-api':'Камера недоступна (API).','camera-busy':'Камера игры сейчас занята.','camera-position':'Не удалось определить позицию камеры.','camera-create':'Не удалось создать камеру.','camera-activate':'Не удалось включить камеру.','camera-render':'Не удалось вывести камеру.','camera-aim':'Не удалось навести камеру.','ped-stream':'Ожидаем модель для примерки.','ped-create':'Не удалось создать модель.','ped-paint':'Не удалось применить образ к модели.'};
+ const reason=typeof s.reason==='string'&&Object.prototype.hasOwnProperty.call(diagnostic,s.reason)?diagnostic[s.reason]:'';
+ if(!busy&&!locked&&value)status(preview?'Изменения видны на примерке.':(reason?reason+' ':'')+'Образ применится после сохранения.');
  if(preview)queuePreview();
 }
 function switchPage(p){

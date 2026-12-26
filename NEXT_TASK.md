@@ -1,5 +1,11 @@
 # Regal RP: точка продолжения
 
+## 26.12 12:20: исправление нативного предпросмотра ателье
+
+Independent actual GTA tester reproduced `/style` missing camera controls/model on two attempts; existing menu loads, Escape restores control, no appearance save. V camera cycle changed framing but did not prove visible player. Exact native rejection reason was not available; no claimed root cause. Existing camera keeps strict gameplay rendering gate, uses documented `getRendering()` or exact-handle `isRendering(handle)` only if primary API absent, releases only own camera. Fixed sanitized reason codes in existing status for native API/busy/create/position/render/stream/paint failures; no new layout. Correct phone style-open event to existing `regal:style:open`, exact owned browser/cursor close on transition. Focused 11 passes including generated client/phone and appearance entry; independent QA 14/14 passed, 826 full local passed, 24 disposable PG opt-in skip, 0 failures; exact-head CI pending. Actual `/style` retest after fresh approved private launch needed. No live change or current restart.
+
+PR139 green exact [standard](https://github.com/eduardovich1909/server/actions/runs/51901592952) and [browser](https://github.com/eduardovich1909/server/actions/runs/51901592936), 324/332 byte-identical vs PR138 final and 8 minor raster differences ≤416. 824 local tests, independent 10/10; main includes closed cash HUD, mycars, read-only phone preview. Native new build acceptance pending.
+
 ## 26.12 12:00: приоритет видимой игровой интеграции
 
 - **Native GTA**: owner-provided `/help` and inventory screenshots confirm actual airport spawn, HUD, thirst icon, trial courier visible, personal 100 and bag 30; existing inventory layout is incomplete vs full approved equipment concept. Independent tester then drove actual native window; root signed in existing test character and selected airport. Tester verified I/Esc opens/closes and restores control; `/style` opens/closes, but preview model not visible (investigate actual camera/preview before next release). No item/appearance/payment/quest completion or player records changed. Exact running server SHA unknown; no live restart. This is native smoke, not acceptance of new features.
