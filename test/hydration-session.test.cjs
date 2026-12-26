@@ -149,7 +149,7 @@ test('water action latches lost native scope through awaited service operation',
   }
 });
 
-for(const transient of [false,true])test('server boot binds hydration to actual selected scope after spawn and retires recycled actor'+(transient?' with initial unknown pool':''),async()=>{
+for(const [transient,lateSpawn] of [[false,false],[true,false],[false,true],[true,true]])test('server boot binds hydration to actual selected scope after spawn and retires recycled actor'+(transient?' with initial unknown pool':'')+(lateSpawn?' with late playerSpawn event':''),async()=>{
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
   const source=fs.readFileSync(path.join(__dirname,'../packages/rp/index.js'),'utf8');
   const events=new Map(),frames=[];
@@ -166,10 +166,13 @@ for(const transient of [false,true])test('server boot binds hydration to actual 
   };
   vm.runInNewContext(source,{mp,console,process:{env:{REGAL_TEST_DATABASE_URL:'stub',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_THIRST_ENABLED:'1'}},require:key=>{assert.ok(modules[key],key);return modules[key];},Date:{now:()=>now},setInterval:f=>(tick=f,1),clearInterval(){}});
   events.get('playerReady').forEach(fn=>fn(p));
+  // Native spawn notification may arrive after showIdentity and selection.
+  if(lateSpawn)events.get('playerSpawn').forEach(fn=>fn(p));
   tick();await Promise.resolve();await Promise.resolve();
   if(transient){assert.equal(reads,0);assert.equal(frames.at(-1).thirst,undefined);poolReady=true;now=500;tick();await Promise.resolve();await Promise.resolve();}
-  assert.equal(reads,1);assert.equal(frames.at(-1).thirst,90);
-  now+=60000;tick();await Promise.resolve();await Promise.resolve();assert.equal(writes,1);
+  assert.equal(reads,1);assert.equal(frames.at(-1).thirst,90);assert.equal(writes,0);
+  now+=59999;tick();await Promise.resolve();await Promise.resolve();assert.equal(writes,0);
+  now+=1;tick();await Promise.resolve();await Promise.resolve();assert.equal(writes,1);
   p.id=9;now=120000;tick();await Promise.resolve();assert.equal(writes,1);
   p.id=1;now=180000;tick();await Promise.resolve();assert.equal(writes,1);
 });
@@ -415,4 +418,26 @@ test('initial HUD rejects a foreign pool exposed by the last selected-identity c
   const mp={players:{at:()=>pooled,exists:()=>true}};
   const scope=selectedScope(mp,p,1,()=>{if(++identityCalls===3)pooled=foreign;return own;},'owner','1',{deferInitialPool:true});
   assert.equal(scope(),false);pooled=p;assert.equal(scope(),false);assert.equal(reads,0);
+});
+
+
+test('late spawn invalidates pending initial read but the next qualified pulse reads fresh without decay',async()=>{
+  const p={health:100},ctx={owner:'owner',characterId:'1'};let now=0,reads=0,writes=0,release;
+  const state=tracker({
+    readThirst:()=>++reads===1?new Promise(resolve=>{release=resolve;}):Promise.resolve({thirst:91,revision:'2'}),
+    advanceThirst:async()=>{writes++;return {thirst:90,revision:'3'};}
+  },()=>ctx,p,ctx.owner,ctx.characterId,()=>now);
+  const old=state.pulse();now=500;state.interrupt();release({thirst:92,revision:'1'});await old;
+  assert.equal(state.value,undefined);assert.equal(writes,0);
+  now=1000;await state.pulse();assert.equal(reads,2);assert.equal(state.value,91);assert.equal(writes,0);
+  now=60999;await state.pulse();assert.equal(writes,0);
+  now=61000;await state.pulse();assert.equal(writes,1);
+});
+
+test('late spawn keeps bounded retry of a previously unavailable initial read',async()=>{
+  const p={health:100},ctx={owner:'owner',characterId:'1'};let now=0,reads=0,writes=0;
+  const state=tracker({readThirst:async()=>++reads===1?null:{thirst:85,revision:'1'},advanceThirst:async()=>{writes++;return {thirst:84,revision:'2'};}},()=>ctx,p,ctx.owner,ctx.characterId,()=>now);
+  await state.pulse();assert.equal(reads,1);now=500;state.interrupt();await state.pulse();assert.equal(reads,1);
+  now=9999;await state.pulse();assert.equal(reads,1);
+  now=10000;await state.pulse();assert.equal(reads,2);assert.equal(state.value,85);assert.equal(writes,0);
 });

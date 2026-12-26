@@ -4,6 +4,63 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 164,
+      "mainSha": "d2d06afe018ec8f2e609971dcea69ef5604fc9a5",
+      "prSha": "e94dd9a57be644c5ddfc18df71512b46cc769fb2",
+      "mergedAt": "2026-12-26T17:31:06Z",
+      "title": "Закрытая проверка доставки и безопасный native guard выплаты",
+      "changes": [
+        "Добавлен закрытый opt-in сценарий действующей пробной доставки с проверкой отдельной базы, роли и тестового аккаунта. Внешний агент этим кодом не активируется.",
+        "В общей логике курьера повторно проверяется точный объект и ID после нативного existence callback; изолированная регрессия подтверждает отзыв чтения и откат ошибочной выплаты до нуля."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "e94dd9a57be644c5ddfc18df71512b46cc769fb2",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51982159703",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "d2d06afe018ec8f2e609971dcea69ef5604fc9a5",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51982962389",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1240,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "d2d06afe01",
+          "observedAt": "2026-12-26T17:39:07Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "d2d06afe01",
+          "observedAt": "2026-12-26T17:42:24Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T17:39:07Z",
+          "summary": "Повторный изолированный нативный QA: создание/спавн и HUD даты/местоположения наблюдались. Отчёт fail, 5 из 18: индикатор жажды повторно отсутствует за 30 секунд; спидометр не проверен, native selected-actor отсутствует, снимки агента недоступны."
+        }
+      }
+    },
+    {
       "pr": 163,
       "mainSha": "9ddd4082c41e3abd69ac2c251ddf5c3c080d51ae",
       "prSha": "33ec241e1f266511aeb144a0a4f97fbf03aad651",
