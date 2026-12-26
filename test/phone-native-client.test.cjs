@@ -119,3 +119,41 @@ test('native owner and actual CEF accept each supported state kind with contiguo
  for(const [i,s] of frames.entries()){const raw=JSON.stringify({...s,seq:i+1});assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,raw),true,s.kind);assert.equal(cef.visible(),true,s.kind);assert.equal(ui.pulse(),true);}
  cef.escape();assert.deepEqual(cef.commands,[[NS+'action',G,frames.length,'close']]);assert.equal(ui.command(a.lease,a.endpoint,G,frames.length,'close'),true);assert.equal(cef.visible(),false);assert.equal(f.cursor.visible,false);assert.equal(f.modals.size,0);
 });
+
+test('native creation permits bounded delayed cursor/input confirmation, never delivers before actual DOM and native readiness',()=>{
+ const f=fixture(),created=f.mp.browsers.new;let confirmed=false,requestedCursor=false;
+ f.cursor.show=(freeze,visible)=>{requestedCursor=visible;};
+ Object.defineProperty(f.cursor,'visible',{get:()=>confirmed&&requestedCursor});
+ f.mp.browsers.new=url=>{const b=created(url);for(const key of ['inputEnabled','mouseInputEnabled'])Object.defineProperty(b,key,{get:()=>confirmed,set(){}});return b;};
+ const ui=f.make(),a=ui.open();assert.ok(a);assert.equal(ui.browserDomReady(a.endpoint),true);
+ assert.equal(ui.endpoint(a.lease),null);assert.equal(ui.deliver(a.lease,a.endpoint,NS+'bind',G),false);assert.equal(f.ready.length,0);
+ f.tick(100);assert.equal(ui.pulse(),true);confirmed=true;assert.equal(ui.pulse(),true);
+ assert.equal(ui.endpoint(a.lease),a.endpoint);assert.equal(f.ready.length,1);assert.equal(ui.deliver(a.lease,a.endpoint,NS+'bind',G),true);
+ ui.close(a.lease,a.endpoint);assert.equal(requestedCursor,false);
+});
+test('pending native confirmation times out safely or loses exclusive focus without hiding competitor cursor',()=>{
+ for(const competing of [false,true]){
+  const f=fixture(),reasons=[];let showCalls=[];
+  f.cursor.show=(_,visible)=>showCalls.push(visible);
+  const ui=f.make({onRetire:(_,__,reason)=>reasons.push(reason)}),a=ui.open();assert.ok(a);
+  if(competing)f.focusMenu('inventory',true);else f.tick(2000);
+  assert.equal(ui.pulse(),false);assert.deepEqual(f.destroyed,[a.endpoint]);assert.equal(f.ready.length,0);
+  assert.deepEqual(showCalls,competing?[true]:[true,false]);assert.deepEqual(reasons,[competing?'focus':'native-cursor']);
+ }
+});
+
+test('native timeout identifies first unconfirmed fixed stage without leaking values or exception text',()=>{
+ for(const [stage,mutate] of [
+  ['native-input',b=>Object.defineProperty(b,'inputEnabled',{get:()=> 'private-value',set(){}})],
+  ['native-mouse',b=>Object.defineProperty(b,'mouseInputEnabled',{get:()=>false,set(){}})],
+  ['native-inactive',b=>Object.defineProperty(b,'active',{get:()=>false})],
+  ['native-cursor',(_,f)=>{f.cursor.show=()=>{};}],
+  ['native-getter',b=>Object.defineProperty(b,'inputEnabled',{get(){throw Error('private-native-error');},set(){}})],
+  ['native-getter',b=>Object.defineProperty(b,'mouseInputEnabled',{get:()=>undefined,set(){}})]
+ ]){
+  const f=fixture(),create=f.mp.browsers.new,reasons=[];
+  f.mp.browsers.new=url=>{const b=create(url);mutate(b,f);return b;};
+  const ui=f.make({onRetire:(_,__,reason)=>reasons.push(reason)}),a=ui.open();assert.ok(a);
+  f.tick(2000);assert.equal(ui.pulse(),false);assert.deepEqual(reasons,[stage]);assert.equal(f.ready.length,0);assert.deepEqual(f.destroyed,[a.endpoint]);
+ }
+});

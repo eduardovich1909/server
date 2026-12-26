@@ -4,6 +4,54 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 147,
+      "mainSha": "393ff5f6d5638cf76c6c11476a88286babd7fe05",
+      "prSha": "7827170db98e7c65271223a6d4dbae961e65b111",
+      "mergedAt": "2026-12-26T08:50:02Z",
+      "title": "REGAL QA: отчёты точной сборки и проверенные кадры",
+      "changes": [
+        "Версия маркера QA связывает доказательства с точной сборкой и выбранным сценарием.",
+        "Добавлены пятнадцать ручных игровых сценариев, проверяемая регистрация кадров и диагностические запросы только для чтения.",
+        "Отдельная установка и фактическая игровая проверка данной сборки пока не подтверждены."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "7827170db98e7c65271223a6d4dbae961e65b111",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51923518003",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "393ff5f6d5638cf76c6c11476a88286babd7fe05",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51924134261",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 929,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 146,
       "mainSha": "feee53879e4c0288ca3c232d4c0478b87fbbe918",
       "prSha": "7faef82910e10e28ca1a2495a8235084438bfd76",
@@ -43,12 +91,22 @@
         }
       },
       "installation": {
-        "status": "unknown",
-        "evidence": null
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "feee53879e",
+          "observedAt": "2026-12-26T08:33:28Z",
+          "kind": "version-prefix-readback"
+        }
       },
       "gta": {
-        "status": "pending",
-        "evidence": null
+        "status": "partial",
+        "evidence": {
+          "prefix": "feee53879e",
+          "observedAt": "2026-12-26T08:44:36Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T08:33:28Z",
+          "summary": "REGAL Pulse 3.1.0 показал готовность и совпадающий префикс. В GTA новый вход и спавн, HUD наличных, I/Esc и F3 работают. Телефон по стрелке вверх не прошёл проверку браузера и фокуса, визуал экипированного рюкзака отсутствует. Камера AFK стабильна при наблюдении. Полной приёмки нет."
+        }
       }
     },
     {

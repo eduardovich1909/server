@@ -9,7 +9,7 @@ const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
  let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,polledRelease=false,lastKey=-Infinity;
- const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.'});
+ const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.', 'browser-create':'Не удалось создать браузер телефона.', 'native-timeout':'Истекло время подтверждения готовности телефона.', 'native-input':'Браузер телефона не подтвердил ввод (inputEnabled).', 'native-mouse':'Браузер телефона не подтвердил мышь (mouseInputEnabled).', 'native-inactive':'Браузер телефона не активен (active).', 'native-cursor':'Телефон не подтвердил видимость курсора.', 'native-getter':'Не удалось прочитать состояние нативного интерфейса телефона.', 'native-lost':'Телефон потерял готовность браузера или курсора.', 'focus':'Телефон потерял фокус или активного персонажа.', 'dom-timeout':'Экран телефона не подтвердил загрузку.', 'dom-load':'Ошибка загрузки экрана телефона.', 'dom-bind':'Экран телефона не подтвердил привязку.'});
  const reported=new Map();
  const clock=()=>{const t=now();return Number.isSafeInteger(t)&&t>=0?t:null;};
  const alive=()=>{try{return isLocalPlayerAlive(mp.players.local)&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
@@ -27,7 +27,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
    return owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
-  forwardCommand:()=>false,onRetire:(lease,b)=>{if(active?.opened?.lease===lease&&active.opened.endpoint===b)active=null;}
+  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
  function toggle(){
   if(active){close();return;}
@@ -63,7 +63,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(args.length!==2||!token(g)){report('unavailable');return;}
   profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
   const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null};active=a;
-  a.opened=owner.open();if(!a.opened){close();report('browser');}
+  a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
  }
  function read(a,kind){
   if(a.pending)return;
@@ -99,15 +99,17 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  mp.events.add(NS+'profile',(...args)=>{if(args.length===1&&args[0]===true)profile=true;});
  mp.events.add(NS+'opened',opened);mp.events.add(NS+'page',page);
  mp.events.add(UI+'action',action);
- mp.events.add('browserDomReady',b=>{const a=active;if(!owner.browserDomReady(b)&&a?.opened?.endpoint===b&&a.seq===0)report('load');});
- mp.events.add('browserLoadingFailed',b=>{if(owner.browserLoadingFailed(b))report('load');});
+ mp.events.add('browserDomReady',b=>{owner.browserDomReady(b);});
+ mp.events.add('browserLoadingFailed',b=>{owner.browserLoadingFailed(b);});
  for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
  mp.events.add('render',()=>{
   sampleKey();const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false)){
    if(t!==null&&t-request.at>=WAIT&&blocked()===null)report('timeout');request=null;
   }
   const a=active;if(!a)return;
-  if(!valid(a)||!owner.pulse()||a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();if(a.seq===0)report('load');else if(a.pending&&t-a.pending.at>=WAIT)report('timeout');return;}
+  if(!valid(a)){close();if(a.seq===0)report('load');return;}
+  if(!owner.pulse()){close();return;}
+  if(a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();report('timeout');return;}
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});

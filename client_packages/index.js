@@ -242,9 +242,17 @@ module.exports=function makePreview(mp,camera,notify) {
   };
   factories["./regal/inventory-client.js"]=function(module,exports,require){
 'use strict';
+const {createBackpackClientProbe}=require('./backpack-client-probe');
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
+  let selectedGeneration=null,pendingProbe=null;
+  const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
+  mp.events.add('regal:characters:state',raw=>{
+    try{const state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=state?.characterId;
+      selectedGeneration=state?.status==='selected'&&typeof id==='string'&&/^[1-9][0-9]{0,9}$/.test(id)&&!/\s/.test(id)&&Number(id)<=2147483647?{}:null;
+    }catch(_){selectedGeneration=null;}
+  });
   let parcels=new Set(), parcelPending=null, expectedParcels=undefined, lastRead=-Infinity;
   let snapshotReady=false, retryAt=null, retryRemaining=0;
   const parcelId=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
@@ -256,7 +264,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     else buffered=raw;
   }
   function close() {
-    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;buffered=null;
+    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;buffered=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
     const notify=groundEnabled;groundEnabled=false;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
@@ -267,7 +275,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function failure(key,raw=JSON.stringify({status:'error'})){
     if(!browser||pending!==key)return;
-    cancel();pending=null;ground=null;parcels.clear();snapshotReady=false;
+    cancel();pending=null;pendingProbe=null;ground=null;parcels.clear();snapshotReady=false;
     // The operation may have committed even if the reply was lost. Never
     // repeat it. At most two fresh, correlated read-only requests recover.
     retryAt=retryRemaining>0?now()+(retryRemaining===2?1000:2000):null;
@@ -275,7 +283,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function transmit(action,args){
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
-    pending=key;cancel();if(action==='read')lastRead=now();
+    pending=key;pendingProbe=backpackProbe.capture();cancel();if(action==='read')lastRead=now();
     timer=setTimeout(()=>failure(key),8000);
     try {
       if(action==='read'&&snapshotReady&&ready)browser.call(ui+'refreshing','{}');
@@ -417,11 +425,82 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       const ids=new Set(msg.ground.items.map(item=>item.dropId));
       if(ids.size===msg.ground.items.length)ground={version:msg.version,ids};
     }
+    backpackProbe.observe(pendingProbe,msg);pendingProbe=null;
     cancel();pending=null;deliver(raw);refreshParcels();
   });
-  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,close);
+  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;pendingProbe=null;close();});
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
 };
+  };
+  factories["./regal/backpack-client-probe.js"]=function(module,exports,require){
+'use strict';
+// Read-only local native observation. Server inventory is authoritative; this
+// reports neither mesh visibility nor equipment ownership and never writes clothes.
+const {isLocalPlayerAlive}=require('./phone/native-client');
+const COMPONENT=5,DRAWABLE=53,TEXTURE=9,PALETTE=0;
+// RAGE documented local getters:
+// https://wiki.rage.mp/wiki/Player%3A%3AgetDrawableVariation
+// https://wiki.rage.mp/wiki/Player%3A%3AisComponentVariationValid
+// https://wiki.rage.mp/wiki/Player%3A%3AgetNumberOfDrawableVariations
+// https://wiki.rage.mp/wiki/Console%3A%3AlogInfo
+const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
+const hash=n=>integer(n,-2147483648,4294967295)?n>>>0:null;
+const version=v=>typeof v==='string'&&/^(?:0|[1-9][0-9]{0,18})$/.test(v)&&!/\s/.test(v)&&(v.length<19||v<='9223372036854775807');
+function createBackpackClientProbe(mp,{getSelected,now=Date.now}={}){
+  const proofs=new WeakMap();
+  let last=-Infinity,windowStart=null,reports=0,signature=null;
+  function actor(){
+    try{
+      const generation=getSelected(),p=mp.players.local;
+      if(!generation||typeof generation!=='object'||!p||typeof p!=='object'||!integer(p.handle,1,Number.MAX_SAFE_INTEGER)||!isLocalPlayerAlive(p))return null;
+      return {generation,p,handle:p.handle,model:hash(p.model)};
+    }catch(_){return null;}
+  }
+  const same=(a,b)=>!!a&&!!b&&a.generation===b.generation&&a.p===b.p&&a.handle===b.handle&&a.model===b.model;
+  function capture(){const a=actor();if(!a)return null;const proof=Object.freeze({});proofs.set(proof,a);return proof;}
+  function nativeSnapshot(a){
+    const report={code:'nativeUnavailable',component:COMPONENT,modelMatch:null,slot:null,drawableCount:null,textureCount:null,candidateValid:null};
+    let expected=null;try{expected=hash(mp.game.joaat('mp_m_freemode_01'));}catch(_){}
+    if(expected===null||a.model===null)return report;
+    report.modelMatch=a.model===expected;
+    if(!report.modelMatch){report.code='modelMismatch';return report;}
+    const p=a.p;
+    function read(name,args,min,max){
+      try{if(typeof p[name]!=='function')return null;const value=p[name](...args);return integer(value,min,max)?value:null;}catch(_){return null;}
+    }
+    const drawable=read('getDrawableVariation',[COMPONENT],0,65535),
+      texture=read('getTextureVariation',[COMPONENT],0,255),palette=read('getPaletteVariation',[COMPONENT],0,3);
+    if(drawable!==null&&texture!==null&&palette!==null)report.slot={drawable,texture,palette};
+    report.drawableCount=read('getNumberOfDrawableVariations',[COMPONENT],0,65536);
+    if(report.drawableCount!==null&&report.drawableCount<=DRAWABLE){report.code='invalidCandidate';return report;}
+    report.textureCount=read('getNumberOfTextureVariations',[COMPONENT,DRAWABLE],0,65536);
+    try{if(typeof p.isComponentVariationValid==='function'){
+      const valid=p.isComponentVariationValid(COMPONENT,DRAWABLE,TEXTURE);if(typeof valid==='boolean')report.candidateValid=valid;
+    }}catch(_){}
+    if(report.candidateValid===false||report.textureCount!==null&&report.textureCount<=TEXTURE){report.code='invalidCandidate';return report;}
+    if(!report.slot||report.drawableCount===null||report.textureCount===null||report.candidateValid!==true)return report;
+    report.code=drawable===DRAWABLE&&texture===TEXTURE&&palette===PALETTE?'matching':drawable===0?'empty':'occupied';
+    return report;
+  }
+  function observe(proof,msg){
+    const a=proofs.get(proof);if(!a)return;proofs.delete(proof);
+    if(!msg||msg.status!=='ready'||msg.canBackpack!==true||!version(msg.version)||msg.backpack?.equipped!==true||
+      !Array.isArray(msg.backpack.items)||msg.backpack.items.length>30||!same(a,actor()))return;
+    try{
+      const t=now();if(!Number.isSafeInteger(t)||t<0||t<last||t-last<1000||typeof mp.console?.logInfo!=='function')return;
+      last=t;
+      if(windowStart===null||t-windowStart>=60000){windowStart=t;reports=0;signature=null;}
+      if(reports>=8)return;
+      const report=nativeSnapshot(a);if(!same(a,actor()))return;
+      const text=JSON.stringify(report);if(text===signature)return;
+      reports++;signature=text;
+      // F11 console only; no saving to a log file, remote, chat or client claim.
+      mp.console.logInfo('[Regal backpack client] '+text,false,false);
+    }catch(_){}
+  }
+  return Object.freeze({capture,observe});
+}
+module.exports={createBackpackClientProbe};
   };
   factories["./regal/jobs-client.js"]=function(module,exports,require){
 'use strict';
@@ -2370,7 +2449,7 @@ const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
  let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,polledRelease=false,lastKey=-Infinity;
- const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.'});
+ const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.', 'browser-create':'Не удалось создать браузер телефона.', 'native-timeout':'Истекло время подтверждения готовности телефона.', 'native-input':'Браузер телефона не подтвердил ввод (inputEnabled).', 'native-mouse':'Браузер телефона не подтвердил мышь (mouseInputEnabled).', 'native-inactive':'Браузер телефона не активен (active).', 'native-cursor':'Телефон не подтвердил видимость курсора.', 'native-getter':'Не удалось прочитать состояние нативного интерфейса телефона.', 'native-lost':'Телефон потерял готовность браузера или курсора.', 'focus':'Телефон потерял фокус или активного персонажа.', 'dom-timeout':'Экран телефона не подтвердил загрузку.', 'dom-load':'Ошибка загрузки экрана телефона.', 'dom-bind':'Экран телефона не подтвердил привязку.'});
  const reported=new Map();
  const clock=()=>{const t=now();return Number.isSafeInteger(t)&&t>=0?t:null;};
  const alive=()=>{try{return isLocalPlayerAlive(mp.players.local)&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
@@ -2388,7 +2467,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
    return owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
-  forwardCommand:()=>false,onRetire:(lease,b)=>{if(active?.opened?.lease===lease&&active.opened.endpoint===b)active=null;}
+  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
  function toggle(){
   if(active){close();return;}
@@ -2424,7 +2503,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(args.length!==2||!token(g)){report('unavailable');return;}
   profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
   const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null};active=a;
-  a.opened=owner.open();if(!a.opened){close();report('browser');}
+  a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
  }
  function read(a,kind){
   if(a.pending)return;
@@ -2460,15 +2539,17 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  mp.events.add(NS+'profile',(...args)=>{if(args.length===1&&args[0]===true)profile=true;});
  mp.events.add(NS+'opened',opened);mp.events.add(NS+'page',page);
  mp.events.add(UI+'action',action);
- mp.events.add('browserDomReady',b=>{const a=active;if(!owner.browserDomReady(b)&&a?.opened?.endpoint===b&&a.seq===0)report('load');});
- mp.events.add('browserLoadingFailed',b=>{if(owner.browserLoadingFailed(b))report('load');});
+ mp.events.add('browserDomReady',b=>{owner.browserDomReady(b);});
+ mp.events.add('browserLoadingFailed',b=>{owner.browserLoadingFailed(b);});
  for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
  mp.events.add('render',()=>{
   sampleKey();const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false)){
    if(t!==null&&t-request.at>=WAIT&&blocked()===null)report('timeout');request=null;
   }
   const a=active;if(!a)return;
-  if(!valid(a)||!owner.pulse()||a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();if(a.seq===0)report('load');else if(a.pending&&t-a.pending.at>=WAIT)report('timeout');return;}
+  if(!valid(a)){close();if(a.seq===0)report('load');return;}
+  if(!owner.pulse()){close();return;}
+  if(a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();report('timeout');return;}
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});
@@ -2479,7 +2560,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
 // Uninstalled local owner of the approved phone CEF. Uses the same actual
 // modal focus API and browser/cursor calls as the existing client entry.
 // No keys, public events, network registration or claimed server authority.
-const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000;
+const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000,NATIVE_WAIT=2000;
 const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const {parse,token,validDraft}=require('./state-wire');
@@ -2507,13 +2588,24 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
   installed.add(mp);
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-WAIT)return null;last=t;return t;}catch(_){return null;}}
   function selected(){try{const p=mp.players.local,g=getSelectedGeneration();return object(p)&&object(g)&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false&&canUsePhone(p,g)===true&&mp.players.local===p&&getSelectedGeneration()===g&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false?{p,g}:null;}catch(_){return null;}}
-  function valid(a){
+  function scope(a){
     if(disposed||active!==a)return false;
-    try{const t=time(),s=selected();return t!==null&&(a.seq>0||t<a.deadline)&&s&&s.p===a.player&&s.g===a.selection&&ownsFocus()===true&&isMenuOpen()===true&&
-      (!a.browser||a.browser.inputEnabled===true&&a.browser.mouseInputEnabled===true&&a.browser.active!==false)&&
-      (a.cursorClaimed?mp.gui.cursor.visible===true:true);}catch(_){return false;}
+    try{const s=selected();return !!s&&s.p===a.player&&s.g===a.selection&&ownsFocus()===true&&isMenuOpen()===true;}catch(_){return false;}
   }
-  function retire(a){
+  // Fixed diagnostic vocabulary only: never stringify native getter values or errors.
+  function nativePending(a){
+    try{
+      if(!a.browser)return 'native-getter';
+      const input=a.browser.inputEnabled;if(input!==true)return input===undefined?'native-getter':'native-input';
+      const mouse=a.browser.mouseInputEnabled;if(mouse!==true)return mouse===undefined?'native-getter':'native-mouse';
+      if(a.browser.active===false)return 'native-inactive';
+      if(!a.cursorClaimed)return 'native-cursor';
+      const cursor=mp.gui.cursor.visible;if(cursor!==true)return cursor===undefined?'native-getter':'native-cursor';
+      return null;
+    }catch(_){return 'native-getter';}
+  }
+  function nativeReady(a){return nativePending(a)===null;}
+  function retire(a,reason){
     if(!a||active!==a)return false;
     active=null;
     const b=a.browser;let sole=false;
@@ -2521,36 +2613,56 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
     // Hide/destroy exactly the original browser. Release only the phone's
     // named modal; if another modal now owns focus never hide its cursor.
     try{if(b){try{if(a.generation)b.call(NS+'hide',a.generation);}catch(_){}b.destroy();}}catch(_){}
-    try{if(a.cursorClaimed&&sole&&ownsFocus()===true&&mp.gui.cursor.visible===true)mp.gui.cursor.show(false,false);}catch(_){}
+    try{if(a.cursorClaimed&&sole&&ownsFocus()===true)mp.gui.cursor.show(false,false);}catch(_){}
     try{if(a.claimed)focusMenu(MENU,false);}catch(_){}
-    try{onRetire(a.lease,b);}catch(_){}
+    try{onRetire(a.lease,b,reason);}catch(_){}
     return true;
   }
-  function check(a){if(valid(a))return true;retire(a);return false;}
+  function progress(a){
+    if(!scope(a)){retire(a,'focus');return false;}
+    const t=time();if(t===null){retire(a,'focus');return false;}
+    const pending=nativePending(a),confirmed=pending===null;
+    if(a.nativeConfirmed&&!confirmed){retire(a,'native-lost');return false;}
+    if(!a.nativeConfirmed&&t>=a.nativeDeadline){retire(a,pending||'native-timeout');return false;}
+    if(!confirmed)return true;
+    a.nativeConfirmed=true;
+    if(a.seq===0&&t>=a.deadline){retire(a,'dom-timeout');return false;}
+    if(a.domSeen&&!a.dom){
+      a.dom=true;
+      try{if(onReady(a.lease,a.browser)!==true||!check(a)){retire(a,'dom-bind');return false;}}catch(_){retire(a,'dom-bind');return false;}
+    }
+    return active===a;
+  }
+  function check(a){
+    if(!scope(a)){retire(a,'focus');return false;}
+    if(!a.nativeConfirmed)return false;
+    if(!nativeReady(a)){retire(a,'native-lost');return false;}
+    const t=time();if(t===null||a.seq===0&&t>=a.deadline){retire(a,'dom-timeout');return false;}
+    return true;
+  }
   function exact(lease,b){const a=active;return a&&a.lease===lease&&a.browser===b&&object(b)?a:null;}
   function open(...extra){
     if(extra.length||disposed||active)return null;
     const s=selected(),t=time();if(!s||t===null)return null;
     try{if(isMenuOpen()!==false||mp.gui.cursor.visible!==false)return null;}catch(_){return null;}
-    const a={player:s.p,selection:s.g,lease:Object.freeze({}),browser:null,claimed:false,cursorClaimed:false,dom:false,generation:null,seq:0,sentSeq:null,deadline:t+WAIT};
+    const a={player:s.p,selection:s.g,lease:Object.freeze({}),browser:null,claimed:false,cursorClaimed:false,dom:false,domSeen:false,nativeConfirmed:false,nativeDeadline:t+NATIVE_WAIT,generation:null,seq:0,sentSeq:null,deadline:t+WAIT};
     active=a;
     try{
-      a.claimed=true;focusMenu(MENU,true);if(!check(a))return null;
+      a.claimed=true;focusMenu(MENU,true);if(!scope(a)){retire(a,'focus');return null;}
       a.browser=mp.browsers.new(URL);if(!object(a.browser)||typeof a.browser.call!=='function'||typeof a.browser.destroy!=='function')throw Error('Phone browser unavailable');
       a.browser.inputEnabled=true;a.browser.mouseInputEnabled=true;
-      if(!check(a)||mp.gui.cursor.visible!==false){retire(a);return null;}
-      a.cursorClaimed=true;mp.gui.cursor.show(true,true);if(!check(a))return null;
+      if(!scope(a)||mp.gui.cursor.visible!==false){retire(a,'focus');return null;}
+      a.cursorClaimed=true;mp.gui.cursor.show(true,true);if(!progress(a))return null;
       return Object.freeze({lease:a.lease,endpoint:a.browser});
-    }catch(_){retire(a);return null;}
+    }catch(_){retire(a,'browser-create');return null;}
   }
   // Call solely from the existing owning browserDomReady/loadingFailed
   // handlers using the actual native browser reference, not payload IDs.
   function browserDomReady(b,...extra){
-    const a=active;if(extra.length||!object(b)||!a||a.browser!==b||a.dom||!check(a))return false;
-    a.dom=true;
-    try{if(onReady(a.lease,b)!==true||!check(a)){retire(a);return false;}return true;}catch(_){retire(a);return false;}
+    const a=active;if(extra.length||!object(b)||!a||a.browser!==b||a.domSeen)return false;
+    a.domSeen=true;return progress(a);
   }
-  function browserLoadingFailed(b,...extra){const a=active;return !extra.length&&object(b)&&!!a&&a.browser===b&&retire(a);}
+  function browserLoadingFailed(b,...extra){const a=active;return !extra.length&&object(b)&&!!a&&a.browser===b&&retire(a,'dom-load');}
   function endpoint(lease){const a=active;return a&&a.lease===lease&&a.dom&&check(a)?a.browser:null;}
   function isReady(lease,b){return endpoint(lease)===b&&object(b);}
   // The accepted external transport invokes this privately with its actual
@@ -2591,7 +2703,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
       return check(a);
     }catch(_){retire(a);return false;}
   }
-  function pulse(){const a=active;return !!a&&check(a);}
+  function pulse(){const a=active;return !!a&&progress(a);}
   function close(lease,b,...extra){const a=exact(lease,b);return !extra.length&&!!a&&retire(a);}
   function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
   return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,pulse,close,dispose});
@@ -2643,6 +2755,7 @@ function validDraft(v){
   function load(id){
     if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';
     if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';
+    if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';
     if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);
     if(cache[id])return cache[id].exports;
     const module={exports:{}};

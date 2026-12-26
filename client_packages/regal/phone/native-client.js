@@ -2,7 +2,7 @@
 // Uninstalled local owner of the approved phone CEF. Uses the same actual
 // modal focus API and browser/cursor calls as the existing client entry.
 // No keys, public events, network registration or claimed server authority.
-const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000;
+const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000,NATIVE_WAIT=2000;
 const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const {parse,token,validDraft}=require('./state-wire');
@@ -30,13 +30,24 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
   installed.add(mp);
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-WAIT)return null;last=t;return t;}catch(_){return null;}}
   function selected(){try{const p=mp.players.local,g=getSelectedGeneration();return object(p)&&object(g)&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false&&canUsePhone(p,g)===true&&mp.players.local===p&&getSelectedGeneration()===g&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false?{p,g}:null;}catch(_){return null;}}
-  function valid(a){
+  function scope(a){
     if(disposed||active!==a)return false;
-    try{const t=time(),s=selected();return t!==null&&(a.seq>0||t<a.deadline)&&s&&s.p===a.player&&s.g===a.selection&&ownsFocus()===true&&isMenuOpen()===true&&
-      (!a.browser||a.browser.inputEnabled===true&&a.browser.mouseInputEnabled===true&&a.browser.active!==false)&&
-      (a.cursorClaimed?mp.gui.cursor.visible===true:true);}catch(_){return false;}
+    try{const s=selected();return !!s&&s.p===a.player&&s.g===a.selection&&ownsFocus()===true&&isMenuOpen()===true;}catch(_){return false;}
   }
-  function retire(a){
+  // Fixed diagnostic vocabulary only: never stringify native getter values or errors.
+  function nativePending(a){
+    try{
+      if(!a.browser)return 'native-getter';
+      const input=a.browser.inputEnabled;if(input!==true)return input===undefined?'native-getter':'native-input';
+      const mouse=a.browser.mouseInputEnabled;if(mouse!==true)return mouse===undefined?'native-getter':'native-mouse';
+      if(a.browser.active===false)return 'native-inactive';
+      if(!a.cursorClaimed)return 'native-cursor';
+      const cursor=mp.gui.cursor.visible;if(cursor!==true)return cursor===undefined?'native-getter':'native-cursor';
+      return null;
+    }catch(_){return 'native-getter';}
+  }
+  function nativeReady(a){return nativePending(a)===null;}
+  function retire(a,reason){
     if(!a||active!==a)return false;
     active=null;
     const b=a.browser;let sole=false;
@@ -44,36 +55,56 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
     // Hide/destroy exactly the original browser. Release only the phone's
     // named modal; if another modal now owns focus never hide its cursor.
     try{if(b){try{if(a.generation)b.call(NS+'hide',a.generation);}catch(_){}b.destroy();}}catch(_){}
-    try{if(a.cursorClaimed&&sole&&ownsFocus()===true&&mp.gui.cursor.visible===true)mp.gui.cursor.show(false,false);}catch(_){}
+    try{if(a.cursorClaimed&&sole&&ownsFocus()===true)mp.gui.cursor.show(false,false);}catch(_){}
     try{if(a.claimed)focusMenu(MENU,false);}catch(_){}
-    try{onRetire(a.lease,b);}catch(_){}
+    try{onRetire(a.lease,b,reason);}catch(_){}
     return true;
   }
-  function check(a){if(valid(a))return true;retire(a);return false;}
+  function progress(a){
+    if(!scope(a)){retire(a,'focus');return false;}
+    const t=time();if(t===null){retire(a,'focus');return false;}
+    const pending=nativePending(a),confirmed=pending===null;
+    if(a.nativeConfirmed&&!confirmed){retire(a,'native-lost');return false;}
+    if(!a.nativeConfirmed&&t>=a.nativeDeadline){retire(a,pending||'native-timeout');return false;}
+    if(!confirmed)return true;
+    a.nativeConfirmed=true;
+    if(a.seq===0&&t>=a.deadline){retire(a,'dom-timeout');return false;}
+    if(a.domSeen&&!a.dom){
+      a.dom=true;
+      try{if(onReady(a.lease,a.browser)!==true||!check(a)){retire(a,'dom-bind');return false;}}catch(_){retire(a,'dom-bind');return false;}
+    }
+    return active===a;
+  }
+  function check(a){
+    if(!scope(a)){retire(a,'focus');return false;}
+    if(!a.nativeConfirmed)return false;
+    if(!nativeReady(a)){retire(a,'native-lost');return false;}
+    const t=time();if(t===null||a.seq===0&&t>=a.deadline){retire(a,'dom-timeout');return false;}
+    return true;
+  }
   function exact(lease,b){const a=active;return a&&a.lease===lease&&a.browser===b&&object(b)?a:null;}
   function open(...extra){
     if(extra.length||disposed||active)return null;
     const s=selected(),t=time();if(!s||t===null)return null;
     try{if(isMenuOpen()!==false||mp.gui.cursor.visible!==false)return null;}catch(_){return null;}
-    const a={player:s.p,selection:s.g,lease:Object.freeze({}),browser:null,claimed:false,cursorClaimed:false,dom:false,generation:null,seq:0,sentSeq:null,deadline:t+WAIT};
+    const a={player:s.p,selection:s.g,lease:Object.freeze({}),browser:null,claimed:false,cursorClaimed:false,dom:false,domSeen:false,nativeConfirmed:false,nativeDeadline:t+NATIVE_WAIT,generation:null,seq:0,sentSeq:null,deadline:t+WAIT};
     active=a;
     try{
-      a.claimed=true;focusMenu(MENU,true);if(!check(a))return null;
+      a.claimed=true;focusMenu(MENU,true);if(!scope(a)){retire(a,'focus');return null;}
       a.browser=mp.browsers.new(URL);if(!object(a.browser)||typeof a.browser.call!=='function'||typeof a.browser.destroy!=='function')throw Error('Phone browser unavailable');
       a.browser.inputEnabled=true;a.browser.mouseInputEnabled=true;
-      if(!check(a)||mp.gui.cursor.visible!==false){retire(a);return null;}
-      a.cursorClaimed=true;mp.gui.cursor.show(true,true);if(!check(a))return null;
+      if(!scope(a)||mp.gui.cursor.visible!==false){retire(a,'focus');return null;}
+      a.cursorClaimed=true;mp.gui.cursor.show(true,true);if(!progress(a))return null;
       return Object.freeze({lease:a.lease,endpoint:a.browser});
-    }catch(_){retire(a);return null;}
+    }catch(_){retire(a,'browser-create');return null;}
   }
   // Call solely from the existing owning browserDomReady/loadingFailed
   // handlers using the actual native browser reference, not payload IDs.
   function browserDomReady(b,...extra){
-    const a=active;if(extra.length||!object(b)||!a||a.browser!==b||a.dom||!check(a))return false;
-    a.dom=true;
-    try{if(onReady(a.lease,b)!==true||!check(a)){retire(a);return false;}return true;}catch(_){retire(a);return false;}
+    const a=active;if(extra.length||!object(b)||!a||a.browser!==b||a.domSeen)return false;
+    a.domSeen=true;return progress(a);
   }
-  function browserLoadingFailed(b,...extra){const a=active;return !extra.length&&object(b)&&!!a&&a.browser===b&&retire(a);}
+  function browserLoadingFailed(b,...extra){const a=active;return !extra.length&&object(b)&&!!a&&a.browser===b&&retire(a,'dom-load');}
   function endpoint(lease){const a=active;return a&&a.lease===lease&&a.dom&&check(a)?a.browser:null;}
   function isReady(lease,b){return endpoint(lease)===b&&object(b);}
   // The accepted external transport invokes this privately with its actual
@@ -114,7 +145,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
       return check(a);
     }catch(_){retire(a);return false;}
   }
-  function pulse(){const a=active;return !!a&&check(a);}
+  function pulse(){const a=active;return !!a&&progress(a);}
   function close(lease,b,...extra){const a=exact(lease,b);return !extra.length&&!!a&&retire(a);}
   function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
   return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,pulse,close,dispose});

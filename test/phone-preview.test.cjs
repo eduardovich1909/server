@@ -156,3 +156,27 @@ test('explicit isolated QA phone is only available to allowlisted selected actor
  now+=500;delay=new Promise(r=>resolve=r);const p2=read(p,t2,1,'garage');a.owner=other.owner;a.characterId=other.characterId;resolve(store);await p2;assert.equal(out.length,4);
  assert.equal((await db.query('SELECT count(*)::int AS count FROM regal_owned_vehicles')).rows[0].count,3);
 });
+
+test('real preview bridge waits for delayed native properties after DOM; no early CEF or Garage remote',()=>{
+ const events=new Map(),keys=new Map(),remotes=[],frames=[],chat=[],modals=new Set();let now=1000,confirmed=false,requested=false,locked=false;
+ const cursor={get visible(){return confirmed&&requested;},show:(_,visible)=>{requested=visible;}};
+ const browser={get inputEnabled(){return confirmed;},set inputEnabled(v){},get mouseInputEnabled(){return confirmed;},set mouseInputEnabled(v){},call:(...x)=>frames.push(x),destroy(){this.destroyed=true;}};
+ const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remotes.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor,chat:{push:x=>chat.push(x)}},browsers:{new:()=>browser}};
+ require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,o)=>{if(o){modals.add(n);locked=true;}else modals.delete(n);},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ keys.get(0x26)();const g='a'.repeat(32);events.get('regal:phonePreview:opened')(remotes[0][1],g);
+ events.get('browserDomReady')(browser);events.get('regal:phoneUI:action')(g,1,'garage');assert.deepEqual(frames,[]);assert.equal(remotes.length,1);assert.equal(browser.destroyed,undefined);
+ now+=100;confirmed=true;events.get('render')();assert.equal(frames.length,2);assert.equal(JSON.parse(frames[1][2]).kind,'lock');
+ events.get('regal:phoneUI:action')(g,1,'unlock');assert.equal(JSON.parse(frames[2][2]).kind,'home');
+ events.get('regal:phoneUI:action')(g,2,'close');assert.equal(browser.destroyed,true);assert.equal(requested,false);assert.equal(modals.size,0);assert.deepEqual(chat,[]);
+});
+
+test('preview timeout publishes only a fixed stage, not native data or exception text',()=>{
+ const events=new Map(),keys=new Map(),remotes=[],chat=[],modals=new Set();let now=1000,locked=false;
+ const cursor={visible:false,show:(_,visible)=>{cursor.visible=visible;}};
+ const browser={get inputEnabled(){return 'hidden-native-value';},set inputEnabled(v){},get mouseInputEnabled(){throw Error('hidden-native-error');},set mouseInputEnabled(v){},call(){assert.fail('unconfirmed browser must not receive state');},destroy(){this.destroyed=true;}};
+ const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remotes.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor,chat:{push:x=>chat.push(x)}},browsers:{new:()=>browser}};
+ require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,o)=>{if(o){modals.add(n);locked=true;}else modals.delete(n);},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ keys.get(0x26)();events.get('regal:phonePreview:opened')(remotes[0][1],'a'.repeat(32));events.get('browserDomReady')(browser);
+ now+=2000;events.get('render')();events.get('render')();
+ assert.deepEqual(chat,['Regal: Браузер телефона не подтвердил ввод (inputEnabled).']);assert.equal(browser.destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);assert.equal(remotes.length,1);
+});

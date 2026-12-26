@@ -27,6 +27,19 @@ function ci(c,expectedSha){
 function evidence(e,expectedSha,mergedAt,kind){
   return shape(e,['sha','observedAt','kind'])&&e.sha===expectedSha&&utc(e.observedAt)&&e.observedAt>=mergedAt&&e.kind===kind;
 }
+const validPrefix=(prefix,expected)=>typeof prefix==='string'&&prefix.length>=8&&prefix.length<40&&
+ /^[a-f0-9]+$/.test(prefix)&&!/[\r\n]/.test(prefix)&&expected.startsWith(prefix);
+function prefixInstallation(e,expected,mergedAt){
+ return shape(e,['prefix','observedAt','kind'])&&validPrefix(e.prefix,expected)&&utc(e.observedAt)&&
+  e.observedAt>=mergedAt&&e.kind==='version-prefix-readback';
+}
+function prefixNative(e,i,expected,mergedAt){
+ return shape(e,['prefix','observedAt','kind','installationObservedAt','summary'])&&e.kind==='native-gta-prefix'&&
+  validPrefix(e.prefix,expected)&&utc(e.observedAt)&&utc(e.installationObservedAt)&&
+  e.installationObservedAt>=mergedAt&&e.observedAt>=e.installationObservedAt&&publicText(e.summary,340)&&
+  (i.status==='prefix-verified'?e.prefix===i.evidence.prefix&&e.installationObservedAt===i.evidence.observedAt:
+   i.status==='verified'&&i.evidence.observedAt>=e.installationObservedAt);
+}
 function validateHistory(h){
   if(!shape(h,['schema','project','locale','releases'])||h.schema!==1||h.project!=='REGAL RP'||h.locale!=='ru-RU'||!Array.isArray(h.releases))fail();
   const shas=new Set();
@@ -42,11 +55,14 @@ function validateHistory(h){
       !shape(d.localTests,['passed','skipped','failed'])||!Object.values(d.localTests).every(count))fail();
     ci(d.pullRequest,r.prSha);ci(d.push,r.mainSha);
     const i=r.installation,g=r.gta;
-    if(!shape(i,['status','evidence'])||!['unknown','verified'].includes(i.status)||
-      (i.status==='unknown'?i.evidence!==null:!evidence(i.evidence,r.mainSha,r.mergedAt,'version-readback')))fail();
+    if(!shape(i,['status','evidence'])||!['unknown','prefix-verified','verified'].includes(i.status)||
+      (i.status==='unknown'?i.evidence!==null:i.status==='prefix-verified'?
+       !prefixInstallation(i.evidence,r.mainSha,r.mergedAt):!evidence(i.evidence,r.mainSha,r.mergedAt,'version-readback')))fail();
     if(!shape(g,['status','evidence'])||!['unknown','pending','passed','partial','failed'].includes(g.status))fail();
     if(['unknown','pending'].includes(g.status)){if(g.evidence!==null)fail();}
-    else if(i.status!=='verified'||!evidence(g.evidence,r.mainSha,r.mergedAt,'native-gta')||g.evidence.observedAt<i.evidence.observedAt)fail();
+    else if(g.evidence?.kind==='native-gta-prefix'){
+      if(g.status!=='partial'||!prefixNative(g.evidence,i,r.mainSha,r.mergedAt))fail();
+    }else if(i.status!=='verified'||!evidence(g.evidence,r.mainSha,r.mergedAt,'native-gta')||g.evidence.observedAt<i.evidence.observedAt)fail();
   }
   return true;
 }
@@ -70,8 +86,13 @@ function validateExtension(previous,next){
       if(Object.keys(a.runs).some(k=>a.runs[k]!==null&&a.runs[k]!==b.runs[k]))fail();
     }
     if(old.installation.status==='verified'&&(r.installation.status!=='verified'||r.installation.evidence.observedAt<old.installation.evidence.observedAt))fail();
+    if(old.installation.status==='prefix-verified'&&(r.installation.status==='unknown'||
+      r.installation.evidence.observedAt<old.installation.evidence.observedAt||
+      r.installation.status==='prefix-verified'&&!r.installation.evidence.prefix.startsWith(old.installation.evidence.prefix)))fail();
     if(old.gta.evidence&&(!r.gta.evidence||r.gta.evidence.observedAt<old.gta.evidence.observedAt||
-      r.gta.evidence.observedAt===old.gta.evidence.observedAt&&r.gta.status!==old.gta.status))fail();
+      old.gta.evidence.kind==='native-gta'&&r.gta.evidence.kind!=='native-gta'||
+      r.gta.evidence.observedAt===old.gta.evidence.observedAt&&
+       (r.gta.status!==old.gta.status||JSON.stringify(r.gta.evidence)!==JSON.stringify(old.gta.evidence))))fail();
   }
   return true;
 }
@@ -87,8 +108,10 @@ function toRussianHistory(h){
     developed:'Разработано: изменения объединены в main',
     localTests:'Локальные тесты: '+r.development.localTests.passed+' прошло, '+r.development.localTests.skipped+' пропущено, '+r.development.localTests.failed+' ошибок',
     ci:{pullRequest:ciText(r.development.pullRequest),push:ciText(r.development.push)},
-    installed:'Установлено: '+(r.installation.status==='verified'?'Подтверждено по версии':'Нет подтверждения'),
-    gta:'Проверено в GTA: '+gtaLabels[r.gta.status]}));
+    installed:'Установлено: '+(r.installation.status==='verified'?'Подтверждено по версии':r.installation.status==='prefix-verified'?
+     'Префикс версии '+r.installation.evidence.prefix+' совпадает; полный SHA не подтверждён':'Нет подтверждения'),
+    gta:'Проверено в GTA: '+gtaLabels[r.gta.status]+(r.gta.evidence?.kind==='native-gta-prefix'?
+     ' · префикс '+r.gta.evidence.prefix+'; '+r.gta.evidence.summary:'')}));
 }
 if(require.main===module){
   try{

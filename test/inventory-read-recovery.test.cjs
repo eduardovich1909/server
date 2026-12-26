@@ -1,12 +1,14 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const source=fs.readFileSync(require.resolve('../client_packages/regal/inventory-client'),'utf8');
+const sourcePath=require.resolve('../client_packages/regal/inventory-client');
+const source=fs.readFileSync(sourcePath,'utf8');
+const loadDependency=require('node:module').createRequire(sourcePath);
 const ns='regal:inventory:',ui='regal:inventoryUI:';
 function fixture(){
  const events={},remote=[],views=[],timers=new Map();let clock=1000,seq=0,throwNext=false;
  class Clock extends Date{static now(){return clock;}}
  const mp={events:{add:(k,f)=>events[k]=f,callRemote:(...a)=>{remote.push(a);if(throwNext){throwNext=false;throw Error('offline');}}},gui:{cursor:{visible:false,show(){}}},browsers:{new(){const b={calls:[],destroyed:false,call(...a){this.calls.push(a);},destroy(){this.destroyed=true;}};views.push(b);return b;}}};
- const sandbox={module:{exports:{}},Date:Clock,setTimeout:(fn,delay)=>{const id=++seq;timers.set(id,{fn,at:clock+delay});return id;},clearTimeout:id=>timers.delete(id)};
+ const sandbox={module:{exports:{}},require:loadDependency,Date:Clock,setTimeout:(fn,delay)=>{const id=++seq;timers.set(id,{fn,at:clock+delay});return id;},clearTimeout:id=>timers.delete(id)};
  vm.runInNewContext(source,sandbox);sandbox.module.exports(mp,()=>{},()=>false,()=>clock);
  const fire=(n,...a)=>events[n]?.(...a),open=()=>{fire(ns+'open');fire(ui+'ready');};
  const state=(status='ready',items=[],version='1',id=remote.at(-1)[1])=>fire(ns+'state',JSON.stringify({requestId:id,status,items,version}));
