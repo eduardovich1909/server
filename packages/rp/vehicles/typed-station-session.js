@@ -128,13 +128,13 @@ function createTypedStationSession(config){
   async function recoveryRead(p,method,row){
     if(!intents||!player(p))return {code:'unavailable'};
     const i=selected(p),start=time();if(!i||start===null)return {code:'denied'};
-    if(method==='recover'){const cap=discovered.get(row);if(!cap||cap.player!==p||cap.identity!==i.identity)return {code:'denied'};}
+    if(method!=='discover'){const cap=discovered.get(row);if(!cap||cap.player!==p||cap.identity!==i.identity)return {code:'denied'};}
     const k=actor(i);if(busy(p,k))return {code:'busy'};begin(p,k);
     let last=start,revoked=false;
     const guard=()=>{const after=selected(p),t=time();
       if(revoked||!after||after.identity!==i.identity||after.owner!==i.owner||after.characterId!==i.characterId||t===null||t<last||t-start>=8000){revoked=true;return false;}
       last=t;return true;};
-    try{const r=method==='discover'?await intents.discover(i,guard):await intents.recoverDiscovered(i,row,guard);
+    try{const r=method==='discover'?await intents.discover(i,guard):await (method==='original'?intents.recoverOriginal(i,row,guard):intents.recoverDiscovered(i,row,guard));
       if(!guard())return {code:'denied'};
       if(r.code==='discovered')discovered.set(r.recovery,{player:p,identity:i.identity});
       if(r.code==='settled'){
@@ -147,10 +147,11 @@ function createTypedStationSession(config){
   }
   function discoverRecovery(p,...extra){return extra.length?Promise.resolve({code:'invalid'}):recoveryRead(p,'discover');}
   function recoverDiscovered(p,row,...extra){return extra.length||!row||typeof row!=='object'?Promise.resolve({code:'invalid'}):recoveryRead(p,'recover',row);}
+  function recoverOriginal(p,row,...extra){return extra.length||!row||typeof row!=='object'?Promise.resolve({code:'invalid'}):recoveryRead(p,'original',row);}
   function close(p,id,...extra){
     if(extra.length||!player(p)||!token(id)||sessions.get(p)?.sessionId!==id)return false;
     invalidate(p);return true;
   }
-  return {open,refresh,quote,pay,recover,close,invalidate,...(intents?{discoverRecovery,recoverDiscovered}:{})};
+  return {open,refresh,quote,pay,recover,close,invalidate,...(intents?{discoverRecovery,recoverDiscovered,recoverOriginal}:{})};
 }
 module.exports={createTypedStationSession};

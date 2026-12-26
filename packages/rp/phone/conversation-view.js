@@ -61,17 +61,27 @@ function createConversationView({db,getSelectedIdentity,getScenario,now=clock}={
   }
   async function acknowledge(p,token,...extra){
     if(extra.length||!object(p)||!validToken(token))return {code:'invalid'};
+    return acknowledgeAt(p,token,()=>true);
+  }
+  // The private lifecycle adds the exact accepted presentation/focus guard.
+  // Never use this with a browser boolean. A lost guard during SQL rolls back;
+  // lost post-COMMIT proof remains unknown and only read-only recovery applies.
+  async function acknowledgeAt(p,token,presented,...extra){
+    if(extra.length||!object(p)||!validToken(token)||typeof presented!=='function')return {code:'invalid'};
     const s=view(p,token);if(!s)return {code:'denied'};
+    const live=()=>{try{return current(p,s)&&presented()===true&&current(p,s);}catch(_){return false;}};
+    if(!live())return {code:'denied'};
     if(busy(p,s.owner))return {code:'busy'};if(s.claimed)return {code:'unknown'};
     const t=time();if(t===null)return {code:'denied'};if(!rate(s.owner,'ack',t))return {code:'rate'};
     s.claimed=true;enter(p,s.owner);
     try{
+      if(!live())return {code:'denied'};
       if(!s.incoming.length)return {code:'no-incoming'};
       const proof=await provePresentedBoundary(db,s,s.peer,s.incoming);
-      if(!current(p,s))return {code:'denied'};
+      if(!live())return {code:'denied'};
       if(proof.code!=='proved')return proof;
       s.boundary=proof.boundary;
-      return await markSeenAt(db,{owner:s.owner,characterId:s.characterId,peerPhoneId:s.peer,messageId:s.boundary},()=>current(p,s));
+      return await markSeenAt(db,{owner:s.owner,characterId:s.characterId,peerPhoneId:s.peer,messageId:s.boundary},live);
     }catch(_){return {code:'unknown'};}
     finally{leave(p,s.owner);}
   }
@@ -86,6 +96,6 @@ function createConversationView({db,getSelectedIdentity,getScenario,now=clock}={
     }catch(_){return {code:'unknown'};}finally{leave(p,s.owner);}
   }
   function invalidate(p){if(object(p))views.delete(p);}
-  return Object.freeze({open,older,acknowledge,recover,invalidate});
+  return Object.freeze({open,older,acknowledge,acknowledgeAt,recover,invalidate});
 }
 module.exports={createConversationView};

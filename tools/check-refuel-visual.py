@@ -72,6 +72,22 @@ with sync_playwright() as pw:
         draw(dict(kind="unavailable"));shot("11-unavailable")
         draw(dict(kind="ready",snapshot=S));assert p.locator(".fuel").last.is_disabled();shot("12-electro")
         p.locator(".fuel").first.click();p.locator("#sum").click();p.locator("#range").fill("2000");draw(dict(kind="quoted",snapshot=S,quote=Q));assert p.locator("#amount").inner_text()=="$42";shot("13-sum",True)
+        # Reconnect is a historical read, with no current station/vehicle/tank/bounds.
+        original={**Q,"remainingMs":0}
+        draw(dict(kind="unknown",snapshot=None,quote=original))
+        assert p.locator("#capacity").inner_text()=="—" and p.locator("#total").inner_text()=="$42"
+        assert p.locator("#min").inner_text()=="—" and p.locator(".fuel:disabled").count()==5
+        shot("14-reconnect-unknown",True)
+        p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"recover","1"]
+        draw(dict(kind="recovering",snapshot=None,quote=original))
+        assert p.locator("#primary").is_disabled();shot("15-reconnect-checking",True)
+        draw(dict(kind="settled",snapshot=None,quote=original,receipt=R,historical=True))
+        assert p.locator("#message").inner_text()=="Историческая квитанция" and p.locator("#capacity").inner_text()=="—"
+        assert p.locator("#total-label").inner_text()=="Списано наличными";shot("16-reconnect-receipt",True)
+        p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"refresh"]
+        draw(dict(kind="rejected",snapshot=None,quote=original,historical=True))
+        assert p.locator("#total-label").inner_text()=="Сумма запроса" and p.locator("#primary").inner_text()=="Обновить данные"
+        shot("17-reconnect-released",True)
         assert not errors,errors
         p.close()
     br.close()

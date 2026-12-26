@@ -37,6 +37,7 @@
   }
   function select(s,type,q){const f=s&&s.fuels.find(r=>r.type===type);if(!f||!f.canQuote||!ml(q)||q<f.bounds.stepMl||q>f.bounds.maxQuantityMl||q%f.bounds.stepMl)return null;const cost=exactCost(q,f.pricePerLitre);return cost?{type,quantityMl:q,cost}:null;}
   function quoteMatches(s,q,type,quantity){const a=select(s,type,quantity),f=s&&s.fuels.find(r=>r.type===type);return !!(a&&q&&q.code==='quoted'&&q.type===type&&q.quantityMl===quantity&&q.policyVersion===s.tank.policyVersion&&q.pricePerLitre===f.pricePerLitre&&q.expectedCost===a.cost&&q.eligible===true&&q.purchaseEnabled===true&&sameBounds(q.bounds,f.bounds));}
+  function recoveryQuote(q){return q&&liquid(q.type)&&version(q.policyVersion)&&exactCost(q.quantityMl,q.pricePerLitre)===q.expectedCost&&q.expectedCost!==null?{type:q.type,policyVersion:q.policyVersion,quantityMl:q.quantityMl,pricePerLitre:q.pricePerLitre,expectedCost:q.expectedCost}:null;}
   function receiptMatches(q,r){return !!(q&&r&&r.type===q.type&&r.quantityMl===q.quantityMl&&r.policyVersion===q.policyVersion&&r.pricePerLitre===q.pricePerLitre&&r.cost===q.expectedCost&&ml(r.capacityMl)&&r.capacityMl>0&&ml(r.remainingMl)&&r.remainingMl>=r.quantityMl&&r.remainingMl<=r.capacityMl&&cash(r.balanceAfter));}
-  return {types,normalizeSnapshot,exactCost,select,quoteMatches,receiptMatches};
+  return {types,normalizeSnapshot,exactCost,select,quoteMatches,receiptMatches,recoveryQuote};
 });

@@ -9,7 +9,7 @@ const installed=new WeakSet();
 const unresolvedRoutes=new WeakSet(),pendingRoutes=new WeakSet();
 const object=p=>p!==null&&typeof p==='object';
 function createNativePhoneHost(mp,config={}){
-  const {db,garage,getIdentity,getFocusLease,canUsePhone,hasPresented,now,nativeReadAccepted,durableMessages,messageRecoveryDiscovery,nativeWaypointAccepted,placeWaypoint,hasGaragePresented,hasRouteConsent}=config,events=mp?.events,players=mp?.players;
+  const {db,garage,getIdentity,getFocusLease,canUsePhone,hasPresented,now,nativeReadAccepted,durableMessages,messageRecoveryDiscovery,messagePresentationAccepted,nativeWaypointAccepted,placeWaypoint,hasGaragePresented,hasRouteConsent}=config,events=mp?.events,players=mp?.players;
   if(nativeReadAccepted!==true||!events||typeof events.add!=='function'||typeof events.remove!=='function'||installed.has(events)||
     !players||typeof players.at!=='function'||typeof players.exists!=='function'||[getIdentity,getFocusLease,canUsePhone,hasPresented].some(f=>typeof f!=='function'))throw TypeError('Missing accepted native phone contract');
   if(nativeWaypointAccepted===true&&(!garage||typeof garage.withOwnedNativeLocation!=='function'||[placeWaypoint,hasGaragePresented,hasRouteConsent].some(f=>typeof f!=='function')))throw TypeError('Missing accepted phone waypoint contract');
@@ -23,7 +23,7 @@ function createNativePhoneHost(mp,config={}){
   function revoke(p,s){if(!s||sessions.get(p)!==s)return false;sessions.delete(p);blockedLease.set(p,s.lease);life.invalidateGarageRoute(p);return true;}
   function current(p){const s=sessions.get(p);if(!s)return null;const a=observe(p);
     if(!a||a.identity!==s.identity||a.lease!==s.lease||a.owner!==s.owner||a.characterId!==s.characterId){revoke(p,s);return null;}return s;}
-  const life=createPhoneLifecycle({db,now,durableMessages,messageRecoveryDiscovery,
+  const life=createPhoneLifecycle({db,now,durableMessages,messageRecoveryDiscovery,messagePresentationAccepted,
     garageRoute:nativeWaypointAccepted===true?{garage,nativeWaypointAccepted:true,placeWaypoint,unresolvedRoutes,pendingRoutes,
       getLease:(p,identity,generation)=>{const s=current(p);return s&&s.identity===identity&&s.generation===generation?s.lease:null;},
       hasGaragePresented:(p,ticket,proof,identity,generation,lease)=>{const s=current(p);return !!s&&s.identity===identity&&s.generation===generation&&s.lease===lease&&hasGaragePresented(p,ticket,proof,identity,generation,lease)===true&&current(p)===s;},

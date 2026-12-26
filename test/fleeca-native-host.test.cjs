@@ -197,3 +197,75 @@ test('A2 private presentation uses paid account and actual receipt history from 
   f.handlers.get('playerDeath')(f.p);
   assert.equal((await ui.receipt(f.p,again.receipts[0].token)).view.kind,'unknown');
 });
+test('private A2 binding requires exact native and focus leases, discovers original durable transfer, never resends',async t=>{
+  const {createFleecaUiBinding}=require('../packages/rp/economy/fleeca-ui-binding');
+  const f=await fixture(t),h=f.make();await b.prepareTransferIntents(f.c);
+  const policy=f.config.getPolicy();
+  await applyCash(f.c,{...f.z,operationKey:'fixture:cash:bob',source:'fixture:credit',delta:'100'});
+  for(const p of [f.a,f.z]){
+    await b.openWithCard(f.c,policy,{...p,branchId:'fixture-branch',operationKey:'bank:open:'+p.owner,...b.quoteOpening(policy,'standard')});
+    await b.moveCash(f.c,{...p,operationKey:'bank:cash:'+p.owner,kind:'deposit',amount:'50'});
+  }
+  const request={...f.a,senderAccountNumber:'1',recipientCharacterId:f.z.characterId,recipientAccountNumber:'2',
+    operationKey:'bank:transfer:binding',amount:'10',fee:'2'};
+  const reservation=await b.reserveTransferIntent(f.c,request,()=>true);
+  assert.equal(reservation.code,'reserved');
+  let focus={},events=[];const config={host:h,player:f.p,siteId:'fixture-branch',focusLease:focus,getFocusLease:()=>focus,
+    emit:(...a)=>events.push(a),uiAccepted:true};
+  assert.throws(()=>createFleecaUiBinding({...config,uiAccepted:false}));
+  const ui=createFleecaUiBinding(config);
+  const generation=ui.open();assert.ok(generation);
+  assert.deepEqual(events,[['regal:fleecaUI:bind',generation]]);
+  assert.equal(await ui.ready('f'.repeat(32)),false);
+  assert.equal(await ui.ready(generation),true);
+  const view=()=>JSON.parse(events[events.length-1][2]);
+  assert.equal(view().kind,'unknown');assert.equal(view().canRecover,true);assert.equal(view().payable,false);
+  assert.ok(!JSON.stringify(events).includes(request.operationKey));assert.ok(!JSON.stringify(events).includes(reservation.attemptToken));
+  assert.equal(await ui.command(generation,'pay',view().revision),false);
+  assert.equal(await ui.command(generation,'recover',view().revision),true);
+  assert.equal(view().kind,'unknown');assert.equal((await b.readAccount(f.c,f.a)).balance,'50');
+  assert.equal((await b.settleTransferIntent(f.c,request,reservation.attemptToken,()=>true)).code,'applied');
+  assert.equal(await ui.command(generation,'recover',view().revision),true);
+  assert.equal(view().kind,'receipt');assert.equal(view().total,'12');assert.equal(view().balance,null);
+  assert.equal(await ui.command(generation,'refresh',view().revision),true);
+  assert.equal(view().kind,'unavailable');assert.equal(view().balance,'38');
+  const choices=ui.history();assert.equal(choices.length,1);
+  assert.equal(await ui.selectReceipt(generation,choices[0].token),true);
+  assert.equal(view().kind,'receipt');
+  assert.equal(await ui.selectReceipt(generation,choices[0].token),false);
+  focus={};assert.equal(ui.check(),false);assert.deepEqual(events.at(-1),['regal:fleecaUI:invalidate',generation]);
+  assert.equal(await ui.command(generation,'refresh',99),false);
+  assert.equal((await b.readAccount(f.c,f.a)).balance,'38');
+});
+test('A2 ready in flight loses focus or selected identity without publishing stale read; exact revision only',async t=>{
+  const {createFleecaUiBinding}=require('../packages/rp/economy/fleeca-ui-binding');
+  const f=await fixture(t);
+  let blocked=false,release,entered;
+  const reached=new Promise(r=>{entered=r;});
+  const db={tx:(...a)=>f.c.tx(...a),query:async(...a)=>{
+    const result=await f.c.query(...a);
+    if(blocked){blocked=false;await new Promise(r=>{release=r;entered();});}
+    return result;
+  }};
+  const h=f.make({db});let focus={},events=[];
+  const config=()=>({host:h,player:f.p,siteId:'fixture-branch',focusLease:focus,getFocusLease:()=>focus,
+    emit:(...a)=>events.push(a),uiAccepted:true});
+  const ui=createFleecaUiBinding(config()),g=ui.open();blocked=true;
+  const loading=ui.ready(g);await reached;focus={};release();
+  assert.equal(await loading,false);
+  assert.deepEqual(events,[['regal:fleecaUI:bind',g],['regal:fleecaUI:invalidate',g]]);
+  f.lease(f.p);events=[];const next=createFleecaUiBinding(config()),n=next.open();
+  assert.equal(await next.ready(n),true);
+  assert.equal(await next.command(n,'refresh',0),false);
+  assert.equal(await next.command(g,'close',0),false);
+  f.identities.set(f.p,f.z);f.lease(f.p);
+  assert.equal(next.check(),false);assert.deepEqual(events.at(-1),['regal:fleecaUI:invalidate',n]);
+  f.lease(f.p);events=[];const native=createFleecaUiBinding(config()),nativeGen=native.open();
+  assert.equal(await native.ready(nativeGen),true);
+  f.handlers.get('playerDeath')(f.p);
+  assert.deepEqual(events.at(-1),['regal:fleecaUI:invalidate',nativeGen]);
+  f.handlers.get('playerSpawn')(f.p);f.lease(f.p);events=[];
+  const disposed=createFleecaUiBinding(config()),disposedGen=disposed.open();
+  assert.equal(await disposed.ready(disposedGen),true);
+  h.dispose();assert.deepEqual(events.at(-1),['regal:fleecaUI:invalidate',disposedGen]);
+});

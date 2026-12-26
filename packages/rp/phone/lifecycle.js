@@ -16,7 +16,7 @@ const opaque=()=>Object.freeze({});
 // Private host contract only, no event registration. All callbacks must read
 // actual server/native-owned state; hasPresented must be trusted evidence of
 // exact whole-page presentation + explicit acceptance, never a remote flag.
-function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,readGarageRegistryState,now=clock,durableMessages=false,messageRecoveryDiscovery=false,garageRoute}={}){
+function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,readGarageRegistryState,now=clock,durableMessages=false,messageRecoveryDiscovery=false,messagePresentationAccepted=false,garageRoute}={}){
   if(!db||typeof db.query!=='function'||typeof db.tx!=='function'||[getSelectedIdentity,getPlayerGeneration,isPhoneAllowed,hasPresented,now].some(f=>typeof f!=='function'))throw TypeError('Invalid phone lifecycle configuration');
   const routeBindings=new WeakMap(),routeUnknown=garageRoute?.unresolvedRoutes instanceof WeakSet?garageRoute.unresolvedRoutes:new WeakSet(),routePending=garageRoute?.pendingRoutes instanceof WeakSet?garageRoute.pendingRoutes:new WeakSet(),routeSpent=new WeakSet();
   const roots=new WeakMap(),pendingPlayers=new WeakSet(),pendingOwners=new Set(),rates=new Map();let lastTime=0;
@@ -107,13 +107,19 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
   async function older(p,h,ticket,...extra){if(extra.length)return {code:'invalid'};return readPage(p,h,true,ticket);}
   async function acknowledgePresented(p,h,ticket,...extra){
     if(extra.length)return {code:'invalid'};
+    const result=await acknowledgePresentedAt(p,h,ticket,()=>true);return result.code==='notPresented'?{code:'denied'}:result;
+  }
+  // Presenter owns the current published page/sequence lifetime. This
+  // callback is trusted server code, never a client event or proof flag.
+  async function acknowledgePresentedAt(p,h,ticket,renderCurrent,...extra){
+    if(extra.length||typeof renderCurrent!=='function')return {code:'invalid'};
     const x=conversation(p,h);if(!x||!x.c.page||x.c.page.ticket!==ticket)return {code:'denied'};
     const page=x.c.page;
+    const proofCurrent=()=>{try{return active(p,x)&&x.c.page===page&&renderCurrent()===true&&hasPresented(p,page.ticket,page.proof,x.s.identity,x.s.generation)===true&&active(p,x)&&x.c.page===page&&renderCurrent()===true;}catch(_){return false;}};
     return run(p,x,async()=>{
       if(page.claimed)return {code:'unknown'};
-      let proof=false;try{proof=hasPresented(p,page.ticket,page.proof,x.s.identity,x.s.generation)===true;}catch(_){}
-      if(!proof||!active(p,x)||x.c.page!==page)return {code:'denied'};
-      const out=await views.acknowledge(p,page.viewId);if(!['rate','busy'].includes(out.code))page.claimed=true;return out;
+      if(!proofCurrent())return {code:'notPresented'};
+      const out=await views.acknowledgeAt(p,page.viewId,proofCurrent);if(!['rate','busy'].includes(out.code))page.claimed=true;return out;
     },true);
   }
   async function recoverView(p,h,ticket,...extra){
@@ -355,6 +361,6 @@ function createPhoneLifecycle({db,getSelectedIdentity,getPlayerGeneration,isPhon
       return {...out,routeInspection:ticket};}
     catch(_){return current()?{code:'unknown'}:{code:'denied'};}finally{leavePending(p,x.s.owner);}
   }
-  return Object.freeze({garageRouteEnabled:!!route,requestGarageRoute,invalidateGarageRoute:p=>{if(route){route.invalidate(p);routeBindings.delete(p);}},messageRecoveryDiscoveryEnabled:!!recovery,openMessageRecovery,leaveMessageRecovery,recoverMessageRow,resumeMessageRecovery,open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,recoverPendingMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,openMessageThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
+  return Object.freeze({messagePresentationEnabled:messagePresentationAccepted===true,acknowledgePresentedAt,garageRouteEnabled:!!route,requestGarageRoute,invalidateGarageRoute:p=>{if(route){route.invalidate(p);routeBindings.delete(p);}},messageRecoveryDiscoveryEnabled:!!recovery,openMessageRecovery,leaveMessageRecovery,recoverMessageRow,resumeMessageRecovery,open,close,select,leave,read,older,acknowledgePresented,recoverView,issueMessage,sendMessage,recoverMessage,recoverPendingMessage,openContacts,leaveContacts,refreshContacts,offerAdd,offerRemove,applyContact,openThreads,openMessageThreads,olderThreads,leaveThreads,targetFromContact,targetFromThread,openGarage,leaveGarage,refreshGarage,nextGaragePage,inspectGarageRow});
 }
 module.exports={createPhoneLifecycle};

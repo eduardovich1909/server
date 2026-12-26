@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Девятнадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): opt-in private explicit focus+native site lease with generation/revision lifecycle, actual own history and durable original transfer recovery read-only; no raw keys or payment. [Vehicles](packages/rp/vehicles/README.md): private reconnect uses exact immutable refuel recovery capability under renewed bounded selected-owner read guard, no current tank inferred; unknown blocks new payment. [Phone](packages/rp/phone/README.md): host-only exact dialogue page capture and accepted actual whole-page presentation guard across marker proof/SQL, unknown ACK recovered by read only. No public event, new migration, feature activation or native transport acceptance.
+
 ## Восемнадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): 113 original durable transfer intent, committed one-shot claim before debit; exact transfer + usage + settlement, no automatic release or retry; owner-approved A2 readonly private presentation with actual history/receipt and no payable authority. [Vehicles](packages/rp/vehicles/README.md): 114 immutable exact typed fuel quote reservation, 64 active bounded and one actor, atomic existing cash/tank/receipt and historical recovery after reconnect, release only definitive original refusal without money/receipt; no actual native acceptance. [Phone](packages/rp/phone/README.md): trusted inspected row, lease/consent/presentation, accepted private route request, positive close, unknown blocks same live player's retry; no browser action/native transport. Native GTA and production flags unchanged.

@@ -4,7 +4,7 @@
 const {createFleecaAccess}=require('./fleeca-access');
 const {createBankReadSession}=require('./fleeca-bank-read');
 const {createOpeningQuotes}=require('./fleeca-opening-quotes');
-const {readAccount,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent}=require('./fleeca');
+const {readAccount,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent,readPendingTransferIntent,recoverTransferIntent}=require('./fleeca');
 const installed=new WeakSet();
 // Bounded per native event bus, retained across host disposal/reinstall in
 // the same process. Never evict unresolved payments or infer failure by time.
@@ -54,6 +54,7 @@ function createNativeFleecaHost(mp,config={}){
   const access=createFleecaAccess({locations,getSelectedIdentity:p=>observe(p)?.identity,readGameTime,readBranchNpc});
   function clear(p,block){
     const s=sessions.get(p);
+    if(block&&s){const ui=presentationLeases.get(p);if(ui)ui.revoke(s.lease);}
     if(s&&block)revokedLeases.add(s.lease);
     sessions.delete(p);access.invalidate(p);bank.invalidate(p);opening.invalidate(p);
     return !!s;
@@ -210,6 +211,54 @@ function createNativeFleecaHost(mp,config={}){
       }catch(_){return {code:'unknown'};}
     });
   }
+  // Private presentation lease, independent of the bank pagination child.
+  // No owner, operation key or token is returned to the browser.
+  const presentationLeases=new WeakMap(),activePresentations=new Set();
+  function bindPresentation(p,siteId,onInvalidated){
+    const a=observe(p);
+    if(!a||a.lease.siteId!==siteId||typeof onInvalidated!=='function')return null;
+    const previous=presentationLeases.get(p);if(previous)previous.revoke();
+    if(activePresentations.size>=64)return null;
+    const gate=createFleecaAccess({locations,getSelectedIdentity:p=>observe(p)?.identity,readGameTime,readBranchNpc});
+    const bound=gate.bind(p,siteId,'account-access');
+    if(!bound)return null;
+    let handle;
+    function isCurrent(){
+      const now=observe(p);
+      return presentationLeases.get(p)===handle&&!!now&&now.identity===a.identity&&now.lease===a.lease&&
+        now.owner===a.owner&&now.characterId===a.characterId&&bound.current();
+    }
+    async function pendingTransfer(accountNumber){
+      if(!isCurrent())return {code:'unknown'};
+      try{
+        const prepared=await db.query('SELECT version FROM regal_migrations WHERE version=113');
+        if(!isCurrent())return {code:'unknown'};
+        if(!prepared.rows.length)return {code:'none'};
+        const original=await readPendingTransferIntent(db,{owner:a.owner,characterId:a.characterId});
+        if(!isCurrent())return {code:'unknown'};
+        if(!original)return {code:'none'};
+        if(original.senderAccountNumber!==accountNumber)return {code:'unknown'};
+        // Closure retains the original exact persisted terms only, no
+        // settlement path. Missing receipt never constitutes a refusal.
+        const recover=async()=>recoverTransferIntent(db,original,isCurrent,original.tracking||undefined);
+        return {code:'pending',recover};
+      }catch(_){return {code:'unknown'};}
+    }
+    function revoke(lease){
+      if(presentationLeases.get(p)!==handle||lease!==undefined&&lease!==a.lease)return;
+      presentationLeases.delete(p);activePresentations.delete(handle);gate.invalidate(p);
+      try{onInvalidated();}catch(_){}
+    }
+    function close(){
+      if(presentationLeases.get(p)!==handle)return;
+      presentationLeases.delete(p);activePresentations.delete(handle);gate.invalidate(p);
+      const now=observe(p);
+      if(now&&now.lease===a.lease&&now.identity===a.identity)invalidate(p);
+    }
+    handle=Object.freeze({current:isCurrent,pendingTransfer,close,revoke});
+    presentationLeases.set(p,handle);activePresentations.add(handle);
+    return handle;
+  }
   function invalidateAccess(p,lease){
     if(!active||!object(p)||!object(lease))return false;
     const s=sessions.get(p);if(!s||s.lease!==lease)return false;
@@ -217,6 +266,7 @@ function createNativeFleecaHost(mp,config={}){
   }
   function invalidate(p){
     if(!active||!object(p))return;
+    const ui=presentationLeases.get(p);if(ui)ui.revoke();
     const work=pending.get(p);if(work)work.revoked=true;
     try{const lease=getAccessLease(p);if(object(lease))revokedLeases.add(lease);}catch(_){}
     clear(p,true);
@@ -228,9 +278,9 @@ function createNativeFleecaHost(mp,config={}){
   function quit(p){if(active&&object(p)){retired.add(p);invalidate(p);}}
   const handlers=[['playerStartEnterVehicle',start],['playerStartExitVehicle',start],['playerEnterVehicle',finish],
     ['playerExitVehicle',finish],['playerDeath',death],['playerSpawn',spawn],['playerQuit',quit]],registered=[];
-  function dispose(){if(!active)return;active=false;for(const [name,fn] of registered)try{events.remove(name,fn);}catch(_){}installed.delete(events);}
+  function dispose(){if(!active)return;active=false;for(const ui of activePresentations)ui.revoke();for(const [name,fn] of registered)try{events.remove(name,fn);}catch(_){}installed.delete(events);}
   installed.add(events);
   try{for(const [name,fn] of handlers){registered.push([name,fn]);events.add(name,fn);}}catch(err){dispose();throw err;}
-  return Object.freeze({openBank,pageBank,issueOpening,payOpening,recoverOpening,pendingOpening,invalidateAccess,invalidate,dispose});
+  return Object.freeze({bindPresentation,openBank,pageBank,issueOpening,payOpening,recoverOpening,pendingOpening,invalidateAccess,invalidate,dispose});
 }
 module.exports={createNativeFleecaHost};
