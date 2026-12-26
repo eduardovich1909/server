@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import http.client
+import hashlib
 import json
 import re
 import uuid
 import zipfile
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -77,73 +77,10 @@ def read_native_report(run_id: str):
     return value if valid_native_report(value,run_id) else None
 
 
-@dataclass(frozen=True)
-class Scenario:
-    slug: str
-    label: str
-    checks: tuple[str, ...]
+from qa_scenarios import Scenario, SCENARIOS
 
-
-SCENARIOS = (
-    Scenario("selected-actor", "Спавн: серверное наблюдение", (
-        "Войти одноразовым тестовым аккаунтом и выбрать персонажа.",
-        "Выполнить команду, которую лаунчер покажет для этого запуска.",
-        "Сверить факт спавна и отдельно проверить управление и экран.",
-    )),
-    Scenario("onboarding", "Вход и персонаж", (
-        "Войти тестовым аккаунтом и открыть список персонажей.",
-        "Создать персонажа; убедиться, что имя и слот сохранились после входа.",
-        "Выбрать точку входа и убедиться, что управление вернулось.",
-    )),
-    Scenario("inventory", "Инвентарь", (
-        "Открыть инвентарь клавишей I после спавна.",
-        "Перенести предмет в свободную ячейку и проверить количество.",
-        "Закрыть окно, войти повторно и проверить положение предмета.",
-    )),
-    Scenario("appearance", "Редактор внешности", (
-        "Открыть ателье; проверить вращение и увеличение камеры.",
-        "Сменить параметр, сохранить и открыть редактор повторно.",
-        "Закрыть редактор и проверить камеру и управление персонажем.",
-    )),
-    Scenario("hydration", "Вода и жажда", (
-        "Обнаружить шкалу жажды и подождать её изменения.",
-        "Выпить воду в инвентаре; проверить остаток и рост шкалы.",
-        "Переподключиться и проверить сохранение значения.",
-    )),
-    Scenario("registrations", "Регистрация и авторизация", (
-        "Создать новый отдельный тестовый аккаунт. Не записывать пароль в отчёт.",
-        "Выйти и войти тем же тестовым аккаунтом.",
-        "Проверить ошибку входа и сохранение фокуса формы.",
-    )),
-    Scenario("spawn", "Обе точки спавна", (
-        "Выбрать аэропорт и проверить положение и управление.",
-        "Переподключиться и выбрать площадь Легиона.",
-    )),
-    Scenario("hud", "HUD, курсор и чат", (
-        "Проверить HUD после спавна: наложения, отступы, читаемость.",
-        "Открыть меню, проверить курсор, клавишу T и отсутствие действий машины/персонажа.",
-        "Закрыть меню: проверить возврат HUD, чата и управления.",
-    )),
-    Scenario("welcome", "Стартовая награда", (
-        "На тестовом персонаже подойти к пункту прибытия и получить воду.",
-        "Сверить стопку в инвентаре и отсутствие повторной награды после входа.",
-    )),
-    Scenario("vehicles", "За рулём", (
-        "Сесть за руль разрешённой тестовой машины и проверить спидометр.",
-        "Проверить двигатель, свет и ремень; выйти, индикаторы водителя должны исчезнуть.",
-    )),
-    Scenario("backpack", "Рюкзак и сохранение", (
-        "Получить, надеть и открыть 30 ячеек рюкзака.",
-        "Переложить предмет, переподключиться и проверить сохранение.",
-        "Убедиться, что непустой рюкзак не снимается; вернуть предмет и снять пустой.",
-    )),
-    Scenario("interactions", "Взаимодействия и меню", (
-        "Открыть доступное взаимодействие только в его зоне.",
-        "Проверить мышь, клавиатуру, закрытие меню, возврат действий в мир.",
-    )),
-)
-
-RESULTS = frozenset({"passed","failed","skipped"})
+RESULTS = frozenset({"passed","failed","skipped","blocked"})
+_UNOBSERVED = object()
 CAPTURE_RE = re.compile(r"screenshot-[0-9]{3}\.png\Z")
 
 
@@ -158,45 +95,79 @@ def write_json(path: Path, payload: dict) -> None:
 
 
 class Session:
-    def __init__(self, folder: Path, scenario: Scenario, uid: str) -> None:
+    def __init__(self, folder: Path, scenario: Scenario, uid: str, *, marker=None) -> None:
         self.folder, self.scenario, self.uid = folder, scenario, uid
         self.state, self.started_at, self.ended_at = "running", utc_now(), None
         self.observations = [{"check": i, "result": "not_run"} for i in range(len(scenario.checks))]
+        self._marker_start = self._normalize_marker(marker) if marker is not None else None
+        if marker is not None and not self._marker_start: raise ValueError("Не подтверждена версия QA.")
+        self._marker_last = self._marker_start
+        self.captures=[]
+        self.evidence_status = "bound" if self._marker_start else "unbound"
+
+    @staticmethod
+    def _normalize_marker(marker):
+        if type(marker) is not dict: return None
+        from qa_marker import validate_marker
+        return validate_marker(marker, marker.get("buildSha"), marker.get("resourceDigest"))
+
+    @property
+    def marker_start(self):
+        return dict(self._marker_start) if self._marker_start else None
+
+    def observe_marker(self, marker=_UNOBSERVED):
+        if self.state!="running":raise ValueError("Проверка не активна.")
+        if not self._marker_start: return None
+        if marker is _UNOBSERVED: raise ValueError("Нужна свежая проверка той же сборки QA.")
+        from qa_marker import validate_marker
+        latest=validate_marker(marker,self._marker_start["buildSha"],self._marker_start["resourceDigest"],previous_boot=self._marker_start["bootId"])
+        if latest is None or latest["observedAt"]<self._marker_last["observedAt"]:
+            self.evidence_status="interrupted"
+            self.finish("interrupted")
+            raise ValueError("Версия или запуск QA не подтверждены. Проверка прервана.")
+        self._marker_last=latest
+        return latest["observedAt"]
+
+    def _evidence(self):
+        if not self._marker_start:return {}
+        return {"markerStart":self._marker_start,"markerLast":self._marker_last,"evidenceStatus":self.evidence_status,"captures":self.captures}
 
     @classmethod
-    def new(cls, root: Path, scenario: Scenario) -> Session:
+    def new(cls, root: Path, scenario: Scenario, *, marker=None) -> Session:
         uid = uuid.uuid4().hex
         folder = root / ("regal-qa-"+uid)
+        session = cls(folder, scenario, uid, marker=marker)
         folder.mkdir(parents=True, exist_ok=False)
-        session = cls(folder, scenario, uid)
         write_json(folder/"job.json", {
-            "schema": 1, "id": uid, "mode": "manual", "scenario": scenario.slug,
-            "checks": list(scenario.checks), "createdAt": session.started_at,
+            "schema": 2 if session._marker_start else 1, "id": uid, "mode": "manual", "scenario": scenario.slug,
+            "checks": list(scenario.checks), "createdAt": session.started_at, **session._evidence(),
         })
         session.persist()
         return session
 
     def persist(self) -> None:
         write_json(self.folder/"report.json", {
-            "schema": 1, "id": self.uid, "scenario": self.scenario.slug, "mode": "manual",
+            "schema": 2 if self._marker_start else 1, "id": self.uid, "scenario": self.scenario.slug, "mode": "manual",
             "state": self.state, "startedAt": self.started_at, "endedAt": self.ended_at,
             "observationSource": "player", "checks": list(self.scenario.checks),
-            "observations": self.observations,
+            "observations": self.observations, **self._evidence(),
         })
 
-    def record(self, ordinal: int, result: str) -> None:
+    def record(self, ordinal: int, result: str, *, marker=_UNOBSERVED) -> None:
         if self.state != "running" or type(ordinal) is not int or not 0 <= ordinal < len(self.observations) or result not in RESULTS:
             raise ValueError("Шаг нельзя изменить.")
         if self.observations[ordinal]["result"] != "not_run":
             raise ValueError("Результат шага уже записан.")
+        observed=self.observe_marker(marker)
         self.observations[ordinal]["result"] = result
+        if observed is not None:self.observations[ordinal]["markerObservedAt"]=observed
         if all(o["result"] != "not_run" for o in self.observations):
             self.finish("completed")
         else:
             self.persist()
 
     def finish(self, state: str) -> None:
-        if state not in {"stopped","completed"}:
+        if state not in {"stopped","completed","interrupted"}:
             raise ValueError("Неизвестный статус.")
         if self.state != "running":
             return
@@ -215,19 +186,46 @@ class Session:
                 return p
         raise ValueError("Лимит скриншотов исчерпан.")
 
-    def record_native(self, value) -> None:
+    @staticmethod
+    def _capture_digest(path):
+        digest=hashlib.sha256()
+        with path.open("rb") as f:
+            header=f.read(8)
+            if header!=b"\x89PNG\r\n\x1a\n":raise ValueError("Недопустимый кадр проверки.")
+            digest.update(header)
+            for block in iter(lambda:f.read(65536),b""):digest.update(block)
+        return digest.hexdigest()
+
+    def record_capture(self, path: Path, *, marker=_UNOBSERVED) -> None:
+        if self.state!="running" or not CAPTURE_RE.fullmatch(path.name) or path.is_symlink() or not path.is_file() or path.resolve().parent!=self.folder.resolve() or any(c["file"]==path.name for c in self.captures):
+            raise ValueError("Недопустимый кадр проверки.")
+        digest=self._capture_digest(path)
+        observed=self.observe_marker(marker)
+        if observed is not None:
+            self.captures.append({"file":path.name,"sha256":digest,"markerObservedAt":observed})
+            self.persist()
+
+    def record_native(self, value, *, marker=_UNOBSERVED) -> None:
         if self.state!="running" or self.scenario.slug!="selected-actor" or not valid_native_report(value,self.uid):
             raise ValueError("Недопустимый серверный отчёт.")
+        self.observe_marker(marker)
         write_json(self.folder/"game-report.json",value)
+        if self._marker_start:self.persist()
 
     def archive(self) -> Path:
         """Whitelist locally generated artifacts, not arbitrary session files."""
         p=self.folder.parent/(self.folder.name+"-results.zip")
         if p.exists():
             p=self.folder.parent/(self.folder.name+"-results-"+uuid.uuid4().hex[:8]+".zip")
+        confirmed={c["file"]:c["sha256"] for c in self.captures}
+        if self._marker_start:
+            for name,digest in confirmed.items():
+                file=self.folder/name
+                if not file.is_file() or file.is_symlink() or file.resolve().parent!=self.folder.resolve() or self._capture_digest(file)!=digest:
+                    raise ValueError("Подтверждённый кадр изменён или отсутствует; ZIP не создан.")
         with zipfile.ZipFile(p, "x", compression=zipfile.ZIP_DEFLATED) as z:
             for file in sorted(self.folder.iterdir()):
-                allowed=file.name in {"report.json","job.json","game-report.json"} or CAPTURE_RE.fullmatch(file.name)
+                allowed=file.name in {"report.json","job.json","game-report.json"} or (CAPTURE_RE.fullmatch(file.name) and (not self._marker_start or file.name in confirmed))
                 if allowed and file.is_file() and not file.is_symlink() and file.resolve().parent == self.folder.resolve():
                     z.write(file, file.name)
         return p

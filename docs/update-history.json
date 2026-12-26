@@ -4,6 +4,54 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 146,
+      "mainSha": "feee53879e4c0288ca3c232d4c0478b87fbbe918",
+      "prSha": "7faef82910e10e28ca1a2495a8235084438bfd76",
+      "mergedAt": "2026-12-26T08:19:38Z",
+      "title": "Изолированные QA-профили телефона, денежного HUD и окружения",
+      "changes": [
+        "Телефон, наличные и окружение включаются только явно в отдельной QA-базе для разрешённого выбранного тестового аккаунта. Обычные настройки не наследуются.",
+        "Телефон и HUD получают настоящие данные соответствующего персонажа. Окружение остаётся собственным; потеря допуска до завершения SQL-транзакции отменяет весь перенос.",
+        "Обычный флаг земли выключен, утверждённые интерфейсы сохранены. Фактическая игровая проверка и установка отдельно не подтверждены."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "7faef82910e10e28ca1a2495a8235084438bfd76",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51920431803",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "feee53879e4c0288ca3c232d4c0478b87fbbe918",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51920914857",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 924,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 145,
       "mainSha": "2dd564328c8a863664ee89ff42f20e2b2b8ec2d7",
       "prSha": "6640f59efde1c8bdefec8788104ec2d9b2be9871",
