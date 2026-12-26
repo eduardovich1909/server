@@ -168,7 +168,14 @@ function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{},sele
         /^[0-9]{1,19}$/.test(next.revision) && BigInt(next.revision)>revision)due=now()+MINUTE;
       accept(next);
     },
-    interrupt(){epoch++;resumeOnLiving=true;due=now()+MINUTE;},
+    interrupt(){
+      epoch++;resumeOnLiving=true;
+      // Spawn can notify after the tracker is created but before its first
+      // confirmed read. Revoke an in-flight observation, not the initial-read
+      // schedule (including its existing retry backoff). Only an initialized
+      // hydration value has a living minute to restart.
+      if(value!==undefined)due=now()+MINUTE;
+    },
     close(){closed=true;},
     get value(){return value;}
   };
