@@ -27,15 +27,9 @@ test('ready spawns a freemode character once and shows the native welcome', () =
   assert.deepEqual(positions, [{ x: -1037.9, y: -2737.7, z: 20.2 }]);
   assert.match(messages.join(' '), /Добро пожаловать/);assert.doesNotMatch(messages.join(' '), /\/help/);
 });
-test('help responds to the requesting player', () => {
+test('boot does not register the removed help command', () => {
   const { commands } = loadServer();
-  const messages = [];
-  commands.get('help')({ outputChatBox: (m) => messages.push(m) });
-  assert.equal(messages.length, 4);
-  assert.match(messages[0], /Место входа: аэропорт/);
-  assert.match(messages[1], /Инвентарь:.*нужен режим персонажей/);
-  assert.match(messages[2], /Пункт прибытия: выключен/);
-  assert.match(messages[3], /Курьер: выключен/);assert.equal(commands.has('style'),false);assert.equal(commands.has('inv'),false);
+  assert.equal(commands.has('help'), false);
 });
 test('sample config binds to local machine and disables public listing', () => {
   const config = JSON.parse(fs.readFileSync(path.join(root, 'conf.example.json'), 'utf8'));
