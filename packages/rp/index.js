@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView, ownedCarsView, phonePreviewView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   backpackLook?.nativeReset(player);
@@ -137,9 +137,6 @@ function unavailable(command) {
   if(!accountsEnabled)return title+': доступ только в режиме с входом по паролю.';
   return title+(command==='inv'?': не включён на этом сервере.':': не включено на этом сервере.');
 }
-function commandHint(command,enabled,p,action) {
-  return `/${command}: ${!enabled?unavailable(command):selectedContext(p)?action:selectFirst}`;
-}
 if(testUrl) {
   let db;
   const getStore=()=>{
@@ -166,11 +163,11 @@ if(testUrl) {
     }catch(_){console.warn('[Regal] Баланс HUD выключен: нужен закрытый профиль.');}
     if(process.env.REGAL_OWNED_CARS_READ_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_OWNED_CARS_READ_ENABLED===true)try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      ownedCarsView=require('./vehicles/owned-cars-command').install(mp,{env:process.env,config,getStore,getContext:flow.selectedContext,getIdentity:flow.selectedIdentity});
+      require('./vehicles/owned-cars-command').install(mp,{env:process.env,config,getStore,getContext:flow.selectedContext,getIdentity:flow.selectedIdentity});
     }catch(_){console.warn('[Regal] Личные автомобили: чтение недоступно в текущем профиле.');}
     if(process.env.REGAL_PHONE_PREVIEW_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_PHONE_PREVIEW_ENABLED===true)try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      phonePreviewView=require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
+      require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
     }catch(_){console.warn('[Regal] Телефон: чтение недоступно в текущем профиле.');}
     let sharedActivities;
     if(jobsRequested&&schoolRequested&&process.env.REGAL_SHARED_ACTIVITIES_ENABLED==='1')try{
@@ -302,16 +299,3 @@ if(!inventoryEnabled){
   const invUnavailable=p=>reply(p,'inv',unavailable('inv'));
   mp.events.add('regal:inventory:requestOpen',(p,...args)=>{if(!args.length)invUnavailable(p);});
 }
-mp.events.addCommand('help',p=>reply(p,'help',
-  testUrl && spawnSelection?'Место входа: аэропорт Лос-Сантоса или площадь Легиона в меню персонажа.':'Место входа: аэропорт Лос-Сантоса.',
-  inventoryEnabled?(selectedContext(p)?'Инвентарь: клавиша I.':'Инвентарь: сначала выберите персонажа.') : unavailable('inv'),
-  ...(appearanceEnabled?['Редактор внешности: при создании персонажа.']:[]),
-  ...(ownedCarsView?['/mycars: '+(selectedContext(p)?'Список личных автомобилей.':'Сначала выберите персонажа.')]:[]),
-  ...(phonePreviewView?[selectedContext(p)?'Телефон: стрелка вверх. Личный гараж — только просмотр.':'Телефон: сначала выберите персонажа.']:[]),
-  welcomeEnabled
-    ?(selectedContext(p)?'Пункт прибытия: клавиша E у места спавна в аэропорту, пешком. Награда один раз на персонажа.':'Пункт прибытия: сначала выберите персонажа.')
-    :'Пункт прибытия: выключен на этом сервере.',
-  courierView
-    ?(selectedContext(p)?'Курьер: клавиша E у точки выдачи и доставки, пешком. Следуйте по маршруту на карте.':'Курьер: сначала выберите персонажа.')
-    :(courierRequested?'Курьер: недоступен в текущей конфигурации.':'Курьер: выключен на этом сервере.')
-));

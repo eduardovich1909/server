@@ -25,10 +25,10 @@ function boot(e,conf,store,identity='alice'){
  const drain=async()=>{while(remote.length){const [n,...a]=remote.shift();await fire(n,...a);}};
  return {player,mp,events,commands,output,chat,remote,keys,browsers,cursor,emit,fire,startClient,drain,advance:ms=>now+=ms};
 }
-test('closed preview flags require existing private auth profile and do not advertise uninstalled capabilities',()=>{
+test('closed preview flags require existing private auth profile and no help command in any mode',()=>{
  for(const [e,c,expected] of [[env,config,true],[{...env,REGAL_OWNED_CARS_READ_ENABLED:'0',REGAL_PHONE_PREVIEW_ENABLED:'0'},config,false],[{...env,REGAL_AUTH_ENABLED:'0'},config,false],[env,{...config,announce:true},false],[{...env,REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/postgres'},config,false],[{...env,REGAL_QA_DIAGNOSTICS_ENABLED:'1'},config,false]]){
   const b=boot(e,c,null);assert.equal(b.commands.has('mycars'),expected);assert.equal(b.events.has(NS+'open'),expected);
-  b.commands.get('help')(b.player);assert.equal(b.chat.some(x=>x.startsWith('/mycars:')),expected);assert.equal(b.chat.some(x=>x.startsWith('Телефон:')),expected);
+  assert.equal(b.commands.has('help'),false);
  }
 });
 test('actual boot plus generated client opens approved phone only after auth, lists real owned cars and releases focus',async t=>{
