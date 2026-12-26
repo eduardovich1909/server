@@ -40,10 +40,19 @@ with sync_playwright() as pw:
         assert p.locator('#world-lock-weather').inner_text()=='Дождь'
         fit();shot('lock-world');p.locator('#unlock').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'unlock']
         draw('home');fit();assert p.locator('.app:enabled').count()==1
+        # Low-height viewports keep labels legible without expanding the approved app cells.
+        assert p.locator('.app').first.evaluate('e=>getComputedStyle(e).fontSize')==('13px' if h<=800 else '10px')
+        assert p.locator('#world-home-date').evaluate('e=>getComputedStyle(e).fontSize')==('13px' if h<=800 else '10px')
+        assert p.locator('.app').evaluate_all("""apps=>apps.every(e=>{const a=e.getBoundingClientRect(), l=e.lastElementChild.getBoundingClientRect();return l.left>=a.left-.5&&l.right<=a.right+.5&&l.bottom<=a.bottom+.5})""")
         world(GEN,{'clock':'08:06','date':'26.12.2013','weather':'changing'})
         assert p.locator('#world-home-clock').inner_text()=='08:06'
         assert p.locator('#world-home-weather').inner_text()=='Смена погоды'
+        assert p.locator('#calendar-preview').is_disabled()
+        assert p.locator('#calendar-day').inner_text()=='ДЕК' and p.locator('#calendar-number').inner_text()=='26'
+        assert p.locator('#calendar-preview').get_attribute('aria-label')=='Игровая дата 26.12.2013. Календарь — недоступно'
         fit();shot('home-world');world(GEN,{});assert p.locator('#world-home-clock').inner_text()=='—:—'
+        assert p.locator('#calendar-day').inner_text()=='—' and p.locator('#calendar-number').inner_text()=='—'
+        assert p.locator('#calendar-preview').is_disabled()
         shot('home');p.locator('#open-garage').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'garage']
         draw('loading');fit();bounds('.categories',x+30*scale,y+116*scale,354*scale,44*scale);shot('loading')
         draw('list',vehicles=[VEHICLE,{'model':'blista','label':'Blista','registryState':'unknown'}],hasMore=True,remainingMs=8000);fit();bounds('.card:first-child',x+30*scale,y+199*scale,354*scale,98*scale);assert p.locator('.car-name').all_inner_texts()==['Sultan','Blista'];shot('list');p.locator('.card').first.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'inspect',0]

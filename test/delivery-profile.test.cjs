@@ -247,7 +247,10 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  const D=require('../packages/rp/jobs/construction'),work=await D.activeShift(c,'fixture',id);
  assert.ok(work);assert.equal(props.get(0).drawable,12);assert.equal(client.browser('construction-office'),undefined);
  p.position=f.office;assert.notEqual((await office('officeStart','walk')).code,'started');
- p.position=f.school[0].bay.kiosk;await commands.get('school')(p,'A');assert.equal(vehicles.size,0);
+ p.position=f.school[0].bay.kiosk;assert.equal(commands.has('school'),false);
+ assert.equal((await invoke('regal:school:','officeOpen')).status,'ready');
+ const blockedSchoolKey=out.findLast(o=>o.name==='regal:school:officeResult').args[0];
+ for(const fn of events.get('regal:school:officeStart'))await fn(p,blockedSchoolKey,'A');assert.equal(vehicles.size,0);
  p.position=building.pickup;await client.tick(1200);await action('pickup');
  const material=await D.activeTask(c,'fixture',id,work.shiftId);
  assert.ok(material);assert.equal(JSON.parse(data.get('regal:construction:material')).model,123456);

@@ -172,7 +172,7 @@ test('local world frame is generation-scoped, display only, and clears unknown f
  assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{"clock":"24:00"}'),false);
  assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{"unknown":"secret"}'),false);
  assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":2}'),true);
- assert.equal(cef.text('world-home-clock'),'08:05');
- assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{}'),true);assert.equal(cef.text('world-lock-clock'),'—:—');assert.equal(cef.text('world-home-weather'),'—');
+ assert.equal(cef.text('world-home-clock'),'08:05');assert.equal(cef.text('calendar-day'),'ДЕК');assert.equal(cef.text('calendar-number'),'26');
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{}'),true);assert.equal(cef.text('world-lock-clock'),'—:—');assert.equal(cef.text('world-home-weather'),'—');assert.equal(cef.text('calendar-day'),'—');assert.equal(cef.text('calendar-number'),'—');
  assert.equal(cef.commands.length,0);ui.close(a.lease,a.endpoint);
 });

@@ -679,3 +679,7 @@ probe bounds, keyup absence/de-duplication, occupied cursor, timeout and
 profile-off silence. Actual native failure cause is not yet confirmed;
 rebuild the coordinator-owned client package and retest ↑ in GTA after
 a fresh authorized launch. No new layout, migration or domain mutation.
+
+### Дата на иконке календаря
+
+Существующая иконка в закрытом read-only телефоне отображает только месяц (сокращённое название) и день из свежего подтверждённого world snapshot той же нативной сессии. При отсутствии/истечении данных — прочерки. Приложение календаря остаётся отключено; системная дата не используется, новых действий, SQL или remote нет. Настройки яркости/звука/DND пока не подключены: подтверждённого scoped persisted contract и действующего источника звука/уведомлений нет.

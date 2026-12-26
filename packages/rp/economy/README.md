@@ -420,3 +420,27 @@ authenticate/choose a character, wait for passive HUD and real cash row,
 open/close pause and other modal, verify row hides/restores; if absent,
 inspect fixed F11 cash HUD reason. The private profile gate and monetary
 ledger are unchanged. No real GTA run or deployed data observed here.
+
+### Closed NPC E read-only bridge
+`fleeca-npc-bridge.js::install(mp, options)` is a separate opt-in server
+installer; it does not register the old chat command, spawn a ped, enable a
+flag or install a browser. Requires the explicit existing read flag,
+authenticated local non-QA profile, accepted native/UI contracts, validated
+branch+ATM locations, actual player/ped pools, stable selected identity,
+trusted branch NPC registry and game clock, and owning focus callbacks
+`acquireFocus(player)`, `getFocusLease(player)`, `releaseFocus(player, lease)`.
+The trusted future client E owner sends `regal:fleeca:interact` with **no
+arguments**. Only the live branch NPC site is eligible; ATM is not an NPC
+entry. The server emits existing A2 bind/state/invalidate events only to
+that player; incoming `regal:fleeca:ready(generation)` and
+`regal:fleeca:command(generation, action, revision)` accept only current
+close/refresh/recover, not opening or payment. The internal host has no
+opening policy, consent or transaction capability; recovery reads only
+existing linked receipts. Invalid/late focus, death, vehicle transition,
+identity change or departure closes the exact lease. The owning integration
+must schedule `pulse()` (including the 15-second ready deadline) and call
+`dispose()` on teardown; no production timer or boot wiring is added.
+`node --test test/fleeca-npc-bridge.test.cjs` exercises the actual registered
+server event using native doubles and PGlite paid-account fixture, including
+closure and unchanged ledger. Actual verified site/NPC/time/focus provider,
+client E/CEF owner, release gating and GTA acceptance remain prerequisites.

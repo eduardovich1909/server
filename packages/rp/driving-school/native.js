@@ -2,6 +2,7 @@
 
 const {createExamRegistry,normalizeRoute,hasLicense}=require('./licenses');
 const {isWithin}=require('../inventory/world-proximity');
+const {hasCourierWork,hasConstructionShift}=require('../jobs/active-work');
 const identity=c=>c&&typeof c.owner==='string'&&c.owner.length>=1&&c.owner.length<=128&&
   typeof c.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(c.characterId)&&Number(c.characterId)<=2147483647;
 const result=code=>({code});
@@ -53,6 +54,11 @@ function createNativeSchool(c,{routes,fleet,getContext,now=Date.now,limit=32}){
       const licensed=await hasLicense(c,s.owner,s.characterId,route.category);
       if(!current(s))return finish(s,result('denied'))||result('denied');
       if(licensed)return finish(s,result('already_licensed'));
+      // A profile switch never clears durable work. Existing migration-aware
+      // read guards also cover trial work without initializing those systems.
+      const busy=await hasCourierWork(c,s.characterId)||await hasConstructionShift(c,s.characterId);
+      if(!current(s))return finish(s,result('denied'))||result('denied');
+      if(busy)return finish(s,result('activeShift'));
       const time=now();if(!Number.isFinite(time))return finish(s,result('unavailable'));
       const assigned=fleet.allocate(p,routeId);
       if(assigned.code!=='spawned')return finish(s,result(assigned.code));
