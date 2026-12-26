@@ -33,12 +33,14 @@ function showIdentity(player, character, context) {
     state.name = character.firstName + ' ' + character.lastName;
   }
   if(thirstEnabled && inventory && character && context) {
-    const {tracker}=require('./inventory/hydration-session');
+    const {tracker,selectedScope}=require('./inventory/hydration-session');
+    const current=selectedScope(mp,player,state.sessionId,p=>selectedIdentity(p),context.owner,character.id);
     state.hydration=tracker(inventory,selectedContext,player,context.owner,character.id,Date.now,()=>{
       sampleHud(player,state,readOnline());
       try {player.call('regal:inventory:thirst',[state.hydration.value]);} catch (_) { /* Optional display. */ }
-    });
+    },current);
   }
+  hudPlayers.get(player)?.hydration?.close();
   hudPlayers.set(player, state);
   sampleHud(player, state, readOnline());
   if (hudTimer === null && typeof setInterval === 'function') {
@@ -51,6 +53,7 @@ function showIdentity(player, character, context) {
     }, 500);
   }
 }
+for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,player=>hudPlayers.get(player)?.hydration?.interrupt());
 mp.events.add('playerQuit', player => {
   hudPlayers.get(player)?.hydration?.close();
   hudPlayers.delete(player);
@@ -132,7 +135,7 @@ const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
 // The release manifest is authoritative even when an older launcher still requests the starter grant.
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1' && require('./gameplay-flags.json').REGAL_WELCOME_SUPPLY_ENABLED===true;
 const chatReplies=new WeakMap();
-let selectedContext=()=>null;
+let selectedContext=()=>null,selectedIdentity=()=>null;
 function reply(player,command,...lines) {
   if(typeof player.outputChatBox!=='function')return;
   let previous=chatReplies.get(player);
@@ -167,7 +170,7 @@ if(testUrl) {
     const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled,backpackVisualEnabled,cashHudAvailable:p=>cashView===true&&(!qaUrl||qaCash?.allows(flow.selectedIdentity(p)?.owner)===true)});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
-    selectedContext=flow.selectedContext;
+    selectedContext=flow.selectedContext;selectedIdentity=flow.selectedIdentity;
     if(qaUrl?Boolean(qaCash):process.env.REGAL_CASH_HUD_ENABLED==='1')try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       cashView=require('./economy/cash-snapshot').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});

@@ -77,3 +77,27 @@ test('world display uses native GTA clock and whitelisted current weather, never
   hours=25;from=to=987;const changed=sample();
   assert.equal(changed.clock,undefined);assert.equal(changed.weather,undefined);
 });
+
+test('HUD native date shares Calendar Gregorian rules, zero-based month, rollover and pause invalidation',()=>{
+ const make=require('../client_packages/regal/hud-telemetry');let y=2000,m=1,d=29,t=0,pause=false,reads=0;
+ const clock={getDayOfMonth:()=>{reads++;return d;},getMonth:()=>m,getYear:()=>y,getHours:()=>12,getMinutes:()=>45};
+ const mp={players:{local:{}},game:{clock,ui:{isPauseMenuActive:()=>pause},gameplay:{getPrevWeatherTypeHashName:()=>0x36A83D84,getNextWeatherTypeHashName:()=>0x36A83D84}},gui:{cursor:{visible:false}}};
+ const sample=make(mp,()=>t);assert.equal(sample().date,'29.02.2000');assert.equal(reads,1);
+ d=1;m=2;t=999;assert.equal(sample().date,'29.02.2000');assert.equal(reads,1);
+ t=1000;assert.equal(sample().date,'01.03.2000');assert.equal(reads,2);
+ y=1900;m=1;d=29;t=2000;let state=sample();assert.equal(state.date,undefined);assert.equal(state.clock,'12:45');assert.equal(state.weather,'clear');
+ y=2024;d=29;t=3000;assert.equal(sample().date,'29.02.2024');
+ pause=true;assert.deepEqual(sample(),{paused:true});pause=false;m=12;assert.equal(sample().date,undefined);
+ m=0;d=1;t=4000;assert.equal(sample().date,'01.01.2024');
+ mp.gui.cursor.visible=true;assert.deepEqual(sample(),{paused:true});mp.gui.cursor.visible=false;delete clock.getYear;assert.equal(sample().date,undefined);
+ const {readWorld}=make;assert.equal(readWorld(mp.game).date,undefined);
+});
+
+test('HUD and Calendar reuse one date validator; native date does not depend on valid time or weather',()=>{
+ const dates=require('../client_packages/regal/world-date'),wire=require('../client_packages/regal/phone/state-wire');
+ assert.equal(wire.validWorldDate,dates.validWorldDate);assert.equal(wire.daysInMonth,dates.daysInMonth);
+ const make=require('../client_packages/regal/hud-telemetry'),game={clock:{getDayOfMonth:()=>31,getMonth:()=>11,getYear:()=>2025}};
+ assert.deepEqual(make.readWorld(game),{date:'31.12.2025'});
+ game.clock={getDayOfMonth:()=>1,getMonth:()=>0,getYear:()=>2026};assert.deepEqual(make.readWorld(game),{date:'01.01.2026'});
+ game.clock.getDayOfMonth=()=>{throw Error('native unavailable');};assert.deepEqual(make.readWorld(game),{});
+});

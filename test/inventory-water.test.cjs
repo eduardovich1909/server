@@ -18,6 +18,27 @@ test('water and hydration commit together, protect stock and survive reopening',
   await water.migrateWater(c); await water.migrateWater(c);
   await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES ($1,1,'water',2),($1,2,'bandage',1)",[id]);
   const view=()=>movement.snapshot(c,owner,id,true);
+  await t.test('revoke during actual hydration and inventory writes rolls back exact original terms',async()=>{
+    let live=true;
+    const revokeAfter=prefix=>({query:c.query,tx:fn=>c.tx(tx=>fn({query:async(sql,args)=>{
+      const result=await tx.query(sql,args);
+      if(sql.startsWith(prefix))live=false;
+      return result;
+    }}))});
+    await water.advanceThirst(c,owner,id);
+    const before=await view();
+    for(const prefix of ['UPDATE regal_inventory_slots SET quantity','INSERT INTO regal_character_hydration','INSERT INTO regal_inventory_drinks','DELETE FROM regal_inventory_drinks']){
+      live=true;
+      assert.deepEqual(await water.drink(revokeAfter(prefix),owner,id,'revoked',before.version,1,()=>live),{code:'unavailable'});
+      assert.deepEqual(await view(),before);
+    }
+    assert.equal((await c.query("SELECT COUNT(*)::int AS n FROM regal_inventory_drinks WHERE character_id=$1",[id])).rows[0].n,0);
+    // Restore the fixture's initial hydration under actual trusted operation.
+    await c.query('DELETE FROM regal_character_hydration WHERE character_id=$1',[id]);
+    live=true;
+    assert.equal(await water.advanceThirst(revokeAfter('INSERT INTO regal_character_hydration'),owner,id,()=>live),null);
+    assert.equal((await view()).thirst,100);
+  });
   assert.equal((await view()).thirst,100);
   assert.equal((await water.drink(c,'other',id,'a','2',1)).code,'denied');
   assert.equal((await water.drink(c,owner,id,'a','2',1)).code,'full');

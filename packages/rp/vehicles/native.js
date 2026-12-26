@@ -102,7 +102,21 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
       if(!after||!stopped(record.entity))return null;
       const last=readDriver(handle,claim,player);
       const equal=(a,b)=>b&&a.dimension===b.dimension&&a.position.x===b.position.x&&a.position.y===b.position.y&&a.position.z===b.position.z;
-      return equal(before,after)&&equal(before,last)?last:null;
+      if(!equal(before,after)||!equal(before,last)||!stopped(record.entity))return null;
+      // Driver/pool getters can change the native state after the earlier stop
+      // checks, and stop getters can in turn change the driver or position.
+      // Bound the readback; it is a consistency sample, not an atomic lock.
+      const final=readDriver(handle,claim,player);
+      if(!equal(before,final)||!stopped(record.entity))return null;
+      const {entity}=record;
+      const position=snapshot(entity.position,entity.dimension);
+      if(position.dimension!==final.dimension||position.x!==final.position.x||position.y!==final.position.y||position.z!==final.position.z||
+        handles.get(handle)!==record||record.owner!==claim.owner||record.characterId!==claim.characterId||record.vehicleId!==claim.id||
+        entity.getOccupant(0)!==player||status(record)!=='present'||!sameModel(entity.model,record.model)||!Number.isFinite(player.health)||player.health<=0||
+        player.vehicle!==entity||player.seat!==0||entity.dimension!==final.dimension||player.dimension!==final.dimension||
+        !isWithin(snapshot(player.position,player.dimension),position,5)||!stopped(entity))return null;
+      const readback=snapshot(entity.position,entity.dimension);
+      return readback.dimension===final.dimension&&readback.x===final.position.x&&readback.y===final.position.y&&readback.z===final.position.z?final:null;
     }catch(_err){return null;}
   }
 

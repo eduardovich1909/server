@@ -1,6 +1,7 @@
 'use strict';
 
 // Display-only GTA natives. No events leave the client for these values.
+const {readWorldDate}=require('./world-date');
 const safely = f => { try { return f(); } catch (_) { return undefined; } };
 const asBool = v => v === true || v === 1 ? true : v === false || v === 0 ? false : undefined;
 function label(v) {
@@ -60,7 +61,8 @@ function readWorld(game) {
   const next=hash32(safely(()=>game.gameplay.getNextWeatherTypeHashName()));
   const current=weatherByHash.get(previous), target=weatherByHash.get(next);
   const weather=current && target && current!==target?'changing':current;
-  return {...(clock?{clock}:{}),...(weather?{weather}:{})};
+  const date=readWorldDate(game);
+  return {...(clock?{clock}:{}),...(weather?{weather}:{}),...(date?{date}:{})};
 }
 module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
   let context={}, nextContext=-Infinity;

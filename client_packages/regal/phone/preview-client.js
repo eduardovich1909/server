@@ -4,17 +4,10 @@
 // Never pass it to the provenance-requiring native owner's command() or to
 // the trusted phone mutation/presentation lifecycle.
 const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
-const {parse,token,validWorldDate}=require('./state-wire');
+const {parse,token}=require('./state-wire');
 const {readWorld}=require('../hud-telemetry');
 const {createSettingsBinding}=require('./settings-binding');
 const {createQaSettingsInput}=require('./settings-qa-input');
-function world(game){
- const sample=readWorld(game);
- // GTA in-game month is zero-based; never fall back to PC/system date.
- try{const c=game.clock,d=c.getDayOfMonth(),m=c.getMonth(),y=c.getYear();
-  if(Number.isInteger(d)&&d>=1&&d<=31&&Number.isInteger(m)&&m>=0&&m<=11&&Number.isInteger(y)&&y>=1&&y<=9999){const date=String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+String(y).padStart(4,'0');if(validWorldDate(date))sample.date=date;}
- }catch(_){}return sample;
-}
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAccepted=false,nativeConfirm,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
@@ -36,7 +29,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  };
  function refreshWorld(a){
   const t=clock();if(!valid(a)||!a.opened||t===null||t<a.nextWorld||!a.state)return;
-  a.nextWorld=t+1000;const sample=world(mp.game),raw=JSON.stringify(sample);
+  a.nextWorld=t+1000;const sample=readWorld(mp.game),raw=JSON.stringify(sample);
   if(raw==='{}'&&!a.worldSent)return;
   if(owner.deliver(a.opened.lease,a.opened.endpoint,UI+'world',a.g,raw))a.worldSent=raw!=='{}';
  }
