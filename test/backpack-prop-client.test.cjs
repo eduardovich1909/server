@@ -109,3 +109,15 @@ test('reveal must recheck the same actor and exact positive native attachment be
  v.pulse();f.advance(225);v.pulse();assert.equal(o.alpha,0);assert.equal(f.objects.size,0);
  assert.equal(f.logs.includes('prop-attached'),false);
 });
+
+test('negative target-only readback without parent evidence cannot authorize a native attachment fallback',()=>{
+ for(const parentGetter of [undefined,()=>{throw Error('parent native unavailable');}]){
+  const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+  let directWrites=0;o.attachTo=()=>{};o.isAttachedTo=()=>false;
+  f.mp.game.entity={isAttachedToEntity:()=>false,getAttachedTo:parentGetter,attachToEntity:()=>{directWrites++;}};
+  v.pulse();f.advance(225);v.pulse();f.advance(500);v.pulse();
+  assert.equal(directWrites,0);assert.equal(o.alpha,0);assert.equal(f.objects.size,1);
+  f.advance(1600);v.pulse();assert.equal(f.objects.size,0);assert.equal(directWrites,0);
+  assert.ok(f.logs.includes('prop-attach-readback-timeout'));
+ }
+});

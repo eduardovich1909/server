@@ -33,7 +33,7 @@ function options(env,config,shared=false){
 function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLicenses,schedule=setInterval,shared=null,enableInstructor=false,registerDirectory=false}){
   const configs=normalize(settings);
   if(!configs||shared&&(!shared.fleet||!shared.coordinator)||typeof getStore!=='function'||typeof getContext!=='function'||typeof schedule!=='function'||
-    typeof mp?.events?.add!=='function'||typeof mp.events.addCommand!=='function')throw new Error('Invalid school profile');
+    typeof mp?.events?.add!=='function')throw new Error('Invalid school profile');
   const routes=configs.map(r=>({...r,modelHash:mp.joaat(r.model)}));
   if(routes.some(r=>!normalizeRoute(r)))throw new Error('Invalid school model');
   const coordinator=shared?.coordinator||null;
@@ -60,9 +60,8 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
     if(notify)send(s,{code:'clear'});
     requests.delete(p);try{school?.cancel(p);}finally{coordinator?.release(s.lease);}
   }
-  async function command(p,text){
-    const arg=typeof text==='string'?text.trim().toUpperCase():'';
-    if(arg==='CANCEL'){remove(p,true);return;}
+  async function startExam(p,category){
+    const arg=category;
     const route=configs.find(r=>r.category===arg),c=context(p);
     if(!route||!c||!atKiosk(p,route.bay))return;
     const timestamp=now(),previous=last.get(p);
@@ -89,7 +88,7 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
         s.state=r;s.lastSent=now();send(s,r);
         say(p,'Автошкола: сядьте за руль учебного транспорта в течение 60 секунд.');
       }else{
-        say(p,r.code==='already_licensed'?'Автошкола: эта категория уже открыта.':'Автошкола: экзамен сейчас недоступен.');
+        say(p,r.code==='already_licensed'?'Автошкола: эта категория уже открыта.':r.code==='activeShift'?'Автошкола: сначала завершите рабочую смену.':'Автошкола: экзамен сейчас недоступен.');
         remove(p,true);
       }
     }catch(_){if(requests.get(p)===s){say(p,'Автошкола: экзамен сейчас недоступен.');remove(p,true);}}
@@ -114,7 +113,6 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
       }
     });
   }
-  mp.events.addCommand('school',command);
   if(!shared)mp.events.add('playerEnterVehicle',(p,v,seat)=>{
     try{
       if(fleet.entryAllowed(p,v,seat)===false&&p.vehicle===v)p.removeFromVehicle?.();
@@ -125,7 +123,7 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
   mp.events.add('playerQuit',p=>{remove(p,false);last.delete(p);sequences.delete(p);});
   schedule(()=>pulse().catch(()=>{}),250);
   let instructors;
-  if(enableInstructor)try{instructors=require('./instructors').install(mp,{settings:configs,getStore,getContext,startExam:command,now,registerDirectory});}catch(_){/* Keep diagnostic /school; no NPC or directory advertised. */}
-  return {fleet,directory:p=>instructors?.directory(p)||[],announce:p=>instructors?.announce(p)};
+  if(enableInstructor)try{instructors=require('./instructors').install(mp,{settings:configs,getStore,getContext,startExam,now,registerDirectory});}catch(_){/* No NPC or directory advertised on native failure. */}
+  return {fleet,startExam,cancelExam:p=>remove(p,true),directory:p=>instructors?.directory(p)||[],announce:p=>instructors?.announce(p)};
 }
 module.exports={options,install};

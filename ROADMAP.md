@@ -1,5 +1,10 @@
 # Regal RP: дорожная карта
 
+## 26.12 18:39: следующая проверяемая интеграция
+
+Нативные телефон/HUD/инвентарь подтверждены в закрытом тестовом профиле; модель рюкзака видна при повторном входе, но посадка и другие игроки требуют отдельной приёмки. Продолжить защищённые входы без чата: автошкола NPC/F3/E, запрет экзамена при сохранённой смене; Fleeca read-only NPC мост изолирован до фактической конфигурации и общего CEF-фокуса. Не включать неподтверждённые механики и места. Телефон: локальные наблюдаемые дата/время/погода и интерактивный Garage уже проверены в GTA; остальные приложения не активированы.
+
+
 ## 26.12 14:00 — приоритет фактической интеграции
 
 First verify the newly connected trial F3/E, HUD, phone, backpack and normal camera in the updated authorized test client. Full delivery office/warehouse, construction, school and dealer remain closed until verified configurations and genuine native acceptance; no guessed sites, routes or prices. Continue supported nearby inventory and other approved existing UI paths without new speculative designs.

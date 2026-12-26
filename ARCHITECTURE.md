@@ -1,5 +1,10 @@
 # Архитектура и технический аудит Regal RP
 
+## 26.12 18:39: закрытые доверенные входы и нативная привязка
+
+Телефон наблюдает native world только при принадлежащем ему фокусе и поколении, при отсутствии данных CEF очищает состояние. Календарная иконка не является активным приложением. В локальном attach рюкзака отрицательная проверка exact actor при неизвестном parent не доказывает отсутствие прикрепления к другому объекту; fallback допускается только при подтверждённом нулевом parent. Автошкола использует существующие migration-aware `hasCourierWork` и `hasConstructionShift` независимо от текущего профиля, без очистки сохранённых смен; пользовательская чат-команда не регистрируется. Fleeca NPC bridge требует явно подтверждённых профиля, живого NPC, private DB, игрового времени, выбранной личности и доверенного lease фокуса; привязывает существующий A2 к read-only host, не подключён в boot, без денежного remote, записи, тарифа и новых флагов.
+
+
 ## Двадцать третья параллельная интеграция: исправления нативных адаптеров
 
 Client health native getters distinct from authoritative server property; strict fail-closed read-only gates; phone exact profile capability/read correlation and physical release fallback, no CEF provenance claim for write. Backpack verifies exact component readback, retires old model ownership before spawn reset, bounded sanitized diagnostics. Creation appearance editor only server-owned draft; saved look read/apply at selection, no post-creation chat command or save remote. Inventory native I only. Native idle camera guard uses documented `invalidateIdle`/`isCinematicIdleRendering` bounded; never disable a foreign scripted camera or force view mode. No live changes, no new migration.

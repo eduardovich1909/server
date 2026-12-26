@@ -350,12 +350,13 @@ test('one shared native fleet: exam blocks another entity of character from star
   const combined=require('../packages/rp/vehicles/shared-activities');const settings=combined.options(f.env,f.config),shared=combined.install(w.mp,{settings,getStore,getContext,now});
   const office=require('../packages/rp/jobs/directory').install(w.mp,{office:f.office,getStore,getContext,now,ordersAvailable:()=>true,getService:()=>service,coordinator:shared.coordinator});
   service=require('../packages/rp/jobs/transport-session').install(w.mp,{settings:settings.service,office:f.office,getStore,getContext,atOffice:office.isNear,now,schedule,shared});
-  require('../packages/rp/driving-school/session').install(w.mp,{settings:settings.school,getStore,getContext,now,schedule,shared});
+  const school=require('../packages/rp/driving-school/session').install(w.mp,{settings:settings.school,getStore,getContext,now,schedule,shared});
+  assert.equal(commands.has('school'),false);
   const officeCall=async(player,action,...args)=>{clock+=1200;for(const fn of events.get('regal:jobs:'+action))await fn(player,...args);return out.at(-1)?.value;};
   assert.equal(events.get('playerEnterVehicle').length,1);
   assert.equal((await service.start(q,'scooter')).code,'denied');
   p.position=point(1000);q.position=f.office;
-  await commands.get('school')(p,'A');assert.equal(w.pool.size,1);
+  await school.startExam(p,'A');assert.equal(w.pool.size,1);
   assert.equal((await officeCall(q,'officeStart','whileexam','walk')).code,'activityBusy');assert.equal(await activeShift(c,'alice',a),null);
   const v=[...w.pool.values()][0];p.position=v.position=point(1008);p.vehicle=v;p.seat=0;v.occupants=[p];v.getOccupant=()=>p;v.velocity={x:0,y:0,z:0};v.engineHealth=v.bodyHealth=1000;
   clock+=250;await pulses.get(250)();
@@ -363,10 +364,10 @@ test('one shared native fleet: exam blocks another entity of character from star
   assert.equal(await require('../packages/rp/driving-school/licenses').hasLicense(c,'alice',a,'A'),true);
   p.vehicle=null;v.occupants=[];await pulses.get(500)();assert.equal(w.pool.size,0);
   const started=await officeCall(q,'officeStart','scooter','scooter');assert.equal(started.code,'started');assert.equal(w.pool.size,1);
-  p.position=point(1000);clock+=1200;await commands.get('school')(p,'B');assert.equal(w.pool.size,1);assert.match(chat.at(-1),/смен/);
+  p.position=point(1000);clock+=1200;await school.startExam(p,'B');assert.equal(w.pool.size,1);assert.match(chat.at(-1),/смен/);
   assert.equal(await require('../packages/rp/driving-school/licenses').hasLicense(c,'alice',a,'B'),false);
   const ended=await officeCall(q,'officeEnd','end',started.shift.shiftId);assert.equal(ended.code,'ended');assert.equal(w.pool.size,0);
-  clock+=1200;await commands.get('school')(p,'B');assert.equal(w.pool.size,1);await commands.get('school')(p,'cancel');assert.equal(w.pool.size,0);
+  clock+=1200;await school.startExam(p,'B');assert.equal(w.pool.size,1);school.cancelExam(p);assert.equal(w.pool.size,0);
   assert.equal((await officeCall(q,'officeStart','walk','walk')).code,'started');
 });
 
@@ -402,7 +403,7 @@ test('boot binds one fleet to both real installers and fails closed if combined 
   }
   const on=boot({...f.env,REGAL_DRIVING_SCHOOL_NPC_ENABLED:'1'}),shared=on.seen['./vehicles/shared-activities'];assert.ok(shared);
   assert.equal(on.seen['./jobs/transport-session'],shared);assert.equal(on.seen['./driving-school/session'],shared);
-  assert.equal(on.events.get('playerEnterVehicle').length,1);assert.equal(on.commands.has('school'),true);assert.equal(on.events.has('regal:jobs:officeStart'),true);assert.equal(on.events.has('regal:school:officeOpen'),true);assert.equal(on.events.has('regal:school:officeStart'),true);
+  assert.equal(on.events.get('playerEnterVehicle').length,1);assert.equal(on.commands.has('school'),false);assert.equal(on.events.has('regal:jobs:officeStart'),true);assert.equal(on.events.has('regal:school:officeOpen'),true);assert.equal(on.events.has('regal:school:officeStart'),true);
   for(const override of [{REGAL_SHARED_ACTIVITIES_ENABLED:'0'},{REGAL_DELIVERY_TRANSPORT_BAYS:'[]'}]){
     const off=boot({...f.env,...override});assert.equal(off.seen['./vehicles/shared-activities'],undefined);assert.equal(off.commands.has('school'),false);assert.equal(off.events.has('regal:jobs:officeStart'),true);
   }

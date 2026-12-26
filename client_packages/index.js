@@ -688,8 +688,13 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   // disagree. Contradiction is UNKNOWN, never evidence of nonattachment.
   if(direct===false&&parent===a.handle||direct===true&&parent===0){report('prop-readback-conflict');return null;}
   if(direct===true&&parent!==0||parent===a.handle&&direct!==false)return true;
-  if(direct===false||parent===0)return false;
-  return wrapper;
+  if(parent===0){
+   if(wrapper===true){report('prop-readback-conflict');return null;}
+   return false; // confirmed no parent, eligible for the bounded fallback
+  }
+  // A negative target-specific read cannot exclude another parent.
+  if(direct===false){if(wrapper===true)report('prop-readback-conflict');return null;}
+  return wrapper===true?true:null;
  }
  function requestAttach(r,a,native){
   const o=r.object;

@@ -3,12 +3,17 @@
  const NS='regal:phoneUI:',$=id=>document.getElementById(id),phone=$('phone');let gen=null,retired=false,seq=0,state=null,timer=null,pending=false;
  const {parse,parseWorld,token,validDraft,contactKinds,messageKinds}=window.regalPhoneStateWire;
  let worldTimer=null;
+ const calendarMonths=Object.freeze(['ЯНВ','ФЕВ','МАР','АПР','МАЙ','ИЮН','ИЮЛ','АВГ','СЕН','ОКТ','НОЯ','ДЕК']);
  const weatherLabels=new Map([['clear','Ясно'],['cloudy','Облачно'],['overcast','Пасмурно'],['rain','Дождь'],['clearing','Проясняется'],['storm','Гроза'],['haze','Дымка'],['fog','Туман'],['snow','Снег'],['blizzard','Метель'],['changing','Смена погоды']]);
  function displayWorld(s){
   clearTimeout(worldTimer);const time=s.clock||'—:—',date=s.date||'Дата неизвестна',weather=weatherLabels.get(s.weather);
   $('world-status-clock').textContent=s.clock||'—';$('world-status-clock').setAttribute('aria-label',s.clock?'Игровое время '+s.clock:'Время недоступно');
   for(const id of ['world-lock-clock','world-home-clock'])$(id).textContent=time;
   for(const id of ['world-lock-date','world-home-date'])$(id).textContent=date;
+  // Existing disabled calendar icon is a read-only date preview; no app or system clock.
+  $('calendar-day').textContent=s.date?calendarMonths[Number(s.date.slice(3,5))-1]:'—';
+  $('calendar-number').textContent=s.date?s.date.slice(0,2):'—';
+  $('calendar-preview').setAttribute('aria-label',s.date?'Игровая дата '+s.date+'. Календарь — недоступно':'Календарь — недоступно');
   $('world-lock-weather-label').textContent=weather?'Погода в игре':'Погода недоступна';
   for(const id of ['world-lock-weather','world-home-weather'])$(id).textContent=weather||'—';
   if(Object.keys(s).length)worldTimer=setTimeout(()=>displayWorld({}),2500);

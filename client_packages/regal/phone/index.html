@@ -190,7 +190,7 @@
                 </div>
               </div>
               <span>Фото</span></button>
-<button type="button" class="app" disabled aria-disabled="true" aria-label="Календарь — недоступно">
+<button type="button" id="calendar-preview" class="app" disabled aria-disabled="true" aria-label="Календарь — недоступно">
               <div class="app-icon" style="overflow:hidden;position:relative;width:60px;height:60px" data-node-id="43:463" data-name="Modern icon / calendar">
                 <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconCalendar.svg" />
                 <div style="position:absolute;inset:1.08%" data-node-id="43:465" data-name="Vector">
@@ -204,8 +204,8 @@
                 <div style="position:absolute;inset:26.67% 0 71.67% 0" data-node-id="43:467" data-name="Vector">
                   <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-Vector2.svg" />
                 </div>
-                <p class="calendar-day">—</p>
-                <p class="calendar-number">—</p>
+                <p id="calendar-day" class="calendar-day">—</p>
+                <p id="calendar-number" class="calendar-number">—</p>
               </div>
               <span>Календарь</span></button>
 <button type="button" class="app" disabled aria-disabled="true" aria-label="Мой тариф — недоступно">
@@ -217,7 +217,7 @@
               <div class="app-icon" style="position:relative;width:60px;height:60px" data-node-id="43:478" data-name="Modern icon / news">
                 <img alt="" style="position:absolute;left:0;top:0;" src="assets/home-ModernIconNews.svg" />
               </div>
-              <span>Weazel News</span></button></div></section>
+              <span class="app-label-wide">Weazel News</span></button></div></section>
 <section id="garage" hidden><header class="nav"><button id="back" aria-label="Назад">‹</button><h1>Garage</h1></header><div class="garage-content"><div class="categories" aria-label="Категории транспорта"><button disabled>Все</button><button disabled aria-label="Личный" class="personal"><img alt="" src="assets/category-IconPerson.svg"></button><button disabled aria-label="Аренда"><img alt="" src="assets/category-IconClock.svg"></button><button disabled aria-label="По ключу"><img alt="" src="assets/category-IconKey.svg"></button><button disabled aria-label="Семейный"><img alt="" src="assets/category-IconFamily.svg"></button><button disabled aria-label="Коммерческий"><img alt="" src="assets/category-IconBriefcase.svg"></button></div><h2>Транспорт</h2><div id="rows" class="rows"></div><div id="message" class="message" role="status" hidden><h3 id="message-title"></h3><p id="message-copy"></p><button id="retry" hidden>Обновить сведения</button></div><div id="detail" hidden><div id="selected"></div><div class="inline" id="garage-inline"><h3>Маршрут недоступен</h3><p id="detail-copy">Не удалось подтвердить местоположение автомобиля. Маршрут не построен. Доставка недоступна.</p><button id="refresh-detail">Обновить сведения</button><button id="close-detail">Закрыть</button></div></div><div id="route-status" role="status" hidden><h3 id="route-status-title"></h3><p id="route-status-copy"></p><button id="route-status-refresh">Обновить сведения</button></div><div class="pages"><button id="refresh" hidden>Обновить сведения</button><button id="next" hidden>Далее</button></div></div></section>
 <section id="messages-app" hidden aria-label="Сообщения">
 <header id="messages-header"><button id="messages-back" aria-label="Назад">‹</button><h1>Сообщения</h1></header>

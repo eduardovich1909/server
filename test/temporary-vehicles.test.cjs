@@ -200,8 +200,8 @@ test('closed session guards DB initialization, cancels late request, publishes t
   let timer,resolve,reads=0,time=1000,first=true;
   const store={connection:{query:async sql=>({rows:sql.startsWith('SELECT id')?[{id:'1'}]:[]})}};
   const getStore=()=>{reads++;return first?new Promise(r=>resolve=r):store;};
-  schoolSession.install(f.mp,{settings,getStore,getContext:f.options.getContext,now:()=>time,prepare:async()=>{},schedule:fn=>{timer=fn;}});
-  const cmd=commands.get('school');
+  const host=schoolSession.install(f.mp,{settings,getStore,getContext:f.options.getContext,now:()=>time,prepare:async()=>{},schedule:fn=>{timer=fn;}});
+  assert.equal(commands.has('school'),false);const cmd=host.startExam;
   assert.equal(reads,0);p.position=f.point(100);await cmd(p,'B');assert.equal(reads,0);p.position=f.point(0);
   const pending=cmd(p,'B');await Promise.resolve();events.get('playerDeath')(p);first=false;resolve(store);await pending;
   assert.equal(f.vehicles.size,0);
@@ -235,7 +235,7 @@ test('boot does not load school while disabled and installs only after verified 
   assert.deepEqual(boot(env,schoolConfig),{installed:1,warnings:0,loaded:1});
   assert.deepEqual(boot(env,{...schoolConfig,announce:true}),{installed:0,warnings:1,loaded:1});
 });
-test('closed command and independent timer deliver confirmed progress and actual category, with no duplicate payment or recycled route',async t=>{
+test('closed trusted entry and independent timer deliver confirmed progress and actual category, with no duplicate payment or recycled route',async t=>{
   const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store');
   const {prepareLicenses,hasLicense}=require('../packages/rp/driving-school/licenses');
   const db=new PGlite();t.after(()=>db.close());
@@ -247,8 +247,8 @@ test('closed command and independent timer deliver confirmed progress and actual
   f.mp.events={add:(k,v)=>events.set(k,v),addCommand:(k,v)=>commands.set(k,v)};
   p.call=(name,args)=>outputs.push(JSON.parse(args[0]));p.outputChatBox=s=>chat.push(s);
   let timer,time=1000;
-  schoolSession.install(f.mp,{settings,getStore:()=>({connection:c}),getContext:f.options.getContext,now:()=>time,schedule:fn=>{timer=fn;}});
-  await commands.get('school')(p,'B');
+  const host=schoolSession.install(f.mp,{settings,getStore:()=>({connection:c}),getContext:f.options.getContext,now:()=>time,schedule:fn=>{timer=fn;}});
+  assert.equal(commands.has('school'),false);await host.startExam(p,'B');
   const v=[...f.vehicles.values()][0];
   assert.ok(v);assert.equal(outputs[0].code,'ready');
   p.vehicle=v;p.seat=0;p.position=f.point(8);v.occupants=[p];
@@ -264,4 +264,39 @@ test('closed command and independent timer deliver confirmed progress and actual
   assert.equal(chat.filter(s=>s.includes('экзамен сдан')).length,1);
   assert.ok(outputs.every((o,i)=>i===0||o.attempt===outputs[0].attempt&&o.seq>outputs[i-1].seq));
   p.vehicle=null;v.occupants=[];await timer();assert.equal(f.vehicles.size,0);
+});
+
+test('native school denies previously persisted courier shift, trial job or construction shift before allocating any car',async t=>{
+  const {createNativeSchool}=require('../packages/rp/driving-school/native');
+  const {prepareLicenses}=require('../packages/rp/driving-school/licenses');
+  const {prepareShifts,startShift,endShift}=require('../packages/rp/jobs/shifts');
+  const {prepareCourier,startDelivery}=require('../packages/rp/jobs/courier');
+  const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store');
+  const db=new PGlite();t.after(()=>db.close());
+  const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+  await prepareLicenses(c);await prepareShifts(c);await prepareCourier(c);
+  const {id}=await new Store(c).create('acct','school-persisted-work','Игорь','Савинов');
+  const f=fixture(),p=f.player(id),fleet=f.create();
+  const route={id:'school-b',category:'B',modelHash:123,maxSeconds:90,points:[8,33,58].map(x=>({...f.point(x),dimension:3}))};
+  const school=createNativeSchool(c,{routes:[route],fleet,getContext:f.options.getContext});
+  const shift={owner:'acct',characterId:id,shiftId:'a'.repeat(32),transport:'walk'};
+  assert.equal((await startShift(c,shift)).code,'started');
+  assert.equal((await school.request(p,'school-b')).code,'activeShift');
+  assert.equal(f.counts().spawns,0);
+  assert.equal((await endShift(c,shift)).code,'ended');
+  const job={owner:'acct',characterId:id,jobId:'b'.repeat(32)};
+  const trial={id:'fixture',pickup:{...f.point(0),dimension:3},dropoff:{...f.point(100),dimension:3},reward:'10',minSeconds:30,maxSeconds:120};
+  assert.equal((await startDelivery(c,job,trial,()=>p)).code,'started');
+  assert.equal((await school.request(p,'school-b')).code,'activeShift');
+  assert.equal(f.counts().spawns,0);
+  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '121 seconds' WHERE job_id=$1",[job.jobId]);
+  const D=require('../packages/rp/jobs/construction');
+  await D.prepare(c);
+  const build={owner:'acct',characterId:id,shiftId:'c'.repeat(32)};
+  assert.equal((await D.startShift(c,build,{...f.point(0),dimension:3},()=>p)).code,'started');
+  assert.equal((await school.request(p,'school-b')).code,'activeShift');
+  assert.equal(f.counts().spawns,0);
+  assert.equal((await D.endShift(c,build,()=>p)).code,'ended');
+  assert.equal((await school.request(p,'school-b')).code,'ready');
+  school.cancel(p);assert.equal(f.vehicles.size,0);
 });

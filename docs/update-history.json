@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 152,
+      "mainSha": "d16b21910d97858ac4bf9bbedf7ea42b07ceae5f",
+      "prSha": "3a2c9217de15736b76fbbb626c7b8334ae8846f6",
+      "mergedAt": "2026-12-26T11:30:36Z",
+      "title": "Игровое время и погода телефона; уточнение посадки рюкзака",
+      "changes": [
+        "Телефон показывает подтверждённые игровое время, календарь и погоду, без придуманной температуры.",
+        "Уточнена посадка настоящей модели рюкзака и проверка прикрепления при противоречивых данных.",
+        "В фактическом входе проверены телефон, гараж, 30 ячеек и видимая модель; посадка требует дальнейшего уточнения."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "3a2c9217de15736b76fbbb626c7b8334ae8846f6",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51940852248",
+            "browser": "51940852269"
+          }
+        },
+        "push": {
+          "sha": "d16b21910d97858ac4bf9bbedf7ea42b07ceae5f",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51941423615",
+            "browser": "51941423668"
+          }
+        },
+        "localTests": {
+          "passed": 966,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "d16b21910d",
+          "observedAt": "2026-12-26T11:34:57Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "d16b21910d",
+          "observedAt": "2026-12-26T11:39:41Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T11:34:57Z",
+          "summary": "Вход в GTA: настоящая модель рюкзака видна до и после инвентаря, 30 ячеек сохранены. Телефон показывает 10:00, Ясно и нативную дату 01.01.2011; время и погода совпадают с HUD. Гараж вернул подтверждённый пустой список. Посадка слегка наклонена; снятие и видимость для других игроков не проверены. После выхода сервер готов и онлайн ноль."
+        }
+      }
+    },
+    {
       "pr": 151,
       "mainSha": "ee22d2dab3438cf0e6eb8474d65ac0ad1c817d4f",
       "prSha": "490ceac89fa5d0868968a7d8b59a615ce2f8f9b5",
