@@ -2947,19 +2947,35 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   const qaSettings=args.length===3&&args[2]==='qa-settings-v1';
   if((args.length!==2&&!qaSettings)||!token(g)){report('unavailable');return;}
   profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,qaSettings:qaSettings&&qaInput(),settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null,nextWorld:0,worldSent:false};active=a;
+  const a={g,qaSettings:qaSettings&&qaInput(),settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
   a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
+ }
+ // Wait from the preceding reply, not the request timestamp: a fast
+ // refresh or next-page click must not hit the server's read rate limit.
+ // Only one queued read exists, and it dies with this exact phone lease.
+ function dispatchRead(a,t){
+  const p=a.pending,opened=a.opened,g=a.g;
+  if(!p||p.sent||t<p.at||a.lastPageAt!==null&&t-a.lastPageAt<250)return;
+  // Native getters may synchronously invoke a lifecycle callback. Recheck
+  // current exact focus and then pin the same plain lease/queue after the
+  // last clock callback, immediately before consuming the deferred read.
+  const ready=valid(a)&&opened&&owner.isReady(opened.lease,opened.endpoint);
+  const n=clock();
+  if(active!==a||a.pending!==p||a.opened!==opened||a.g!==g||p.sent)return;
+  if(!ready||n===null||n<t||n<p.at||n-p.at>=WAIT||n-a.at>=LIFE){close();return;}
+  p.sent=true;p.seq=++a.readSeq;p.at=n;
+  try{mp.events.callRemote(NS+'read',g,p.seq,p.kind);}catch(_){if(active===a)close();}
  }
  function read(a,kind){
   if(a.pending)return;
-  const t=clock();if(t===null)return close();
-  a.pending={seq:++a.readSeq,at:t};
+  const t=clock();if(t===null||a.lastPageAt!==null&&t<a.lastPageAt)return close();
+  a.pending={at:t,kind,sent:false};
   if(!show(a,{kind:'loading'}))return;
-  try{mp.events.callRemote(NS+'read',a.g,a.pending.seq,kind);}catch(_){close();}
+  dispatchRead(a,t);
  }
  function page(...args){
-  const a=active,t=clock();if(args.length!==3||!valid(a)||!a.pending||args[0]!==a.g||args[1]!==a.pending.seq)return;
-  const elapsed=t-a.pending.at;a.pending=null;
+  const a=active,t=clock();if(args.length!==3||!valid(a)||!a.pending?.sent||args[0]!==a.g||args[1]!==a.pending.seq)return;
+  const elapsed=t-a.pending.at;a.pending=null;a.lastPageAt=t;
   if(elapsed<0||elapsed>=WAIT)return close();
   const s=parse(args[2]);if(!s||s.seq!==1||!['list','error'].includes(s.kind))return close();
   if(s.kind==='list'){
@@ -3017,6 +3033,8 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(!valid(a)){close();if(a.seq===0)report('load');return;}
   if(!owner.pulse()){close();return;}
   if(a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();report('timeout');return;}
+  if(a.pending&&!a.pending.sent)dispatchRead(a,t);
+  if(active!==a)return;
   if(a.settings&&!a.settings.pulse()){close();return;}
   refreshWorld(a);
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}

@@ -15,7 +15,7 @@
   function render(){
     const isSchool=ready&&view==='school',isConstruction=ready&&view==='construction',selected=schools.find(e=>e.category===category),usable=!!selected&&(!exam||selected.licensed===false);
     document.body.classList.toggle('trial-mode',ready&&trial);document.body.classList.toggle('construction-mode',isConstruction);document.body.classList.toggle('school-mode',isSchool);document.body.classList.toggle('exam-mode',isSchool&&exam);
-    $('brand-label').textContent=isSchool||isConstruction||trial?'RP':'DELIVERY';$('tabs').hidden=!ready||exam||!isConstruction&&(!(courier||construction)||!schools.length);
+    $('brand-label').textContent=!ready||isSchool||isConstruction||trial?'RP':'DELIVERY';$('tabs').hidden=!ready||exam||!isConstruction&&(!(courier||construction)||!schools.length);
     $('tab-important').disabled=!schools.length;$('tab-work').disabled=!(courier||construction);
     $('professions').hidden=!ready||exam||isSchool||!courier||!construction;
     $('job-courier').setAttribute('aria-pressed',String(view==='courier'));$('job-construction').setAttribute('aria-pressed',String(isConstruction));
@@ -24,8 +24,9 @@
     $('construction-mark').disabled=pending||!isConstruction;
     $('construction-map').hidden=!nativeMap;$('construction-map').disabled=pending||!isConstruction||!nativeMap;
     $('tab-work').setAttribute('aria-pressed',String(!isSchool));$('tab-important').setAttribute('aria-pressed',String(isSchool));
-    $('title').textContent=isSchool?(exam?'Выбрать категорию':'Автошкола'):isConstruction?'Строитель':trial?'Пробная доставка':'Курьер';
-    $('description').textContent=isSchool?(exam?'Практический экзамен на\nслужебном транспорте.':'Получите водительские права\nв автошколе Лос-Сантоса.'):trial?(trialRouteEnabled?'Подойдите к точке выдачи\nи нажмите E пешком.':'Маршрут к выдаче недоступен.\nПроверьте текущее поручение.'):'Забирайте заказы на складе\nи доставляйте их по городу.';
+    $('title').textContent=!ready?'Работы':isSchool?(exam?'Выбрать категорию':'Автошкола'):isConstruction?'Строитель':trial?'Пробная доставка':'Курьер';
+    $('description').hidden=!ready;
+    $('description').textContent=!ready?'':isSchool?(exam?'Практический экзамен на\nслужебном транспорте.':'Получите водительские права\nв автошколе Лос-Сантоса.'):trial?(trialRouteEnabled?'Подойдите к точке выдачи\nи нажмите E пешком.':'Маршрут к выдаче недоступен.\nПроверьте текущее поручение.'):'Забирайте заказы на складе\nи доставляйте их по городу.';
     $('description').style.whiteSpace='pre-line';
     $('native-map').hidden=!ready||isSchool||isConstruction||!nativeMap;$('native-map').disabled=pending||!ready||isSchool||isConstruction||!nativeMap;
     $('office').hidden=!ready||isSchool||isConstruction;$('school-panel').hidden=!isSchool;
