@@ -78,8 +78,30 @@ with sync_playwright() as pw:
         p.locator('#calendar-back').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']
         draw('home',weatherEnabled=True,calendarEnabled=True);p.locator('#open-garage').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'garage']
         draw('loading');fit();bounds('.categories',x+30*scale,y+116*scale,354*scale,44*scale);shot('loading')
+        # The sole row fills its scroll viewport; keyboard focus must be
+        # drawn inside the card, not clipped by .rows on all four edges.
+        draw('list',vehicles=[VEHICLE],hasMore=False,remainingMs=8000)
+        p.locator('#back').focus();p.keyboard.press('Tab')
+        focused=p.locator('.rows .card').first
+        assert focused.evaluate('e=>e===document.activeElement&&e.matches(":focus-visible")')
+        assert focused.evaluate('e=>{const s=getComputedStyle(e);return s.outlineStyle==="solid"&&parseFloat(s.outlineWidth)>=2&&parseFloat(s.outlineOffset)<=-parseFloat(s.outlineWidth)}')
+        shot('garage-card-focus')
+        p.keyboard.press('Enter');assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'inspect',0]
         draw('list',vehicles=[VEHICLE,{'model':'blista','label':'Blista','registryState':'unknown'}],hasMore=True,remainingMs=8000);fit();bounds('.card:first-child',x+30*scale,y+199*scale,354*scale,98*scale);assert p.locator('.car-name').all_inner_texts()==['Sultan','Blista'];shot('list');p.locator('.card').first.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'inspect',0]
         draw('detail',vehicle=VEHICLE,remainingMs=8000);fit();bounds('.inline',x+30*scale,y+307*scale,354*scale,254*scale);assert p.locator('button:enabled').filter(has_text='Доставить').count()==0;shot('detail');p.locator('#close-detail').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']
+        # No new visual state: preserve scroll only on the exact direct
+        # detail return, reset on a fresh page or read.
+        page=[VEHICLE]*25
+        draw('list',vehicles=page,hasMore=True,remainingMs=8000)
+        p.locator('#rows').evaluate('(e)=>e.scrollTop=1500')
+        p.locator('#rows .card').nth(15).click()
+        old_scroll=p.locator('#rows').evaluate('(e)=>e.scrollTop');assert old_scroll>0
+        draw('detail',vehicle=VEHICLE,remainingMs=8000);p.locator('#close-detail').click()
+        draw('list',vehicles=page,hasMore=True,remainingMs=8000)
+        assert p.locator('#rows').evaluate('(e)=>e.scrollTop')==old_scroll
+        p.locator('#next').click()
+        draw('loading');draw('list',vehicles=[VEHICLE],hasMore=False,remainingMs=8000)
+        assert p.locator('#rows').evaluate('(e)=>e.scrollTop')==0
         draw('list',vehicles=[],hasMore=False,remainingMs=8000);assert p.locator('#message-title').inner_text()=='Нет личного транспорта';shot('empty')
         draw('error');assert p.locator('#message-title').inner_text()=='Транспорт недоступен';shot('unknown');p.locator('#retry').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'refresh']
         draw('routePending',vehicle=VEHICLE,remainingMs=8000);fit();bounds('#selected .card',x+30*scale,y+199*scale,354*scale,98*scale);bounds('#route-status-refresh',x+30*scale,y+496*scale,354*scale,46*scale);assert p.locator('#route-status-title').inner_text()=='Проверяем маршрут…';assert p.locator('#route-status-refresh').is_disabled() and p.locator('#back').is_disabled() and p.locator('#home-button').is_disabled();shot('garage-route-pending')

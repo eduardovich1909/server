@@ -96,3 +96,40 @@ test('method-only client player opens E; dead or missing client health evidence 
  f.player.isDead=()=>true;f.fire(UI+'start');assert.equal(f.requests.length,1);
  f.fire('render');assert.equal(f.views[0].destroyed,true);
 });
+
+test('same-scope lost end checks exact original report only; wrong report and replacement actor cannot reveal it',()=>{
+ const f=fixture();f.fire(NS+'officeLocation',JSON.stringify(point));f.fire('regal:characters:state','{"status":"selected","characterId":"1"}');
+ f.office.interact();f.reply({code:'ready',shift});f.fire(UI+'ready');
+ f.fire(UI+'end');f.advance(8001);assert.equal(f.views.at(-1).destroyed,true);
+ f.office.interact();assert.deepEqual([f.requests.at(-1)[0],f.requests.at(-1)[2]],[NS+'officeReport',shift.shiftId]);
+ const ended={...shift,state:'ended',endedAt:'2026-12-22T13:01:00Z'},report={deliveries:1,earned:'150',xp:'5',seconds:60};
+ f.reply({code:'replayed',shift:{...ended,shiftId:'b'.repeat(32)},report});f.fire(UI+'ready');
+ assert.deepEqual(JSON.parse(f.views.at(-1).calls.at(-1)[1]),{code:'notReady',shift:null});
+ f.fire(UI+'close');f.advance(1200);f.office.interact();assert.equal(f.requests.at(-1)[0],NS+'officeReport');
+ f.mp.players.local={...f.player};f.reply({code:'replayed',shift:ended,report});assert.equal(f.views.at(-1).destroyed,true);
+ f.advance(1200);f.office.interact();assert.equal(f.requests.at(-1)[0],NS+'officeOpen');
+ assert.equal(f.requests.filter(a=>a[0]===NS+'officeEnd').length,1);
+});
+
+test('report lookup of still active original shift never resubmits end, permits independent fresh open',()=>{
+ const f=fixture();f.fire(NS+'officeLocation',JSON.stringify(point));f.fire('regal:characters:state','{"status":"selected","characterId":"1"}');
+ f.office.interact();f.reply({code:'ready',shift});f.fire(UI+'ready');f.fire(UI+'end');f.reply({code:'unavailable'});
+ f.fire(UI+'close');f.advance(1200);f.office.interact();assert.equal(f.requests.at(-1)[0],NS+'officeReport');
+ f.reply({code:'notEnded',shift});f.fire(UI+'ready');assert.equal(JSON.parse(f.views.at(-1).calls.at(-1)[1]).code,'notReady');
+ f.fire(UI+'close');f.advance(1200);f.office.interact();assert.equal(f.requests.at(-1)[0],NS+'officeOpen');
+ assert.equal(f.requests.filter(a=>a[0]===NS+'officeEnd').length,1);
+});
+
+test('DOM-ready and draw reprove exact view after native and browser callbacks without leaking report or focus',()=>{
+ for(const boundary of ['distance','health','call-getter','generation']){
+  const f=fixture();f.fire(NS+'officeLocation',JSON.stringify(point));f.fire('regal:characters:state','{"status":"selected","characterId":"1"}');
+  f.office.interact();f.reply({code:'ready',shift});f.fire(UI+'ready');f.fire(UI+'end');f.advance(8001);
+  f.office.interact();f.reply({code:'replayed',shift:{...shift,state:'ended',endedAt:'2026-12-22T13:01:00Z'},report:{deliveries:1,earned:'150',xp:'5',seconds:60}});
+  const view=f.views.at(-1);
+  if(boundary==='distance')f.player.position={x:100,y:2,z:3};
+  else if(boundary==='health')f.player.getHealth=()=>{f.mp.players.local={...f.player};return 200;};
+  else if(boundary==='generation')f.fire('regal:characters:state','{"status":"selected","characterId":"2"}');
+  else {const send=view.call;Object.defineProperty(view,'call',{get(){f.mp.players.local={...f.player};return send;}});}
+  f.fire(UI+'ready');assert.equal(view.calls.length,0,boundary);assert.equal(view.destroyed,true,boundary);assert.equal(f.mp.gui.cursor.visible,false,boundary);
+ }
+});
