@@ -59,6 +59,19 @@ class QaScenariosTest(unittest.TestCase):
         self.assertIn("вручную", text("afk-camera").lower())
         self.assertIn("переподключ", text("reconnect").lower())
 
+    def test_trial_courier_checklist_is_explicitly_blocked_on_existing_qa_profiles(self):
+        text = " ".join(self.rows["courier-trial"].checks)
+        for phrase in ("BLOCKED", "REGAL_QA_DATABASE_URL", "Pulse 3.2", "18 этапов",
+                       "F3", "Пробная доставка", "E", "3 м", "Забрать посылку",
+                       "Доставить посылку", "Переподключ", "наличн", "не повторять",
+                       "без NPC", "не проверяет полный REGAL DELIVERY"):
+            self.assertIn(phrase, text)
+        self.assertIn("обычный сервер не использовать", text)
+        self.assertIn("фактические", text)
+        self.assertNotIn("$250", text)
+        self.assertNotIn("90 секунд", text)
+        self.assertNotIn("проверено в GTA", text)
+
     def test_manual_connection_and_current_active_lifecycle_evidence(self):
         text = lambda key: " ".join(self.rows[key].checks)
         handoff = text("connection-handoff")
@@ -83,6 +96,20 @@ class QaScenariosTest(unittest.TestCase):
         self.assertIn("респавн", text("inventory").lower())
         self.assertIn("свеж", text("inventory").lower())
         self.assertIn("не инициировать", text("inventory").lower())
+
+    def test_phone_active_manual_v2_preserves_historical_scope_and_external_protocol(self):
+        historical = " ".join(self.rows["phone"].checks)
+        self.assertNotIn("Календарь", historical)
+        self.assertEqual(len(self.rows["phone"].checks), 6)
+        scenario = self.rows["phone-active-v2"]
+        text = " ".join(scenario.checks)
+        for value in ("↑", "Esc", "Погода", "Календарь", "Гараж", "HUD", "I", "F3",
+                      "BLOCKED", "marker-v2", "Pulse 3.2", "18", "Не инициировать", "без выдачи"):
+            self.assertIn(value, text)
+        self.assertIn("независим", text.lower())
+        self.assertIn("не подтверждает", text.lower())
+        self.assertIn("респавн", text.lower())
+        self.assertIn("переподключ", text.lower())
 
 
 if __name__ == "__main__":

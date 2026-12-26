@@ -3,7 +3,10 @@ const {MINUTE}=require('./water');
 const RETRY_DELAY=10000;
 // Native scope uses the same server-selected identity reference and original
 // numeric pool ID throughout a session; a contradictory observation retires it.
-function selectedScope(mp,p,nativeId,getIdentity,owner,id){
+function selectedScope(mp,p,nativeId,getIdentity,owner,id,{deferInitialPool=false}={}){
+  // Only the read-only HUD initialization may await first native pool
+  // availability. Drink admission keeps the original strict scope below.
+  if(deferInitialPool===true)return initialHudScope(mp,p,nativeId,getIdentity,owner,id);
   let selected,retired=false;
   return ()=>{
     if(retired)return false;
@@ -19,17 +22,72 @@ function selectedScope(mp,p,nativeId,getIdentity,owner,id){
     retired=true;return false;
   };
 }
+// Three-state scope: true is exact authorization, null is an unqualified
+// initial observation (wait without reads), false permanently retires it.
+// RAGE documents pool.at(id) as possibly undefined and exists(id/entity)
+// as a boolean. Unknown initial membership is not proof of any other actor.
+function initialHudScope(mp,p,nativeId,getIdentity,owner,id){
+  let selected,bound=false,retired=false;
+  const retire=()=>{retired=true;return false;};
+  const unknown=()=>bound?retire():null;
+  const reference=()=>{
+    try{
+      const currentId=p.id;
+      if(Number.isSafeInteger(currentId)&&currentId>=0&&currentId!==nativeId)return false;
+      if(currentId!==nativeId)return null;
+      const pooled=mp.players.at(nativeId);
+      if(pooled!=null&&pooled!==p)return false;
+      const latestId=p.id;
+      if(Number.isSafeInteger(latestId)&&latestId>=0&&latestId!==nativeId)return false;
+      return pooled===p&&latestId===nativeId?true:null;
+    }catch(_){return null;}
+  };
+  const native=()=>{
+    const before=reference();if(before!==true)return before;
+    let exists;try{exists=mp.players.exists(p);}catch(_){}
+    // An existence getter can overlap an entity transition. A positively
+    // observed foreign replacement must retire even when exists is false.
+    const after=reference();if(after!==true)return after;
+    return exists===true?true:null;
+  };
+  const identity=()=>{
+    try{
+      const current=getIdentity(p);
+      if(current==null)return selected?false:null;
+      if(current.owner!==owner||current.characterId!==id||selected&&current!==selected)return false;
+      selected=current;return true;
+    }catch(_){return selected?false:null;}
+  };
+  return ()=>{
+    if(retired)return false;
+    if(!Number.isSafeInteger(nativeId)||nativeId<0)return retire();
+    const firstIdentity=identity();if(firstIdentity===false)return retire();
+    const first=native();if(first===false)return retire();
+    // Pin the first selected generation even while pool readiness is unknown.
+    // Recheck identity after native callbacks before deferring or authorizing.
+    const secondIdentity=identity();if(secondIdentity===false)return retire();
+    if(firstIdentity!==true||first!==true||secondIdentity!==true)return unknown();
+    const second=native();if(second===false)return retire();
+    if(identity()!==true)return retire();
+    const final=reference();if(final===false)return retire();
+    if(second!==true||final!==true)return unknown();
+    bound=true;return true;
+  };
+}
 function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{},selected=()=>true) {
-  let value, revision=-1n, due=now(), pending=false, closed=false, bound=false, epoch=0, resumeOnLiving=false;
+  let value, revision=-1n, due=now(), pending=false, closed=false, bound=false, contextSeen=false, epoch=0, resumeOnLiving=false;
   const active=()=>{
     if(closed)return false;
     try{
       const c=getContext(p);
       // Spawn can construct the tracker before character selection commits.
       // Only this initial unbound absence may be retried.
-      if(!bound&&c==null)return false;
-      if(c&&c.owner===owner&&c.characterId===id&&selected()){
-        bound=true;return true;
+      if(!contextSeen&&c==null)return false;
+      if(c&&c.owner===owner&&c.characterId===id){
+        contextSeen=true;
+        const scope=selected();
+        if(scope===true){bound=true;return true;}
+        if(!bound&&scope===null)return false;
       }
     }catch(_){}
     // A bound minute cannot survive observed scope loss or contradicting

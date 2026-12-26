@@ -149,13 +149,13 @@ test('water action latches lost native scope through awaited service operation',
   }
 });
 
-test('server boot binds hydration to actual selected scope after spawn and retires recycled actor',async()=>{
+for(const transient of [false,true])test('server boot binds hydration to actual selected scope after spawn and retires recycled actor'+(transient?' with initial unknown pool':''),async()=>{
   const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
   const source=fs.readFileSync(path.join(__dirname,'../packages/rp/index.js'),'utf8');
   const events=new Map(),frames=[];
   const p={id:1,health:100,spawn(){},outputChatBox(){},call(event,args){if(event==='regal:hud:identity')frames.push(JSON.parse(args[0]));}};
-  let selected=null,now=0,tick,reads=0,writes=0;
-  const mp={players:{length:1,at:id=>id===p.id?p:null,exists:x=>x===p},events:{add:(event,fn)=>{const list=events.get(event)||[];list.push(fn);events.set(event,list);},addCommand(){}},joaat:()=>1,Vector3:class{}};
+  let selected=null,now=0,tick,reads=0,writes=0,poolReady=!transient;
+  const mp={players:{length:1,at:id=>poolReady&&id===p.id?p:null,exists:x=>poolReady&&x===p},events:{add:(event,fn)=>{const list=events.get(event)||[];list.push(fn);events.set(event,list);},addCommand(){}},joaat:()=>1,Vector3:class{}};
   const modules={
     './characters/spawns':require('../packages/rp/characters/spawns'),
     './characters/session':{install(_mp,_store,spawn){return {ready(player){spawn(player,{id:'1',firstName:'Test',lastName:'Actor'},{owner:'owner'});selected=Object.freeze({owner:'owner',characterId:'1'});},selectedContext:()=>selected,selectedIdentity:()=>selected};}},
@@ -167,8 +167,9 @@ test('server boot binds hydration to actual selected scope after spawn and retir
   vm.runInNewContext(source,{mp,console,process:{env:{REGAL_TEST_DATABASE_URL:'stub',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_THIRST_ENABLED:'1'}},require:key=>{assert.ok(modules[key],key);return modules[key];},Date:{now:()=>now},setInterval:f=>(tick=f,1),clearInterval(){}});
   events.get('playerReady').forEach(fn=>fn(p));
   tick();await Promise.resolve();await Promise.resolve();
+  if(transient){assert.equal(reads,0);assert.equal(frames.at(-1).thirst,undefined);poolReady=true;now=500;tick();await Promise.resolve();await Promise.resolve();}
   assert.equal(reads,1);assert.equal(frames.at(-1).thirst,90);
-  now=60000;tick();await Promise.resolve();await Promise.resolve();assert.equal(writes,1);
+  now+=60000;tick();await Promise.resolve();await Promise.resolve();assert.equal(writes,1);
   p.id=9;now=120000;tick();await Promise.resolve();assert.equal(writes,1);
   p.id=1;now=180000;tick();await Promise.resolve();assert.equal(writes,1);
 });
@@ -351,4 +352,67 @@ test('ambiguous passive error observes scope loss at its completion and cannot r
   await state.pulse();now=60000;await state.pulse();
   assert.equal(state.value,undefined);
   ctx=original;now=180000;await state.pulse();assert.equal(ticks,1);
+});
+
+test('first-spawn HUD waits for initially unknown pool, then reads exact selected actor once',async()=>{
+  const {selectedScope}=require('../packages/rp/inventory/hydration-session');
+  const p={id:1,health:100};let context=null,identity=null,pooled,exists=false,t=0,reads=0,changes=0;
+  const own={owner:'owner',characterId:'1'};
+  const mp={players:{at:n=>n===1?pooled:undefined,exists:o=>o===p&&exists}};
+  const scope=selectedScope(mp,p,1,()=>identity,'owner','1',{deferInitialPool:true});
+  const state=tracker({readThirst:async()=>{reads++;return {thirst:100,revision:'0'}},advanceThirst:async()=>{assert.fail('first minute not complete');}},()=>context,p,'owner','1',()=>t,()=>changes++,scope);
+  await state.pulse();assert.equal(reads,0);
+  context=own;identity=own;t=500;await state.pulse();assert.equal(reads,0);assert.equal(state.value,undefined);
+  pooled=p;t=1000;await state.pulse();assert.equal(reads,0);
+  exists=true;t=1500;await state.pulse();assert.equal(reads,1);assert.equal(state.value,100);assert.equal(changes,1);
+  t=2000;await state.pulse();assert.equal(reads,1);
+});
+
+test('initial unknown scope never authorizes foreign or resurrected selected actor',async()=>{
+  const {selectedScope}=require('../packages/rp/inventory/hydration-session');
+  for(const kind of ['foreign-pool','id-change','identity-change','context-loss','identity-loss','foreign-after-binding']){
+    const p={id:1,health:100},own={owner:'owner',characterId:'1'};let context=own,identity=own,pooled,exists=false,reads=0,t=0;
+    const mp={players:{at:()=>pooled,exists:o=>o===p&&exists}};
+    const scope=selectedScope(mp,p,1,()=>identity,'owner','1',{deferInitialPool:true});
+    const state=tracker({readThirst:async()=>{reads++;return {thirst:100,revision:'0'}},advanceThirst:async()=>{assert.fail('revoked scope');}},()=>context,p,'owner','1',()=>t,()=>{},scope);
+    if(kind==='foreign-after-binding'){pooled=p;exists=true;await state.pulse();assert.equal(reads,1);}
+    else{await state.pulse();assert.equal(reads,0);}
+    t=500;
+    if(kind==='foreign-pool'||kind==='foreign-after-binding')pooled={id:1};
+    if(kind==='id-change')p.id=9;
+    if(kind==='identity-change')identity={...own};
+    if(kind==='context-loss')context=null;
+    if(kind==='identity-loss')identity=null;
+    await state.pulse();assert.equal(state.value,undefined,kind);
+    p.id=1;context=identity=own;pooled=p;exists=true;t=60000;
+    await state.pulse();assert.equal(state.value,undefined,kind);assert.equal(reads,kind==='foreign-after-binding'?1:0,kind);
+  }
+});
+
+test('strict inventory drink scope does not gain initial HUD defer permission',()=>{
+    const {selectedScope}=require('../packages/rp/inventory/hydration-session');
+    const p={id:1},own={owner:'owner',characterId:'1'};let pooled;
+    const mp={players:{at:()=>pooled,exists:o=>o===pooled}};
+    const strict=selectedScope(mp,p,1,()=>own,'owner','1');
+    assert.equal(strict(),false);pooled=p;assert.equal(strict(),false);
+});
+
+test('initial HUD rejects pool replacement inside last native exists check before reading',async()=>{
+  const {selectedScope}=require('../packages/rp/inventory/hydration-session');
+  const p={id:1,health:100},own={owner:'owner',characterId:'1'},foreign={id:1};
+  let pooled=p,existsCalls=0,reads=0,now=0;
+  const mp={players:{at:()=>pooled,exists:()=>{if(++existsCalls===6)pooled=foreign;return true;}}};
+  const scope=selectedScope(mp,p,1,()=>own,'owner','1',{deferInitialPool:true});
+  const state=tracker({readThirst:async()=>{reads++;return {thirst:100,revision:'0'}},advanceThirst:async()=>{assert.fail('foreign scope');}},()=>own,p,'owner','1',()=>now,()=>{},scope);
+  await state.pulse();assert.equal(reads,0);assert.equal(state.value,undefined);
+  pooled=p;now=500;await state.pulse();assert.equal(reads,0);assert.equal(state.value,undefined);
+});
+
+test('initial HUD rejects a foreign pool exposed by the last selected-identity callback',async()=>{
+  const {selectedScope}=require('../packages/rp/inventory/hydration-session');
+  const p={id:1,health:100},own={owner:'owner',characterId:'1'},foreign={id:1};
+  let pooled=p,identityCalls=0,reads=0;
+  const mp={players:{at:()=>pooled,exists:()=>true}};
+  const scope=selectedScope(mp,p,1,()=>{if(++identityCalls===3)pooled=foreign;return own;},'owner','1',{deferInitialPool:true});
+  assert.equal(scope(),false);pooled=p;assert.equal(scope(),false);assert.equal(reads,0);
 });
