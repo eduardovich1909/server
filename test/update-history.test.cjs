@@ -5,15 +5,27 @@ const {validateHistory,toRussianHistory}=require('../tools/update-history.cjs');
 const file=path.join(__dirname,'../docs/update-history.json');
 const history=()=>JSON.parse(fs.readFileSync(file,'utf8'));
 const sha='fe07f6c16407a2d3c7c95d345f940aabaf306269';
-test('published project history preserves exact PR141–170 evidence and observed prefix evidence',()=>{
+test('published project history preserves exact PR141–171 evidence and observed prefix evidence',()=>{
  const h=history();assert.equal(validateHistory(h),true);
- assert.deepEqual(h.releases.map(x=>x.pr),[170,169,168,167,166,165,164,163,162,161,160,159,158,157,156,155,154,153,152,151,150,149,148,147,146,145,144,143,142,141]);
+ assert.deepEqual(h.releases.map(x=>x.pr),[171,170,169,168,167,166,165,164,163,162,161,160,159,158,157,156,155,154,153,152,151,150,149,148,147,146,145,144,143,142,141]);
  const qa=h.releases.find(x=>x.pr===146);
  const latest147=h.releases.find(x=>x.pr===147);
  const latest148=h.releases.find(x=>x.pr===148);
  const latest149=h.releases.find(x=>x.pr===149);
  const latest150=h.releases.find(x=>x.pr===150);
- const latest170=h.releases[0];
+ const latest171=h.releases[0];
+ assert.equal(latest171.mainSha,'8ac165081854d283ac7b5dfc50c52089e1c6ea7b');
+ assert.equal(latest171.prSha,'0ffc2b37e0de28607e1b0b681c951d8520626c10');
+ assert.equal(latest171.mergedAt,'2026-12-26T21:17:58Z');
+ assert.deepEqual(latest171.development.localTests,{passed:1276,skipped:24,failed:0});
+ assert.deepEqual(latest171.development.pullRequest.runs,{standard:'52009036428',browser:null});
+ assert.deepEqual(latest171.development.push.runs,{standard:'52010036334',browser:null});
+ assert.equal(latest171.development.pullRequest.status,'passed');
+ assert.equal(latest171.development.push.status,'passed');
+ assert.equal(latest171.development.push.browser,'unknown');
+ assert.deepEqual(latest171.installation,{status:'prefix-verified',evidence:{prefix:'8ac1650818',observedAt:'2026-12-26T21:30:08Z',kind:'version-prefix-readback'}});
+ assert.deepEqual(latest171.gta,{status:'pending',evidence:null});
+ const latest170=h.releases.find(x=>x.pr===170);
  assert.equal(latest170.mainSha,'56f458c97ec516e8216a537e177eb3f38183c750');
  assert.equal(latest170.prSha,'adfc57ac7c86e43ff42c92046953db6e1fda17a9');
  assert.equal(latest170.mergedAt,'2026-12-26T20:48:54Z');
@@ -278,7 +290,7 @@ test('published project history preserves exact PR141–170 evidence and observe
   assert.deepEqual(r.installation,{status:'unknown',evidence:null});assert.deepEqual(r.gta,{status:'pending',evidence:null});
  }
  const ru=toRussianHistory(h);
- assert.equal(ru.length,30);const ru146=ru.find(r=>r.pr===146);assert.match(ru146.developed,/Разработано/);
+ assert.equal(ru.length,31);const ru146=ru.find(r=>r.pr===146);assert.match(ru146.developed,/Разработано/);
  assert.match(ru146.installed,/Префикс.*feee53879e/);assert.match(ru146.gta,/Частично.*префикс/i);
  assert.match(ru146.ci.push,/Пройдено/);assert.match(ru146.localTests,/924 прошло/);
  assert.match(ru146.ci.push,/число тестов не зафиксировано/);

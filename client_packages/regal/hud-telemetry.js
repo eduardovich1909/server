@@ -40,7 +40,9 @@ function readCar(mp, game, local, seatbelt) {
   if (!Number.isFinite(rawSpeed) || rawSpeed<0 || rawSpeed>320) return;
   const gear=safely(()=>car.gear), engine=safely(()=>car.getIsEngineRunning()), rpm=safely(()=>car.rpm);
   const lock=safely(()=>car.getDoorLockStatus()), lights=safely(()=>car.getLightsState(0,0));
-  const low=asBool(lights&&lights.lightsOn), high=asBool(lights&&lights.highbeamsOn);
+  // The documented native returns an object; its fields may themselves
+  // be unavailable. Keep the optional lamp signal separate from speed.
+  const low=asBool(safely(()=>lights?.lightsOn)), high=asBool(safely(()=>lights?.highbeamsOn));
   // A getter may observe a native transition during this sample. Reprove
   // the exact original driver and vehicle after all telemetry reads.
   if(!current())return;
@@ -50,7 +52,7 @@ function readCar(mp, game, local, seatbelt) {
   return {speed:Math.round(rawSpeed*3.6),gear:Number.isInteger(gear)&&gear>0&&gear<=16?gear:undefined,
     rpm:Number.isFinite(rpm)&&rpm>=0&&rpm<=1?Math.round(rpm*100):undefined,
     engine:typeof engine==='boolean'?engine:undefined,locked:lock===2?true:lock===1?false:undefined,
-    lights:high===true?'high':low===true?'low':high===false&&low===false?'off':undefined,
+    lights:high===true?'high':high===false&&low===true?'low':high===false&&low===false?'off':undefined,
     ...(typeof belted==='boolean'?{belted}:{})};
 }
 function readLocation(game, local) {

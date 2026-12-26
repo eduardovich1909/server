@@ -239,6 +239,13 @@ test('actual bundled HUD publishes documented native driver speed and CEF render
  assert.equal(nodes.instrument.hidden,false);assert.equal(nodes['vehicle-speed'].textContent,'0');
  const tick=()=>{for(const f of timers.values())f();};
  speed=10;driver=local;tick();assert.equal(nodes['vehicle-speed'].textContent,'36');
+ car.getLightsState=()=>({lightsOn:1,highbeamsOn:0});tick();assert.equal(nodes['light-state'].hidden,false);
+ car.getLightsState=()=>({get lightsOn(){throw Error('native state unavailable');},highbeamsOn:0});
+ speed=11;tick();assert.equal(browsers[0].dead,undefined);assert.equal(nodes.instrument.hidden,false);
+ assert.equal(nodes['vehicle-speed'].textContent,'40');assert.equal(nodes['light-state'].hidden,true);
+ car.getLightsState=()=>({lightsOn:1,highbeamsOn:undefined});tick();assert.equal(nodes['light-state'].hidden,true);
+ car.getLightsState=()=>({lightsOn:1,highbeamsOn:1});tick();assert.equal(nodes['light-state'].hidden,false);
+ assert.equal(nodes['light-state'].attributes['aria-label'],'Дальний свет');
  driver=7;tick();assert.equal(nodes.instrument.hidden,true);
  driver=local;local.vehicle=null;tick();assert.equal(nodes.instrument.hidden,true);
  assert.deepEqual(remote,[]);assert.equal(browsers[0].dead,undefined);

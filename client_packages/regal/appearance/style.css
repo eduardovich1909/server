@@ -85,7 +85,7 @@ kbd{font:650 12px RegalInter,system-ui,sans-serif;padding:4px 7px;background:#21
 /* Approved scene composition: edge-lit rails rather than floating panels. */
 @media(min-width:1000px){
  :root{--pad:3vw}
- #atelier{--rail:25.5vw;--toolW:14.2vw;--base:11vh}
+ #atelier{--rail:25.5vw;--toolW:14.2vw;--base:11vh;display:grid;grid-template-rows:minmax(0,1fr) auto;padding-bottom:4.45vh}
  #atelier::before{background:linear-gradient(90deg,rgba(8,9,12,.87),rgba(8,9,12,.4) 15%,transparent 29%,transparent 57%,rgba(8,9,12,.37) 67%,rgba(8,9,12,.88) 76%,rgba(8,9,12,.97)),linear-gradient(0deg,#08090cdb,rgba(8,9,12,.28) 12%,transparent 26%)}
  .brand{top:3.1vh;display:block}
  .logo{width:3.95vw;height:5.8vh;min-width:49px;vertical-align:middle}
@@ -97,7 +97,7 @@ kbd{font:650 12px RegalInter,system-ui,sans-serif;padding:4px 7px;background:#21
  #tools [aria-selected=true]{background:linear-gradient(90deg,#eb214ac4,#f5325b43 85%,transparent)}
  #tools [aria-selected=true] svg{color:white}
  #tools [aria-selected=true]::before{top:0;bottom:0;width:4px;border-radius:4px 0 0 4px}
- .rail{right:1.62vw;top:5.45vh;bottom:calc(11vh + 22px);width:var(--rail);padding:0;background:none;box-shadow:none}
+ .rail{position:relative;inset:auto;grid-row:1;grid-column:1;justify-self:end;min-height:0;margin:5.45vh 1.62vw 8px 0;width:var(--rail);padding:0;background:none;box-shadow:none}
  .rail-header{padding-bottom:2vh;border-bottom:0}
  h2{font-size:clamp(34px,2.86vw,68px)}
  .rail-header p{margin-top:7px}.rail-header p:empty{display:none}
@@ -108,10 +108,13 @@ kbd{font:650 12px RegalInter,system-ui,sans-serif;padding:4px 7px;background:#21
  .hint{font-size:clamp(13px,1.04vw,23px)}
  .hint svg{width:1.8vw;height:1.8vw}
  .hint b{margin:0 4px;color:#b8b8c5}
- footer{left:2.7vw;right:1.62vw;bottom:4.45vh;grid-template-columns:1fr .9fr var(--rail);min-height:8vh}
+ /* Keep notice in normal flow above the existing CTA so the scrollable
+    right rail never paints controls under variable-height feedback. */
+ footer{position:relative;inset:auto;grid-row:2;grid-column:1;margin:0 1.62vw 0 2.7vw;grid-template-columns:1fr .9fr var(--rail);grid-template-rows:auto 8vh;gap:8px 14px;min-height:8vh;pointer-events:none}
+ .quiet{grid-row:2;grid-column:1;pointer-events:auto}
  .quiet{font-size:clamp(15px,1.17vw,24px)}
- #status{position:absolute;right:0;bottom:calc(8vh + 8px);width:var(--rail);text-align:left;font-size:12px;color:#cdccd4}
- #finish{min-height:8vh;border-radius:10px;background:#d91b40;color:#fff;justify-content:center;gap:16px;font-size:clamp(18px,1.65vw,37px)}
+ #status{position:static;grid-column:3;grid-row:1;width:auto;overflow-wrap:anywhere;text-align:left;font-size:12px;color:#cdccd4}
+ #finish{grid-row:2;min-height:8vh;pointer-events:auto;border-radius:10px;background:#d91b40;color:#fff;justify-content:center;gap:16px;font-size:clamp(18px,1.65vw,37px)}
  #finish:hover{background:#be1435}
  #finish svg{width:clamp(22px,1.9vw,42px);height:clamp(22px,1.9vw,42px);stroke-width:1.8}
  #finish:disabled{background:#38333d;color:#e2dee7}

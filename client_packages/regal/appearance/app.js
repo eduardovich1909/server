@@ -177,7 +177,7 @@ function close(){if(!busy)trigger('cancel');}
 function error(raw){
  const e=json(raw);locked=!!e&&e.code==='STALE';stop();
  const message=creation&&e&&typeof e.message==='string'&&e.message.length<=160?e.message:'';
- status(message||(locked?'Образ уже изменён. Откройте ателье снова.':creation?'Не удалось сохранить персонажа. Проверьте параметры и повторите.':'Не удалось сохранить образ. Повторите попытку.'),true);
+ status(message||(locked?(creation?'Образ уже изменён. Вернитесь к списку, чтобы проверить результат.':'Образ уже изменён. Откройте ателье снова.'):creation?'Не удалось сохранить персонажа. Проверьте параметры и повторите.':'Не удалось сохранить образ. Повторите попытку.'),true);
 }
 save.addEventListener('click',saveNow);cancel.addEventListener('click',close);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();close();}});

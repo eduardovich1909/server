@@ -19,7 +19,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  const alive=()=>{try{return isLocalPlayerAlive(mp.players.local)&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
  const blocked=()=>{try{if(isMenuOpen()!==false||mp.game.ui.isPauseMenuActive()!==false)return 'modal';if(mp.gui.cursor.visible!==false)return 'cursor';if(!isLocalPlayerAlive(mp.players.local))return 'health';return null;}catch(_){return 'health';}};
  function report(code){const t=clock(),last=reported.get(code);if(!profile||!Object.prototype.hasOwnProperty.call(messages,code)||t===null||last!==undefined&&t-last<8000)return;reported.set(code,t);try{mp.gui.chat?.push?.('Regal: '+messages[code]);}catch(_){} }
- const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive();};
+ const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive()&&mp.players.local===a.player&&active===a;};
  const close=()=>{request=null;const a=active;if(!a)return;active=null;a.settings?.dispose();if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
  const show=(a,s)=>{
   if(!valid(a)||!a.opened)return false;
@@ -40,10 +40,11 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active.settings?.dispose();active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
  function toggle(){
-  if(active){close();return;}
+  // Up toggles the pending open as well as the visible handset. Retire
+  // its correlation before a delayed server acknowledgement can seize focus.
+  if(active||request){close();return;}
   const t=clock(),reason=blocked();if(t===null)return;
   if(reason){if(reason!=='modal')report(reason);return;}
-  if(request&&t>=request.at&&t-request.at<WAIT)return;
   const id=t.toString(36)+(++counter).toString(36);request={id,at:t,player:mp.players.local};
   try{mp.events.callRemote(NS+'open',id);}catch(_){request=null;report('unavailable');}
  }
@@ -67,14 +68,27 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  }
  function opened(...args){
   if(!request||args[0]!==request.id)return;
-  const r=request;request=null;const t=clock(),g=args[1];
-  if(t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player)return;
-  if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
+  const r=request,g=args[1],t=clock();
+  const initial=t!==null&&t>=r.at&&t-r.at<WAIT&&mp.players.local===r.player;
+  if(request!==r)return;
+  if(!initial){request=null;return;}
+  if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){request=null;profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
   const qaSettings=args.length===3&&args[2]==='qa-settings-v1';
-  if((args.length!==2&&!qaSettings)||!token(g)){report('unavailable');return;}
-  profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,qaSettings:qaSettings&&qaInput(),settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
-  a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
+  if((args.length!==2&&!qaSettings)||!token(g)){request=null;report('unavailable');return;}
+  profile=true;
+  const acceptedSettings=qaSettings&&qaInput(),reason=blocked(),player=mp.players.local,n=clock();
+  // Keep the original request cancellable throughout native getters. No
+  // earlier callback may consume a replacement request or reopen a dead actor.
+  if(request!==r||active)return;
+  request=null;
+  if(player!==r.player||n===null||n<t||n-r.at>=WAIT)return;
+  if(reason){if(reason!=='modal')report(reason);return;}
+  const a={g,player:r.player,qaSettings:acceptedSettings,settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
+  const lease=owner.open();
+  // Browser creation itself can emit lifecycle events. Retire only the
+  // exact old browser, without cancelling any newer opening intention.
+  if(active!==a){if(lease)owner.close(lease.lease,lease.endpoint);return;}
+  a.opened=lease;if(!lease){close();report(a.openFailure||'browser');}
  }
  // Wait from the preceding reply, not the request timestamp: a fast
  // refresh or next-page click must not hit the server's read rate limit.

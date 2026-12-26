@@ -111,3 +111,47 @@ test('lost committed payout cannot rebind receipt recovery to a replacement loca
   assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger WHERE character_id=$1',[a.id])).rows[0].n,1);
  });
 });
+
+test('idle active delivery refreshes expired saved order from actual DB without any finish or payout',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store'),{prepareCourier}=require('../packages/rp/jobs/courier'),{readCash}=require('../packages/rp/economy/cash');
+ const pg=new PGlite();t.after(()=>pg.close());const c={query:(...args)=>pg.query(...args),tx:fn=>pg.transaction(fn)};
+ await prepareCourier(c);const store=new Store(c),owner='fixture-idle-expiry',a=await store.create(owner,'idle','Анна','Север');
+ const b=bridge({store,selected:Object.freeze({owner,characterId:a.id})});
+ b.serverApi.announce(b.actor);b.clientEvent('regal:characters:state',JSON.stringify({status:'selected',characterId:a.id}));
+ b.sample();await b.flush();b.advance(1200);b.sample.interact();await b.flush();
+ assert.equal(b.sample().kind,'delivery');
+ const oldBlip=b.blips.at(-1);
+ b.advance(30000);b.sample();await b.flush();
+ assert.equal(b.sent.at(-1)[0],ns+'sync');assert.equal(b.sample().kind,'delivery');assert.equal(b.blips.at(-1),oldBlip);
+ const order=(await c.query('SELECT job_id FROM regal_courier_jobs WHERE character_id=$1',[a.id])).rows[0];
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '901 seconds' WHERE job_id=$1",[order.job_id]);
+ const count=b.sent.length;
+ b.advance(29999);b.sample();assert.equal(b.sent.length,count);
+ b.advance(1);b.sample();await b.flush();
+ assert.equal(b.sent.at(-1)[0],ns+'sync');
+ assert.deepEqual(b.sample(),{kind:'pickup',reward:'250',near:true,route:true});
+ assert.equal(oldBlip.dead,true);
+ assert.equal(b.sent.filter(x=>x[0]===ns+'start').length,1);
+ assert.equal(b.sent.filter(x=>x[0]===ns+'finish'||x[0]===ns+'recover').length,0);
+ assert.equal(await readCash(c,owner,a.id),'0');
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,0);
+ assert.equal((await c.query('SELECT state FROM regal_courier_jobs WHERE job_id=$1',[order.job_id])).rows[0].state,'active');
+});
+
+test('replacement local actor before E without render must independently sync before finishing saved order',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store'),{prepareCourier}=require('../packages/rp/jobs/courier'),{readCash}=require('../packages/rp/economy/cash');
+ const pg=new PGlite();t.after(()=>pg.close());const c={query:(...args)=>pg.query(...args),tx:fn=>pg.transaction(fn)};
+ await prepareCourier(c);const store=new Store(c),owner='fixture-admission',a=await store.create(owner,'admission','Анна','Север');
+ const b=bridge({store,selected:Object.freeze({owner,characterId:a.id})});
+ b.serverApi.announce(b.actor);b.clientEvent('regal:characters:state',JSON.stringify({status:'selected',characterId:a.id}));
+ b.sample();await b.flush();b.advance(1200);b.sample.interact();await b.flush();b.sample();
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE character_id=$1",[a.id]);
+ b.native.position={...dropoff};b.actor.position={...dropoff};b.advance(1200);b.replaceLocal();b.sample.interact();await b.flush();
+ assert.equal(await readCash(c,owner,a.id),'0');
+ assert.equal(b.sent.filter(x=>x[0]===ns+'finish').length,0);
+ assert.ok(b.blips.every(x=>x.dead));
+ b.advance(2000);b.sample();await b.flush();assert.equal(b.sent.at(-1)[0],ns+'sync');
+ assert.equal(b.sample().kind,'delivery');b.advance(1200);b.sample.interact();await b.flush();
+ assert.equal(b.sample().kind,'paid');assert.equal(await readCash(c,owner,a.id),'250');
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,1);
+});

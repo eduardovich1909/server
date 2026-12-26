@@ -16,7 +16,7 @@ function fixture(){
   const sample=install(mp,()=>modal,()=>arrival,()=>false,()=>time);
   const event=(k,...args)=>events.get(k)?.(...args);
   const answer=(data,key=sent.at(-1)?.[1])=>event(ns+'result',key,JSON.stringify(data));
-  return {sample,player,sent,blips,event,answer,remoteHook:fn=>remoteHook=fn,replaceLocal:()=>{mp.players.local={...mp.players.local};},restoreLocal:()=>{mp.players.local=player;},press:()=>keys.get(0x45)?.(),modal:v=>modal=v,arrival:v=>arrival=v,advance:n=>time+=n};
+  return {sample,player,sent,blips,event,answer,mp,remoteHook:fn=>remoteHook=fn,replaceLocal:()=>{mp.players.local={...mp.players.local};},restoreLocal:()=>{mp.players.local=player;},press:()=>keys.get(0x45)?.(),modal:v=>modal=v,arrival:v=>arrival=v,advance:n=>time+=n};
 }
 test('available plus selected gates sync; only a validated response draws a task and owned route',()=>{
   const f=fixture();f.event(ns+'available');assert.equal(f.sample(),undefined);assert.equal(f.sent.length,0);
@@ -150,4 +150,70 @@ test('late recovered result from original actor cannot display after local wrapp
  f.restoreLocal();f.advance(4000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'sync');
  f.answer({code:'recovered',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},pickup,reward:'250'},key);
  assert.notEqual(f.sample()?.kind,'paid');
+});
+
+test('active idle refresh preserves same route, single inflight, clears unknown and does not race receipt recovery',()=>{
+ const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();f.answer({code:'active',job});f.sample();
+ const blip=f.blips.at(-1);
+ f.advance(29999);f.sample();assert.equal(f.sent.length,1);
+ f.advance(1);f.sample();assert.equal(f.sent.length,2);assert.equal(f.sent.at(-1)[0],ns+'sync');
+ f.sample();assert.equal(f.sent.length,2);
+ f.answer({code:'active',job});assert.equal(f.sample().kind,'delivery');assert.equal(f.blips.at(-1),blip);assert.equal(blip.dead,false);
+ f.advance(30000);f.sample();f.answer({code:'unavailable'});assert.equal(f.sample(),undefined);assert.equal(blip.dead,true);
+ f.advance(2000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'sync');f.answer({code:'active',job});
+ f.player.position={...destination};f.advance(1200);f.press();const finish=f.sent.at(-1)[1];
+ f.advance(30000);f.sample();assert.equal(f.sent.at(-1)[1],finish);
+ f.advance(2000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'recover');
+ assert.equal(f.sent.filter(a=>a[0]===ns+'finish').length,1);
+});
+
+test('active idle refresh never applies old actor or selection reply after replacement or reopen',()=>{
+ const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();f.answer({code:'active',job});f.sample();
+ f.advance(30000);f.sample();const old=f.sent.at(-1)[1];f.replaceLocal();
+ assert.equal(f.sample(),undefined);assert.ok(f.blips.every(x=>x.dead));
+ f.answer({code:'active',job},old);assert.equal(f.sample(),undefined);
+ f.advance(2000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'sync');f.answer({code:'active',job});
+ f.advance(30000);f.sample();const pending=f.sent.at(-1)[1];
+ f.event('regal:characters:open');f.answer({code:'active',job},pending);assert.equal(f.sample(),undefined);
+ f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();
+ f.answer({code:'ready',pickup,reward:'250'});assert.equal(f.sample().kind,'pickup');
+ f.advance(60000);const count=f.sent.length;f.sample();assert.equal(f.sent.length,count);
+});
+
+test('active refresh defers for menu and drops unconfirmed route on timeout before bounded read retry',()=>{
+ const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();f.answer({code:'active',job});f.sample();
+ f.modal(true);f.advance(30000);f.sample();assert.equal(f.sent.length,1);
+ f.modal(false);f.sample();const key=f.sent.at(-1)[1];assert.equal(f.sent.length,2);
+ f.advance(8000);assert.equal(f.sample(),undefined);assert.ok(f.blips.every(x=>x.dead));
+ f.answer({code:'active',job},key);assert.equal(f.sample(),undefined);
+ f.advance(1999);f.sample();assert.equal(f.sent.length,2);
+ f.advance(1);f.sample();assert.equal(f.sent.length,3);assert.equal(f.sent.at(-1)[0],ns+'sync');
+ f.answer({code:'ready',pickup,reward:'250'});assert.equal(f.sample().kind,'pickup');
+});
+
+test('pickup E and F3 require the current confirmed actor even without a render sample',()=>{
+ for(const check of ['E','F3','near']){
+  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();f.answer({code:'ready',pickup,reward:'250'});f.sample();
+  f.advance(1200);f.replaceLocal();
+  if(check==='E')f.press();
+  else if(check==='F3')assert.equal(f.sample.canMarkPickup(pickup),false);
+  else assert.equal(f.sample.near(),false);
+  assert.equal(f.sent.length,1);assert.ok(f.blips.every(b=>b.dead));
+  f.restoreLocal();f.press();assert.equal(f.sent.length,1);
+  f.advance(2000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'sync');f.answer({code:'ready',pickup,reward:'250'});
+  f.advance(1200);f.press();assert.equal(f.sent.at(-1)[0],ns+'start');
+ }
+});
+
+test('actor replacement in native admission callback or dispatch lookup cannot emit stale E or F3 action',()=>{
+ for(const boundary of ['health-E','health-F3','dispatch','selection']){
+  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();f.answer({code:'ready',pickup,reward:'250'});f.sample();f.advance(1200);
+  if(boundary==='dispatch'){
+   const send=f.mp.events.callRemote;Object.defineProperty(f.mp.events,'callRemote',{get(){f.replaceLocal();return send;}});
+  }else{
+   f.player.getHealth=()=>{if(boundary==='selection')f.event('regal:characters:open');else f.replaceLocal();return 200;};
+  }
+  if(boundary==='health-F3')assert.equal(f.sample.canMarkPickup(pickup),false);else f.press();
+  assert.equal(f.sent.length,1);assert.ok(f.blips.every(b=>b.dead));
+ }
 });

@@ -9,6 +9,8 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
       {x:v.x,y:v.y,z:v.z,dimension:v.dimension}:null;
   }
   let enabled=false,selected=false,selectedCharacter=null,selectedGeneration=null,state=null,pending=null,needSync=false,last=-Infinity,sequence=0,failures=0,retryAt=-Infinity;
+  const ACTIVE_REFRESH_MS=30000;
+  let stateScope=null,refreshAt=Infinity;
   let blip=null,blipKey=null,routeSet=false,blipRetry=-Infinity,notice=null,recovery=null;
   function clearBlip(){
     const old=blip;blip=null;blipKey=null;routeSet=false;
@@ -16,18 +18,25 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     try{old?.destroy();}catch(_){}
   }
   function reset(){
-    enabled=false;selected=false;selectedCharacter=null;selectedGeneration=null;state=null;pending=null;needSync=false;notice=null;recovery=null;last=-Infinity;blipRetry=-Infinity;failures=0;retryAt=-Infinity;clearBlip();
+    enabled=false;selected=false;selectedCharacter=null;selectedGeneration=null;state=null;stateScope=null;refreshAt=Infinity;pending=null;needSync=false;notice=null;recovery=null;last=-Infinity;blipRetry=-Infinity;failures=0;retryAt=-Infinity;clearBlip();
   }
-  function change(next){
+  function change(next,scope=null){
     const old=state?.point,p=next?.point;
     if(!old||!p||old.x!==p.x||old.y!==p.y||old.z!==p.z||old.dimension!==p.dimension||state.kind!==next.kind){
       clearBlip();blipRetry=-Infinity;
     }
-    state=next;
+    state=next;stateScope=scope;refreshAt=next?.kind==='delivery'?now()+ACTIVE_REFRESH_MS:Infinity;
   }
   function scopeCurrent(scope){
     try{return !!scope&&!!scope.actor&&scope.actor===mp.players?.local&&enabled&&selected&&
       scope.characterId===selectedCharacter&&scope.generation===selectedGeneration;}catch(_){return false;}
+  }
+  function stateCurrent(expected,scope){
+    if(!expected||state!==expected||stateScope!==scope)return false;
+    const valid=scopeCurrent(scope);
+    if(state!==expected||stateScope!==scope)return false;
+    if(!valid){recover();return false;}
+    return true;
   }
   function recover(req){
     // Recovery always belongs to the original finish actor and selected
@@ -59,27 +68,40 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     return receipt&&receipt.jobId===req.id&&dollars(receipt.reward)&&receipt.reward===req.reward&&
       typeof receipt.balanceAfter==='string'&&/^(?:0|[1-9][0-9]{0,15})$/.test(receipt.balanceAfter)&&Number(receipt.balanceAfter)<=Number.MAX_SAFE_INTEGER;
   }
-  function closeToPoint(){
-    if(!state||pending||needSync||notice||isMenuOpen()||nearWelcome()||nearGarage())return false;
+  function closeToPoint(expected=state,scope=stateScope){
+    if(!stateCurrent(expected,scope))return false;
+    let near=false;
     try{
-      const p=mp.players.local,v=p?.position,t=p?.isTypingInTextChat,target=state.point;
-      return isLocalPlayerAlive(p)&&!p.vehicle&&p.dimension===target.dimension&&
-        (typeof t==='function'?t.call(p):t)===false&&!mp.gui.cursor.visible&&mp.gui.chat.active!==true&&
-        !mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true&&
-        [v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-target.x)**2+(v.y-target.y)**2+(v.z-target.z)**2<=9;
-    }catch(_){return false;}
+      if(!pending&&!needSync&&!notice&&!isMenuOpen()&&!nearWelcome()&&!nearGarage()){
+        const p=scope.actor,v=p.position,t=p.isTypingInTextChat,target=expected.point;
+        near=isLocalPlayerAlive(p)&&!p.vehicle&&p.dimension===target.dimension&&
+          (typeof t==='function'?t.call(p):t)===false&&!mp.gui.cursor.visible&&mp.gui.chat.active!==true&&
+          !mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true&&
+          [v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-target.x)**2+(v.y-target.y)**2+(v.z-target.z)**2<=9;
+      }
+    }catch(_){}
+    return stateCurrent(expected,scope)&&!pending&&!needSync&&!notice&&near;
   }
-  function request(action,id){
+  function request(action,id,expected=null,admission=null){
+    const mutation=action==='start'||action==='finish';
+    if(mutation&&!stateCurrent(expected,admission))return false;
     if(!enabled||!selected||pending||now()-last<1150)return false;
     const key='c'+now().toString(36)+'_'+(++sequence).toString(36);
     if(action==='recover'&&!scopeCurrent(recovery)){recovery=null;recover();return false;}
-    const scope=action==='recover'?recovery:{actor:mp.players?.local,characterId:selectedCharacter,generation:selectedGeneration};
-    const req=pending={key,action,id,reward:action==='recover'?recovery.reward:state?.reward,deadline:now()+8000,
+    const scope=mutation?admission:action==='recover'?recovery:{actor:mp.players?.local,characterId:selectedCharacter,generation:selectedGeneration};
+    const deadline=now()+8000, sentAt=now();
+    if(mutation&&(!closeToPoint(expected,admission)||pending))return false;
+    const req=pending={key,action,id,reward:action==='recover'?recovery.reward:state?.reward,deadline,
       actor:scope.actor,characterId:scope.characterId,generation:scope.generation};
-    if(!scopeCurrent(req)){pending=null;recover(req);return false;}
-    last=now();if(action==='recover')recovery.attempts++;
+    if(mutation?!stateCurrent(expected,admission):!scopeCurrent(req)){if(pending===req)pending=null;if(!mutation)recover(req);return false;}
+    if(pending!==req)return false;
+    last=sentAt;if(action==='recover')recovery.attempts++;
     if(action==='sync'||action==='recover')needSync=false;
-    try{mp.events.callRemote(ns+action,key,...(id?[id]:[]));return true;}catch(_){pending=null;recover(req);return false;}
+    try{
+      const events=mp.events,send=events.callRemote;
+      if(mutation&&(!stateCurrent(expected,admission)||pending!==req||needSync||notice)){if(pending===req)pending=null;return false;}
+      send.call(events,ns+action,key,...(id?[id]:[]));return true;
+    }catch(_){if(pending===req){pending=null;recover(req);}return false;}
   }
   function updateBlip(){
     const p=state?.point;
@@ -118,13 +140,13 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     if(!d){recover(req);return;}
     const code=d.code;
     if((req.action==='sync'&&['ready','active'].includes(code))||(req.action==='start'&&['started','active'].includes(code))){
-      const n=stateFrom(d);if(n){change(n);confirmed();}else recover();return;
+      const n=stateFrom(d);if(n){change(n,req);confirmed();}else recover();return;
     }
     if(req.action==='recover'){
       if(code==='unknown'){recovery=null;recover();return;}
       if(code==='recovered'&&validReceipt(d.receipt,req)){
         recovery=null;
-        const n=stateFrom(d);if(n){change(n);confirmed();}else recover();
+        const n=stateFrom(d);if(n){change(n,req);confirmed();}else recover();
         if(!scopeCurrent(req)){recover();return;}
         notice={kind:'paid',reward:d.receipt.reward,until:now()+3500,scope:req};clearBlip();return;
       }
@@ -132,7 +154,7 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     }
     if(req.action==='finish'&&['paid','replayed','expired'].includes(code)){
       if(code!=='expired'&&!validReceipt(d.receipt,req)){recover(req);return;}
-      const n=stateFrom(d);if(n){change(n);confirmed();}else recover();
+      const n=stateFrom(d);if(n){change(n,req);confirmed();}else recover();
       if(code==='paid'){if(!scopeCurrent(req)){recover();return;}notice={kind:'paid',reward:d.receipt.reward,until:now()+3500,scope:req};clearBlip();}
       return;
     }
@@ -143,7 +165,8 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     recover(req);
   });
   function interact(){
-    if(closeToPoint())request(state.kind==='pickup'?'start':'finish',state.jobId);
+    const expected=state,scope=stateScope;
+    if(closeToPoint(expected,scope))request(expected.kind==='pickup'?'start':'finish',expected.jobId,expected,scope);
   }
   if(bindKey&&typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,interact);
   function sample(){
@@ -157,18 +180,39 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     if(needSync&&!pending&&!isMenuOpen()&&now()>=retryAt&&now()-last>=1150){
       if(recovery)request('recover',recovery.id);else request('sync');
     }
+    // A saved delivery can expire while the player is travelling or idle.
+    // Only DB-backed sync determines whether it is still active; never infer
+    // expiry/payment from a local clock. One read at a time, no mutation replay.
+    if(state&&!stateCurrent(state,stateScope))return undefined;
+    if(state?.kind==='delivery'&&!pending&&!needSync&&!recovery&&!notice&&!isMenuOpen()&&
+      now()>=refreshAt&&isLocalPlayerAlive(mp.players?.local)){
+      if(stateCurrent(state,stateScope))request('sync');
+    }
     updateBlip();
     if(notice){
       if(!scopeCurrent(notice.scope)){notice=null;recover();return undefined;}
       return {kind:notice.kind,reward:notice.reward,near:false,route:notice.kind==='early'&&routeSet};
     }
-    if(!state)return undefined;
-    return {kind:state.kind,reward:state.reward,near:closeToPoint(),route:routeSet};
+    const expected=state,scope=stateScope;
+    if(!stateCurrent(expected,scope))return undefined;
+    const near=closeToPoint(expected,scope);
+    if(!stateCurrent(expected,scope))return undefined;
+    return {kind:expected.kind,reward:expected.reward,near,route:routeSet};
   }
   sample.interact=interact;
   sample.near=closeToPoint;
   // F3 may mark pickup only while the actual current confirmed courier
   // state is a pickup; active saved delivery/unknown never overwritten.
-  sample.canMarkPickup=expected=>{try{const target=point(expected);return !!target&&enabled&&selected&&!pending&&!needSync&&!notice&&state?.kind==='pickup'&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===state.point.dimension&&target.x===state.point.x&&target.y===state.point.y&&target.z===state.point.z&&target.dimension===state.point.dimension;}catch(_){return false;}};
+  sample.canMarkPickup=expected=>{
+    const current=state,scope=stateScope;
+    if(!stateCurrent(current,scope))return false;
+    let allowed=false;
+    try{
+      const target=point(expected),p=scope.actor;
+      allowed=!!target&&!pending&&!needSync&&!notice&&current.kind==='pickup'&&isLocalPlayerAlive(p)&&p.dimension===current.point.dimension&&
+        target.x===current.point.x&&target.y===current.point.y&&target.z===current.point.z&&target.dimension===current.point.dimension;
+    }catch(_){}
+    return stateCurrent(current,scope)&&!pending&&!needSync&&!notice&&allowed;
+  };
   return sample;
 };
