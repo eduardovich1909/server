@@ -74,5 +74,5 @@ test('historical reconnect receipt has no current tank or payable amount, explic
   draw('settled',{historical:true,receipt:{type:'Regular',quantityMl:2000,pricePerLitre:'21',cost:'42',capacityMl:5000,remainingMl:2500,balanceAfter:'58'}});
   assert.equal(e.capacity.textContent,'—');assert.equal(e['fuel-level']['stroke-dasharray'],'0 100');assert.equal(e.message.textContent,'Историческая квитанция');assert.equal(e['total-label'].textContent,'Списано наличными');
   e.primary.click();assert.deepEqual(sent.at(-1),[ns+'command',g,'refresh']);
-  draw('rejected',{historical:true});assert.equal(e['total-label'].textContent,'Сумма запроса');assert.equal(e.message.textContent,'Оплата отклонена');assert.equal(e.primary.textContent,'Обновить данные');
+  draw('rejected',{historical:true});assert.equal(e.min.textContent,'—');assert.equal(e.max.textContent,'—');assert.equal(e['limit-label'].textContent,'—');assert.equal(e['total-label'].textContent,'Сумма запроса');assert.equal(e.message.textContent,'Оплата отклонена');assert.equal(e.primary.textContent,'Обновить данные');
 });

@@ -87,6 +87,7 @@ with sync_playwright() as pw:
         p.locator("#primary").click();assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"refresh"]
         draw(dict(kind="rejected",snapshot=None,quote=original,historical=True))
         assert p.locator("#total-label").inner_text()=="Сумма запроса" and p.locator("#primary").inner_text()=="Обновить данные"
+        assert all(p.locator(sel).inner_text()=="—" for sel in ["#min","#max","#limit-label"])
         shot("17-reconnect-released",True)
         assert not errors,errors
         p.close()
