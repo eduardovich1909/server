@@ -85,6 +85,24 @@ test('isolated QA generated phone, selected cash capability and own nearby use t
  }
 });
 
+function installBackpackPropFixture(b){
+ const objects=new Map();let nextId=0;
+ Object.assign(b.native.players.local,{handle:42,model:101,getDrawableVariation:()=>0,getTextureVariation:()=>0,getPaletteVariation:()=>0,
+   getNumberOfDrawableVariations:()=>111,getNumberOfTextureVariations:()=>10,isComponentVariationValid:()=>true,
+   getBoneIndex:id=>{assert.equal(id,24818);return 38;},setComponentVariation:()=>assert.fail('native backpack must not change clothing')});
+ b.player.setClothes=()=>assert.fail('server must not change clothing');
+ b.native.game.joaat=name=>name==='prop_michael_backpack'?1585260068:101;
+ b.native.game.streaming={isModelValid:h=>h===1585260068,isModelInCdimage:h=>h===1585260068};
+ b.native.Vector3=class{constructor(x,y,z){Object.assign(this,{x,y,z});}};
+ b.native.objects={exists:o=>objects.get(o.id)===o,at:id=>objects.get(id),new(hash,p,opt){
+   assert.equal(hash,1585260068);assert.equal(opt.alpha,0);assert.equal(opt.dimension,0);
+   const id=++nextId,o={id,handle:330,alpha:0,attachedTo:null,setAlpha(v){this.alpha=v;},setCollision(a,b){assert.equal(a,false);assert.equal(b,false);},
+    attachTo(h,bone){assert.equal(h,42);assert.equal(bone,38);this.attachedTo=h;},isAttachedTo(h){return this.attachedTo===h;},destroy(){objects.delete(id);}};
+   objects.set(id,o);return o;
+ }};
+ return {objects,assertAttached(){assert.equal(objects.size,1);const o=[...objects.values()][0];assert.equal(o.alpha,0);b.advance(175);b.emit('render');assert.equal(o.alpha,255);assert.equal(o.attachedTo,42);b.emit('render');assert.equal(objects.size,1);}};
+}
+
 test('actual selected spawn projects the durable backpack on the local ped even when server clothing stays empty',async t=>{
  const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};await migrate(c);const store=new Store(c);
  const bag=require('../packages/rp/inventory/backpack'),movement=require('../packages/rp/inventory/move');
@@ -92,12 +110,7 @@ test('actual selected spawn projects the durable backpack on the local ped even 
  const before=await movement.snapshot(c,'alice',id,false,true);assert.equal((await bag.mutate(c,'alice',id,'wear','wear',before.version,[1])).code,'equipped');
  const saved=await movement.snapshot(c,'alice',id,false,true);
  const cfg={...env,REGAL_INVENTORY_ENABLED:'1',REGAL_INVENTORY_MOVE_ENABLED:'1',REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1'};
- const b=boot(cfg,config,store);let slot=[0,0,0],calls=0;
- b.player.getClothes=()=>({drawable:0,texture:0,palette:0});b.player.setClothes=()=>{};
- Object.assign(b.native.players.local,{handle:42,model:101,getDrawableVariation:()=>slot[0],getTextureVariation:()=>slot[1],getPaletteVariation:()=>slot[2],
-   getNumberOfDrawableVariations:()=>111,getNumberOfTextureVariations:()=>10,isComponentVariationValid:()=>true,
-   setComponentVariation:(component,...v)=>{assert.equal(component,5);calls++;slot=v;}});
- b.native.game.joaat=()=>101;b.startClient();
+ const b=boot(cfg,config,store),prop=installBackpackPropFixture(b);b.startClient();
  await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture',require('node:crypto').randomBytes(12).toString('hex'));b.emit('regal:ui:ready');await b.drain();
  await b.fire('regal:characters:select','select',id);b.emit('render');await b.drain();
  // SQL-backed spawn refresh is asynchronous; wait only for the actual private event.
@@ -105,8 +118,37 @@ test('actual selected spawn projects the durable backpack on the local ped even 
  while(!b.output.some(x=>x[0]==='regal:backpackVisual:state')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
  const selected=JSON.parse(b.output.find(x=>x[0]==='regal:characters:state'&&JSON.parse(x[1]).status==='selected')[1]);
  const visual=JSON.parse(b.output.find(x=>x[0]==='regal:backpackVisual:state')[1]);
- assert.equal(visual.epoch,selected.backpackVisualEpoch);assert.deepEqual(Object.keys(visual).sort(),['epoch','sequence','show']);assert.equal(visual.show,true);
- assert.deepEqual(slot,[53,9,0]);assert.equal(calls,1);
+ assert.equal(visual.epoch,selected.backpackVisualEpoch);assert.deepEqual(Object.keys(visual).sort(),['epoch','reason','sequence','show']);assert.equal(visual.show,true);assert.equal(visual.reason,'prop-equipped');
+ prop.assertAttached();
+ assert.deepEqual(await movement.snapshot(c,'alice',id,false,true),saved);
+ assert.equal(b.events.has('regal:backpackVisual:state'),false);
+});
+
+
+test('actual selected spawn projects saved backpack from correlated inventory reply when cosmetic push is lost',async t=>{
+ const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};await migrate(c);const store=new Store(c);
+ const bag=require('../packages/rp/inventory/backpack'),movement=require('../packages/rp/inventory/move');
+ const id=(await store.create('alice','bag','Анна','Зорина')).id;await bag.prepareBackpacks(c);assert.equal((await bag.claim(c,'alice',id)).code,'granted');
+ const before=await movement.snapshot(c,'alice',id,false,true);assert.equal((await bag.mutate(c,'alice',id,'wear','wear',before.version,[1])).code,'equipped');
+ const saved=await movement.snapshot(c,'alice',id,false,true);
+ const cfg={...env,REGAL_INVENTORY_ENABLED:'1',REGAL_INVENTORY_MOVE_ENABLED:'1',REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1'};
+ const b=boot(cfg,config,store),prop=installBackpackPropFixture(b);b.startClient();
+ const normalCall=b.player.call;b.player.call=(name,args)=>{if(name==='regal:backpackVisual:state'){b.output.push([name,...args]);return;}normalCall(name,args);};
+ await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture',require('node:crypto').randomBytes(12).toString('hex'));b.emit('regal:ui:ready');await b.drain();
+ await b.fire('regal:characters:select','select',id);b.emit('render');await b.drain();
+ // SQL-backed spawn refresh is asynchronous; wait only for the actual private event.
+ const deadline=Date.now()+2000;
+ while(!b.output.some(x=>x[0]==='regal:backpackVisual:state')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+ const selected=JSON.parse(b.output.find(x=>x[0]==='regal:characters:state'&&JSON.parse(x[1]).status==='selected')[1]);
+ const visual=JSON.parse(b.output.find(x=>x[0]==='regal:backpackVisual:state')[1]);
+ assert.equal(visual.epoch,selected.backpackVisualEpoch);assert.deepEqual(Object.keys(visual).sort(),['epoch','reason','sequence','show']);assert.equal(visual.show,true);assert.equal(visual.reason,'prop-equipped');
+ assert.equal(prop.objects.size,0);
+ await b.fire('regal:inventory:requestOpen');b.emit('regal:inventoryUI:ready');await b.drain();
+ const received=b.output.filter(x=>x[0]==='regal:inventory:state').map(x=>JSON.parse(x[1])).at(-1);
+ assert.equal(received.backpack.equipped,true);assert.equal(received.backpackVisual.show,true);
+ const view=b.browsers.find(x=>x.url.includes('/inventory/'));
+ const ui=JSON.parse(view.calls.filter(x=>x[0]==='regal:inventoryUI:state').at(-1)[1]);
+ assert.equal(ui.backpackVisual,undefined);prop.assertAttached();
  assert.deepEqual(await movement.snapshot(c,'alice',id,false,true),saved);
  assert.equal(b.events.has('regal:backpackVisual:state'),false);
 });

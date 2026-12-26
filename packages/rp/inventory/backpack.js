@@ -1,6 +1,7 @@
 'use strict';
 const {lockInventory}=require('./move');
-const ITEM='field_backpack', STARTER='system:starter-backpack:v1';
+const {FIELD_BACKPACK}=require('./item-visuals');
+const ITEM=FIELD_BACKPACK.itemKey, STARTER='system:starter-backpack:v1';
 const PERSONAL='personal', BAG='backpack';
 const tables=Object.freeze({personal:'regal_inventory_slots',backpack:'regal_backpack_slots'});
 

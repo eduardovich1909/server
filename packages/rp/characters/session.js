@@ -181,10 +181,14 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
     const s=sessions.get(player);
     return s&&s.selected&&!s.blocked&&s.backpackVisualEpoch?{characterId:s.selected,epoch:s.backpackVisualEpoch}:null;
   }
-  function publishBackpackVisual(player,id,show){
+  function publishBackpackVisual(player,id,show,reason){
     const s=sessions.get(player),scope=selectedBackpackVisual(player);
-    if(!scope||scope.characterId!==id||typeof show!=='boolean'||!Number.isSafeInteger(s.backpackVisualSeq)||s.backpackVisualSeq>=Number.MAX_SAFE_INTEGER)return false;
-    try{player.call('regal:backpackVisual:state',[JSON.stringify({epoch:scope.epoch,sequence:++s.backpackVisualSeq,show})]);return true;}catch(_){return false;}
+    const allowed=show===true?['server-empty','server-matching','server-unknown','server-candidate-partial','prop-equipped']:show===false?['stowed','model-mismatch','server-foreign']:[];
+    if(!scope||scope.characterId!==id||!allowed.includes(reason)||!Number.isSafeInteger(s.backpackVisualSeq)||s.backpackVisualSeq>=Number.MAX_SAFE_INTEGER)return null;
+    const frame=Object.freeze({epoch:scope.epoch,sequence:++s.backpackVisualSeq,show,reason});
+    try{player.call('regal:backpackVisual:state',[JSON.stringify(frame)]);}catch(_){}
+    // Same exact frame may also travel in the correlated inventory reply.
+    return sessions.get(player)===s?frame:null;
   }
   return {ready,selectedContext,selectedIdentity,selectedBackpackVisual,publishBackpackVisual};
 }

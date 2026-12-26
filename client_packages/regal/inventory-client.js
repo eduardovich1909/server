@@ -1,9 +1,9 @@
 'use strict';
 const {createBackpackClientProbe}=require('./backpack-client-probe');
-module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null) {
+module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null,backpackVisual=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
-  let selectedGeneration=null,pendingProbe=null;
+  let selectedGeneration=null,pendingProbe=null,pendingVisual=null;
   const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
   mp.events.add('regal:characters:state',raw=>{
     try{const state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=state?.characterId;
@@ -21,7 +21,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     else buffered=raw;
   }
   function close() {
-    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;buffered=null;
+    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
     const notify=groundEnabled;groundEnabled=false;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
@@ -32,7 +32,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function failure(key,raw=JSON.stringify({status:'error'})){
     if(!browser||pending!==key)return;
-    cancel();pending=null;pendingProbe=null;ground=null;parcels.clear();snapshotReady=false;
+    cancel();pending=null;pendingProbe=null;pendingVisual=null;ground=null;parcels.clear();snapshotReady=false;
     // The operation may have committed even if the reply was lost. Never
     // repeat it. At most two fresh, correlated read-only requests recover.
     retryAt=retryRemaining>0?now()+(retryRemaining===2?1000:2000):null;
@@ -40,7 +40,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function transmit(action,args){
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
-    pending=key;pendingProbe=backpackProbe.capture();cancel();if(action==='read')lastRead=now();
+    pending=key;pendingProbe=backpackProbe.capture();pendingVisual=backpackVisual?.capture?.();cancel();if(action==='read')lastRead=now();
     timer=setTimeout(()=>failure(key),8000);
     try {
       if(action==='read'&&snapshotReady&&ready)browser.call(ui+'refreshing','{}');
@@ -172,6 +172,8 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(!browser || typeof raw!=='string' || raw.length>25000)return;
     let msg;try{msg=JSON.parse(raw);}catch{return;}
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
+    const visual=msg.backpackVisual;
+    if(Object.prototype.hasOwnProperty.call(msg,'backpackVisual')){delete msg.backpackVisual;raw=JSON.stringify(msg);}
     if(msg.status==='error'){failure(pending,raw);return;}
     if(!Array.isArray(msg.items)||msg.items.length>100)return;
     snapshotReady=true;retryAt=null;retryRemaining=0;
@@ -182,9 +184,13 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       const ids=new Set(msg.ground.items.map(item=>item.dropId));
       if(ids.size===msg.ground.items.length)ground={version:msg.version,ids};
     }
+    if(visual&&msg.canBackpack===true&&revision(msg.version)&&typeof msg.backpack?.equipped==='boolean'&&
+      Array.isArray(msg.backpack.items)&&msg.backpack.items.length<=30&&(!visual.show||msg.backpack.equipped))
+      try{backpackVisual?.receiveSnapshot?.(pendingVisual,visual);}catch(_){}
+    pendingVisual=null;
     backpackProbe.observe(pendingProbe,msg);pendingProbe=null;
     cancel();pending=null;deliver(raw);refreshParcels();
   });
-  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;pendingProbe=null;close();});
+  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;pendingProbe=null;pendingVisual=null;close();});
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
 };

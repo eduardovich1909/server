@@ -37,7 +37,22 @@ test('new account drafts appearance before persistence and chooses a spawn after
     const b={url,calls:[],destroyed:false,call(k,raw){this.calls.push([k,JSON.parse(raw)]);},destroy(){this.destroyed=true;}};
     views.push(b);return b;
   }},gui:{cursor:{get visible(){return cursor;},show(_,v){cursor=v;}},chat:{push(){}}}};
-  vm.runInNewContext(source('client_packages/index.js'),{mp,console,setTimeout:()=>1,clearTimeout(){}});
+  const local=mp.players.local,objects=new Map();let id=0,now=100000;
+  class Clock extends Date{static now(){return now;}}
+  Object.assign(local,{handle:42,model:1,position:{x:195.17,y:-933.82,z:30},dimension:0,
+    getHealth:()=>100,isDead:()=>false,getDrawableVariation:()=>0,getBoneIndex:bone=>{assert.equal(bone,24818);return 38;},
+    setComponentVariation:()=>assert.fail('native backpack must not change clothing')});
+  mp.game.joaat=name=>name==='prop_michael_backpack'?1585260068:1;
+  mp.game.streaming={isModelValid:h=>h===1585260068,isModelInCdimage:h=>h===1585260068};
+  mp.Vector3=class{constructor(x,y,z){Object.assign(this,{x,y,z});}};
+  mp.objects={exists:o=>objects.get(o.id)===o,at:n=>objects.get(n),new(hash,pos,opt){
+    assert.equal(hash,1585260068);assert.equal(opt.alpha,0);
+    const n=++id,o={id:n,handle:330+n,alpha:0,attachedTo:null,setAlpha(v){this.alpha=v;},setCollision(a,b){assert.equal(a,false);assert.equal(b,false);},
+      attachTo(h,bone){assert.equal(h,local.handle);assert.equal(bone,38);this.attachedTo=h;},isAttachedTo(h){return this.attachedTo===h;},destroy(){objects.delete(n);}};
+    objects.set(n,o);return o;
+  }};
+  const attached=()=>{assert.equal(objects.size,1);const o=[...objects.values()][0];now+=175;emit(client,'render');assert.equal(o.alpha,255);assert.equal(o.attachedTo,local.handle);};
+  vm.runInNewContext(source('client_packages/index.js'),{mp,Date:Clock,console,setTimeout:()=>1,clearTimeout(){}});
   const flush=async()=>{while(waiting.length)await waiting.shift();};
   const action=async(k,...a)=>{emit(client,k,...a);await flush();};
   await emit(server,'playerReady',player)[0]; await action('playerReady');
@@ -45,7 +60,7 @@ test('new account drafts appearance before persistence and chooses a spawn after
   emit(server,'regal:characters:select',player,'pre','1','legion');
   assert.equal(spawns.length,0);
   await action('regal:authUi:ready');
-  await action('regal:authUi:submit','register','trial_regal','Fixture only password 1');
+  await action('regal:authUi:submit','register','trial_regal',require('node:crypto').randomBytes(12).toString('hex'));
   assert.equal(views[0].destroyed,true);
   assert.match(views.at(-1).url,/characters\/index/);
   assert.equal(cursor,true);
@@ -91,13 +106,16 @@ test('new account drafts appearance before persistence and chooses a spawn after
   const bagSlot=invState().items.find(item=>item.item==='field_backpack').slot;
   await action('regal:inventoryUI:wear',invState().version,bagSlot);
   assert.equal(invState().backpack.equipped,true);
-  assert.deepEqual(clothes.get(5),{drawable:53,texture:9,palette:0});
-  clothes.delete(5);emit(server,'playerSpawn',player);
-  for(let i=0;i<60&&!clothes.has(5);i++)await new Promise(r=>setTimeout(r,25));
-  assert.deepEqual(clothes.get(5),{drawable:53,texture:9,palette:0});
+  assert.equal(clothes.has(5),false);
+  attached();
+  emit(client,'playerDeath');assert.equal(objects.size,0);
+  local.handle++;emit(server,'playerSpawn',player);
+  for(let i=0;i<60&&!objects.size;i++)await new Promise(r=>setTimeout(r,25));
+  attached();assert.equal(clothes.has(5),false);
   await action('regal:inventoryUI:stow',invState().version,bagSlot);
   assert.equal(invState().backpack.equipped,false);
-  assert.deepEqual(clothes.get(5),{drawable:0,texture:0,palette:0});
+  assert.equal(objects.size,0);assert.equal(clothes.has(5),false);
+  assert.equal(invState().items.some(item=>item.item==='field_backpack'),true);
   assert.equal(commands.has('style'),false);
   assert.equal(commands.has('inv'),false);
   const inventory=views.find(v=>/inventory\/index/.test(v.url));
