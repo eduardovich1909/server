@@ -88,6 +88,6 @@ async function bindTypedContents(c,policy,input){
     if(before)await t.query('UPDATE regal_vehicle_fuel SET liquid_type=$2,liquid_policy_version=$3,liquid_model=$4,liquid_bind_key=$5,liquid_bind_mode=$6 WHERE vehicle_id=$1::bigint',args);
     else await t.query('INSERT INTO regal_vehicle_fuel(vehicle_id,liquid_type,liquid_policy_version,liquid_model,liquid_bind_key,liquid_bind_mode,capacity_ml,initial_ml,remaining_ml) VALUES($1::bigint,$2,$3,$4,$5,$6,$7,$8,$8)',[...args,p.capacityMl,p.initialMl]);
     return {code:'initialized',state:{kind:'typed',type:p.type,policyVersion:p.policyVersion,capacityMl:p.capacityMl,remainingMl:p.initialMl}};
-  });}catch(err){if(err?.code==='23505'&&err.constraint==='regal_liquid_bind_key_unique')return {code:'conflict'};throw err;}
+  });}catch(err){if((err?.code==='23505'&&err.constraint==='regal_liquid_bind_key_unique')||(err?.code==='23514'&&err.constraint==='regal_storage_kind_conflict'))return {code:'conflict'};throw err;}
 }
 module.exports={createLiquidPolicy,prepareTypedContents,readTypedContents,bindTypedContents};

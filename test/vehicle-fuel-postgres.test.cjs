@@ -93,6 +93,32 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.equal((await [one,two][winner].pay(reserved[winner].attempt,()=>true)).code,'denied');
     assert.equal(await readCash(b.connection,typedMine.owner,typedMine.characterId),'80');
     assert.equal((await b.connection.query('SELECT count(*)::int AS n FROM regal_typed_refuel_intents')).rows[0].n,1);
+    // Explicit Electro migration with existing liquid rows, independent connections.
+    const energy=require('../packages/rp/vehicles/electro');
+    await Promise.all([energy.prepareElectro(a.connection),energy.prepareElectro(b.connection)]);
+    const energyPolicy={version:'fixture-energy-v1',models:[{model:'sultan',unit:'fixture-energy',tariffUnit:'fixture-package',unitsPerTariffUnit:1000,capacityUnits:5000}],
+      stations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4,offers:[{model:'sultan',pricePerTariffUnit:'21'}]}]};
+    const electric=await owned(a.connection,'alice',alice.id,'fuel:energy-a');
+    const contender=await owned(a.connection,'alice',alice.id,'fuel:energy-race');
+    function energyHost(connection,scope){
+      const identity={owner:scope.owner,characterId:scope.characterId},generation={};
+      return energy.createElectroHost({policy:energyPolicy,approvedDigest:energy.electroPolicyDigest(energyPolicy),nativeReadAccepted:true,
+        garage:{observeDriver:()=>({identity,generation,vehicleId:scope.vehicleId,position:{x:1,y:2,z:3},dimension:0})},getIdentity:()=>identity,canCharge:()=>true,
+        observeEnergy:()=>({kind:'confirmed',revision:'fixture',unit:'fixture-energy',tariffUnit:'fixture-package',unitsPerTariffUnit:1000,capacityUnits:5000,remainingUnits:500}),
+        verifyEnergy:()=>true,db:connection,now:()=>100});
+    }
+    const e1=energyHost(a.connection,electric),e2=energyHost(b.connection,electric);
+    const inits=await Promise.all([e1.initialize({}),e2.initialize({})]);
+    assert.deepEqual(inits.map(r=>r.code).sort(),['initialized','replayed']);
+    const raceEnergy=await Promise.all([energyHost(a.connection,contender).initialize({}),f.initialize(b.connection,{...contender,capacityMl:5000,initialMl:0})]);
+    assert.deepEqual(raceEnergy.map(r=>r.code).sort(),['conflict','initialized']);
+    assert.equal((await energyHost(a.connection,mine).initialize({})).code,'conflict');
+    assert.equal((await f.initialize(a.connection,{...electric,capacityMl:5000,initialMl:0})).code,'conflict');
+    assert.equal(await f.readFuel(b.connection,electric),null);
+    assert.equal((await e2.estimate({},3000)).expectedCost,'63');
+    assert.equal(await readCash(a.connection,electric.owner,electric.characterId),'80');
+    assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_vehicle_energy_storage e JOIN regal_vehicle_fuel f ON f.vehicle_id=e.vehicle_id')).rows[0].n,0);
+
 
 
 

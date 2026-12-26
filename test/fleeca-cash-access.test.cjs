@@ -73,3 +73,80 @@ test('unlinked or mismatched cash debit cannot prove paid issuance',async t=>{
     ['bank:open:legacy','2',f.legacy.characterId,'standard','fixture-open','10']);
   assert.deepEqual(await f.make().inspect(f.l,'fixture-branch'),{code:'unissued',siteId:'fixture-branch',kind:'branch',operations:[]});
 });
+test('explicit approved zero fee site quote is one-shot, paid issuance and exact policy/consent required',async t=>{
+  const {createCashMoveQuotes}=require('../packages/rp/economy/fleeca-cash-quotes');
+  const f=await fixture(t);await b.prepareCashMoveIntents(f.c);
+  let approval=null,consent=null,now={hour:10,minute:0};const npc={};
+  const adapter=createCashMoveQuotes({db:f.c,locations,getSelectedIdentity:p=>f.identities.get(p),readGameTime:()=>now,
+    readBranchNpc:()=>({entity:npc,position:{x:0,y:0,z:0},dimension:0}),getAuthorization:()=>approval,getConsent:()=>consent});
+  const terms={...f.paid,accountNumber:'1',tariff:'standard',openingOperationKey:'bank:open:paid',
+    openingPolicyVersion:'fixture-open',initialFee:'10',policyVersion:'fixture-cash',entitlementProofId:'fixture-current',
+    siteId:'fixture-branch',siteKind:'branch',kind:'deposit',amount:'20',fee:'0',maxAmount:'30',
+    limitBasis:'single-operation',currentAccess:true,settlementAllowed:true};
+  assert.equal((await adapter.issue(f.a,'fixture-branch','deposit','20')).code,'denied');
+  approval=Object.freeze({...terms,fee:'1'});assert.equal((await adapter.issue(f.a,'fixture-branch','deposit','20')).code,'denied');
+  approval=Object.freeze({...terms,currentAccess:false});assert.equal((await adapter.issue(f.a,'fixture-branch','deposit','20')).code,'denied');
+  approval=Object.freeze(terms);
+  assert.equal((await adapter.issue(f.l,'fixture-branch','deposit','20')).code,'denied');
+  assert.equal((await adapter.issue(f.a,'fixture-branch','deposit','31')).code,'denied');
+  const quote=await adapter.issue(f.a,'fixture-branch','deposit','20');assert.equal(quote.code,'quoted');assert.equal(quote.fee,'0');
+  assert.equal((await adapter.pay(f.a,quote.operationKey)).code,'denied');
+  consent=Object.freeze({operationKey:quote.operationKey});
+  assert.equal((await adapter.pay(f.a,quote.operationKey)).code,'applied');
+  assert.equal((await adapter.pay(f.a,quote.operationKey)).code,'recoveryRequired');
+  assert.equal((await b.readAccount(f.c,f.paid)).balance,'20');assert.equal(await readCash(f.c,f.paid.owner,f.paid.characterId),'70');
+  assert.equal((await adapter.recover(f.a,quote.operationKey)).code,'settled');
+  f.a.position.x=10;now={hour:23,minute:0};
+  approval=Object.freeze({...terms,siteId:'fixture-atm',siteKind:'atm',kind:'withdraw',amount:'5'});
+  const atm=await adapter.issue(f.a,'fixture-atm','withdraw','5');assert.equal(atm.code,'quoted');
+  consent=Object.freeze({operationKey:atm.operationKey});
+  assert.equal((await adapter.pay(f.a,atm.operationKey)).code,'applied');
+  assert.equal((await b.readAccount(f.c,f.paid)).balance,'15');assert.equal(await readCash(f.c,f.paid.owner,f.paid.characterId),'75');
+});
+test('lost commit is recovered read-only after adapter restart; unresolved reservation blocks other payments',async t=>{
+  const {createCashMoveQuotes}=require('../packages/rp/economy/fleeca-cash-quotes');
+  const f=await fixture(t);await b.prepareCashMoveIntents(f.c);
+  const npc={},authorization=Object.freeze({...f.paid,accountNumber:'1',tariff:'standard',openingOperationKey:'bank:open:paid',
+    openingPolicyVersion:'fixture-open',initialFee:'10',policyVersion:'fixture-cash',entitlementProofId:'fixture-current',
+    siteId:'fixture-branch',siteKind:'branch',kind:'deposit',amount:'20',fee:'0',maxAmount:'30',
+    limitBasis:'single-operation',currentAccess:true,settlementAllowed:true});
+  let consent=null,commits=0,loseAt=2;
+  const config={locations,getSelectedIdentity:p=>f.identities.get(p),readGameTime:()=>({hour:10,minute:0}),
+    readBranchNpc:()=>({entity:npc,position:{x:0,y:0,z:0},dimension:0}),getAuthorization:()=>authorization,getConsent:()=>consent};
+  const db={query:(...args)=>f.c.query(...args),tx:async fn=>{const r=await f.c.tx(fn);if(++commits===loseAt)throw Error('lost COMMIT');return r;}};
+  const adapter=createCashMoveQuotes({...config,db}),quote=await adapter.issue(f.a,'fixture-branch','deposit','20');
+  consent=Object.freeze({operationKey:quote.operationKey});
+  assert.equal((await adapter.pay(f.a,quote.operationKey)).code,'unknown');
+  const fresh=createCashMoveQuotes({...config,db:f.c});
+  assert.equal((await fresh.recover(f.a,quote.operationKey)).code,'settled');
+  assert.equal((await fresh.recover(f.l,quote.operationKey)).code,'unknown');
+  assert.equal((await b.readAccount(f.c,f.paid)).balance,'20');
+  const next=await adapter.issue(f.a,'fixture-branch','deposit','20');
+  consent=Object.freeze({operationKey:next.operationKey});loseAt=3;
+  assert.equal((await adapter.pay(f.a,next.operationKey)).code,'unknown');
+  assert.equal((await fresh.issue(f.a,'fixture-branch','deposit','20')).code,'recoveryRequired');
+  assert.equal((await fresh.recover(f.a,next.operationKey)).code,'unknown');
+  assert.equal((await b.readAccount(f.c,f.paid)).balance,'20');
+});
+test('revocation during debit rolls back both ledgers; durable original blocks legacy bypass',async t=>{
+  const {createCashMoveQuotes}=require('../packages/rp/economy/fleeca-cash-quotes');
+  const f=await fixture(t);await b.prepareCashMoveIntents(f.c);
+  let authorization=Object.freeze({...f.paid,accountNumber:'1',tariff:'standard',openingOperationKey:'bank:open:paid',
+    openingPolicyVersion:'fixture-open',initialFee:'10',policyVersion:'fixture-cash',entitlementProofId:'fixture-current',
+    siteId:'fixture-branch',siteKind:'branch',kind:'deposit',amount:'20',fee:'0',maxAmount:'30',
+    limitBasis:'single-operation',currentAccess:true,settlementAllowed:true});
+  const npc={},original=authorization;let consent;
+  const db={query:(...args)=>f.c.query(...args),tx:fn=>f.c.tx(t=>fn({query:async(sql,args)=>{
+    const r=await t.query(sql,args);if(sql.startsWith('INSERT INTO regal_bank_ledger'))authorization=null;return r;
+  }}))};
+  const adapter=createCashMoveQuotes({db,locations,getSelectedIdentity:p=>f.identities.get(p),readGameTime:()=>({hour:10,minute:0}),
+    readBranchNpc:()=>({entity:npc,position:{x:0,y:0,z:0},dimension:0}),getAuthorization:()=>authorization,getConsent:()=>consent});
+  const quote=await adapter.issue(f.a,'fixture-branch','deposit','20');consent=Object.freeze({operationKey:quote.operationKey});
+  assert.equal((await adapter.pay(f.a,quote.operationKey)).code,'denied');
+  assert.equal(await readCash(f.c,f.paid.owner,f.paid.characterId),'90');assert.equal((await b.readAccount(f.c,f.paid)).balance,'0');
+  assert.equal((await adapter.recover(f.a,quote.operationKey)).code,'unknown');
+  assert.equal((await b.moveCash(f.c,{...f.paid,operationKey:quote.operationKey,kind:'deposit',amount:'20'})).code,'recoveryRequired');
+  await assert.rejects(f.c.query('DELETE FROM regal_bank_cash_move_intents WHERE operation_key=$1',[quote.operationKey]),/cannot be deleted/);
+  authorization=original;
+  assert.equal((await adapter.issue(f.a,'fixture-branch','deposit','20')).code,'recoveryRequired');
+});

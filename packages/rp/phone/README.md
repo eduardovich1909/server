@@ -442,3 +442,65 @@ proof-revocation and unknown COMMIT fixture. Existing 148 approved
 Chrome captures/CEF layouts unchanged. No migration, native presentation
 provider/actual focus activation, public ACK event, new layout, SIM,
 number, sender read/delivery or live GTA acceptance installed.
+
+### Private native host → existing phone CEF wire binding (10:00)
+`createNativePhoneHost.bindUiLifecycle(player,focusLease,onInvalidate)`
+reserves a single exact selected native player/identity/focus lease and
+one-use open capability, bounded to 64 active presentation bindings.
+The native pool object, health, selected identity and externally owned
+opaque focus lease are checked before/after all operations. A direct
+host open cannot replace a reserved presentation. Revoked UI focus
+leases cannot reopen even after same-process host recreation; native
+transition/death/quit/focus invalidation/disposal immediately retires
+only the exact binding (including pending initial open), closes its
+actual lifecycle handle if present and revokes pending native route.
+No fake focus acquisition, public event, key binding, CEF creation or
+activation. Actual external owner must call exact lease invalidation
+when loss happens between samples.
+
+`createPhoneUiBinding({host,player,focusLease,endpoint,transport,
+uiAccepted:true,now})` owns a single existing CEF endpoint/generation.
+It creates the current approved presenter only after the trusted
+transport attests the exact actual endpoint and readiness. Its outbound
+wire is exactly `regal:phoneUI:bind(generation)`,
+`regal:phoneUI:state(generation,JSON.stringify(state))` and exact old
+endpoint retirement/hide. Strict sequence, bounded 160000-character
+state, no server handles or private IDs serialized. The binding's
+`command(actualEndpoint,generation,seq,action,...args)` requires the
+**observed endpoint reference supplied by the owning trusted transport**,
+never a client-provided field, plus exact latest generation/sequence,
+specific CEF action/argument whitelist (bounded list indices and
+canonical existing 2048 UTF-8 byte message limit), one pending command
+and bounded 16 commands/sec per binding; over-budget accepted ingress
+retires rather than leaves CEF silently pending. Close is always
+available with exact scope, even when a command is pending. Host-only
+trusted route, related target selection, durable recovery and actual
+presentation/ACK methods are separate, never browser action names.
+The owning host must call `pulse()` on its real lifecycle, not install
+a guessed timer or fake native focus.
+
+The explicit `createPhoneUiTransport({transportAccepted:true,
+getEndpoint,isReady,retireEndpoint})` adapts the owning trusted local
+browser/transport endpoint capability with the actual existing
+`endpoint.call(event,...args)` wire. It verifies actual exact endpoint
+and readiness before/after dispatch; a void native call attests only
+dispatch, never actual rendering or accepted whole-page proof.
+Retirement calls hide on the original exact endpoint reference even
+after focus replacement, and invokes the owning transport's exact
+retirement callback once (including failed/unbound browser). The
+external owner must close only that endpoint and release only its
+matching focus lease. Do not map an arbitrary remote or raw client
+browser ID to an endpoint capability. A concrete server-to-client
+transport/native focus provider and actual GTA acceptance remain
+uninstalled; this is a tested, explicitly opt-in private dependency
+contract, not a claim that server JavaScript can directly own RAGE
+client browser objects. No UI layout/markup changes, no new migration.
+
+`node --test test/phone-ui-binding.test.cjs` uses actual native host
+and presenter with isolated PGlite owner/issued identity/vehicle/history,
+accepted endpoint doubles using actual browser-call wire and native
+event registry. Covers exact own Garage/Messages send path, strict
+endpoint/sequence/action shapes, default opt-in/readiness, failed frame,
+duplicate binding, bounded ingress, death during pending open, focus
+revoked during SQL, stale close vs fresh endpoint, host disposal/reuse
+and exact hide. All 148 previous Chrome fixtures remain unchanged.

@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Двадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): 119 closed exact paid-issuance site cash quote, explicit zero fee/single-operation authority only, durable original intent and atomic linked principal journals, unknown blocks repeat. [Vehicles](packages/rp/vehicles/README.md): 120 immutable liquid/energy storage discriminator, separate versioned Electro initialization and nonredeemable estimate under exact trusted native evidence, no assumed unit/rate/charging. [Phone](packages/rp/phone/README.md): accepted-only exact endpoint/focus lifecycle, generation/sequence/source and bounded commands, exact retirement before stale presentation. No new public remotes, runtime activation or CEF source changes. Storage ownership/history RESTRICT remains until explicit retention strategy.
+
 ## Девятнадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): opt-in private explicit focus+native site lease with generation/revision lifecycle, actual own history and durable original transfer recovery read-only; no raw keys or payment. [Vehicles](packages/rp/vehicles/README.md): private reconnect uses exact immutable refuel recovery capability under renewed bounded selected-owner read guard, no current tank inferred; unknown blocks new payment. [Phone](packages/rp/phone/README.md): host-only exact dialogue page capture and accepted actual whole-page presentation guard across marker proof/SQL, unknown ACK recovered by read only. No public event, new migration, feature activation or native transport acceptance.

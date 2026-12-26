@@ -85,7 +85,7 @@ function replayMove(row,p,account){
 // No arbitrary bank credit/debit API. This service moves existing game cash
 // and bank funds together. Future adapters must check real access/tariff,
 // quote/limits and native session around awaits before enabling gameplay.
-async function executeCashMove(c,input,expectedAccount){
+async function executeCashMove(c,input,expectedAccount,attemptToken){
   if(!validMove(input))return {code:'invalid'};
   const p={...scope(input),operationKey:input.operationKey,kind:input.kind,amount:input.amount};
   return c.tx(async t=>{
@@ -93,6 +93,17 @@ async function executeCashMove(c,input,expectedAccount){
     const account=await lockedAccount(t,p);
     if(!account)return {code:'unopened'};
     if(expectedAccount!==undefined&&account.accountNumber!==expectedAccount)return {code:'conflict'};
+    if(await cashMoveIntentsPrepared(t)){
+      await t.query('SELECT pg_advisory_xact_lock(119,hashtext($1))',[p.operationKey]);
+      const pending=await cashMoveIntent(t,account.accountNumber,p.operationKey);
+      if(pending&&!(attemptToken&&pending.settled_key===null&&pending.attempt_token===attemptToken&&sameCashIntent(pending,input)))
+        return {code:'recoveryRequired'};
+      if(attemptToken&&!pending)return {code:'conflict'};
+      if(attemptToken){
+        const card=await readCardOpeningReceipt(t,{...scope(p),operationKey:input.openingOperationKey});
+        if(!card||card.accountNumber!==account.accountNumber||card.tariff!==input.tariff||card.policyVersion!==input.openingPolicyVersion||card.initialFee!==input.initialFee)return {code:'denied'};
+      }
+    }else if(attemptToken)return {code:'conflict'};
     const prev=await previousMove(t,p.operationKey);if(prev)return replayMove(prev,p,account);
     const amount=BigInt(p.amount),deposit=p.kind==='deposit';
     const next=BigInt(account.balance)+(deposit?amount:-amount);
@@ -107,6 +118,8 @@ async function executeCashMove(c,input,expectedAccount){
       [p.operationKey,account.accountNumber,p.characterId,p.kind,p.amount,bankAfter]);
     if(!(await t.query('UPDATE regal_bank_accounts SET balance=$2::bigint WHERE account_number=$1::bigint RETURNING account_number',[account.accountNumber,bankAfter])).rows[0])
       throw Error('Bank account lost inside cash movement transaction');
+    if(attemptToken&&!((await t.query('UPDATE regal_bank_cash_move_intents SET settled_key=operation_key WHERE operation_key=$1 AND attempt_token=$2 AND settled_key IS NULL RETURNING operation_key',[p.operationKey,attemptToken])).rows.length))
+      throw Error('Cash move intent lost');
     return {code:'applied',receipt:{kind:p.kind,amount:p.amount,accountNumber:account.accountNumber,bankAfter,cashAfter:cash.receipt.balanceAfter}};
   });
 }
@@ -136,6 +149,74 @@ async function moveCashAt(c,input,current){
     // some database errors here. Only an exact historical receipt resolves it.
     return err===revoked?{code:'denied'}:{code:'unknown'};
   }
+}
+async function prepareCashMoveIntents(c){
+  await prepareCardOpening(c);
+  const sql=fs.readFileSync(path.join(__dirname,'119_fleeca_cash_move_intents.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if(await cashMoveIntentsPrepared(t))return;
+    for(const stmt of sql.split('-- statement').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(119)');
+  });
+}
+async function cashMoveIntentsPrepared(t){
+  return !!(await t.query('SELECT version FROM regal_migrations WHERE version=119')).rows.length;
+}
+async function cashMoveIntent(t,account,k){
+  return (await t.query('SELECT * FROM regal_bank_cash_move_intents WHERE operation_key=$2 OR (account_number=$1 AND settled_key IS NULL) ORDER BY (account_number=$1 AND settled_key IS NULL) DESC LIMIT 1',[account,k])).rows[0];
+}
+const cashIntentFields=['policyVersion','entitlementProofId','tariff','openingOperationKey','openingPolicyVersion','initialFee','siteId','siteKind','fee','maxAmount','limitBasis'];
+const cashIntentTerms=p=>({...guardedMoveTerms(p),...Object.fromEntries(cashIntentFields.map(k=>[k,p[k]]))});
+const validCashIntent=p=>validMove(p)&&accountId(p.accountNumber)&&p.fee==='0'&&money(p.maxAmount,false)&&BigInt(p.amount)<=BigInt(p.maxAmount)&&
+  p.limitBasis==='single-operation'&&['branch','atm'].includes(p.siteKind)&&policyVersion(p.siteId)&&policyVersion(p.policyVersion)&&
+  policyVersion(p.entitlementProofId)&&tariffs.includes(p.tariff)&&key(p.openingOperationKey,'bank:open:')&&policyVersion(p.openingPolicyVersion)&&money(p.initialFee,false);
+function sameCashIntent(row,p){
+  const terms=cashIntentTerms(p);
+  return Object.keys(terms).every(k=>row.terms[k]===terms[k]);
+}
+async function readPendingCashMoveIntent(c,p){
+  if(!identity(p))return null;
+  const row=(await c.query('SELECT i.terms FROM regal_bank_cash_move_intents i JOIN regal_characters ch ON ch.id=i.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND i.settled_key IS NULL',[p.owner,p.characterId])).rows[0];
+  return row?row.terms:null;
+}
+// The caller must supply a current trusted authorization+consent guard.
+// Only explicitly verified zero-fee principal movement is representable by
+// the existing linked journals. No general fee debit or entitlement inferred.
+async function settleCashMoveIntent(c,input,current){
+  if(!validCashIntent(input)||typeof current!=='function')return {code:'invalid'};
+  const p=cashIntentTerms(input);
+  const reserved=await guardedIntentTx(c,current,async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const account=await lockedAccount(t,p);
+    if(!account||account.accountNumber!==p.accountNumber)return {code:'conflict'};
+    const card=await readCardOpeningReceipt(t,{...scope(p),operationKey:p.openingOperationKey});
+    if(!card||card.accountNumber!==p.accountNumber||card.tariff!==p.tariff||card.policyVersion!==p.openingPolicyVersion||card.initialFee!==p.initialFee)return {code:'denied'};
+    await t.query('SELECT pg_advisory_xact_lock(119,hashtext($1))',[p.operationKey]);
+    const old=await cashMoveIntent(t,p.accountNumber,p.operationKey);
+    if(old)return {code:'recoveryRequired'};
+    if(await previousMove(t,p.operationKey))return {code:'conflict'};
+    const attemptToken=randomBytes(16).toString('hex');
+    await t.query('INSERT INTO regal_bank_cash_move_intents(operation_key,account_number,character_id,kind,amount,terms,attempt_token) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)',
+      [p.operationKey,p.accountNumber,p.characterId,p.kind,p.amount,JSON.stringify(p),attemptToken]);
+    return {code:'reserved',attemptToken};
+  });
+  if(reserved.code!=='reserved')return reserved;
+  // Reservation committed before debit. Only this invocation holds the
+  // private token; uncertain response or process restart cannot resend.
+  return guardedIntentTx(c,current,async t=>{
+    return executeCashMove({tx:fn=>fn(t)},p,p.accountNumber,reserved.attemptToken);
+  });
+}
+async function recoverCashMoveIntent(c,p,current){
+  if(!identity(p)||!key(p.operationKey,'bank:cash:')||typeof current!=='function')return {code:'invalid'};
+  if(!liveGuard(current))return {code:'denied'};
+  try{
+    const row=(await c.query('SELECT i.terms FROM regal_bank_cash_move_intents i JOIN regal_characters ch ON ch.id=i.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND i.operation_key=$3 AND i.settled_key=i.operation_key',[p.owner,p.characterId,p.operationKey])).rows[0];
+    if(!liveGuard(current)||!row||!validCashIntent(row.terms)||row.terms.owner!==p.owner||row.terms.characterId!==p.characterId)return {code:'unknown'};
+    const exact=await readCashMoveReceiptAt(c,guardedMoveTerms(row.terms),current);
+    return liveGuard(current)&&exact.code==='settled'?{code:'settled',receipt:{...exact.receipt,fee:'0',policyVersion:row.terms.policyVersion}}:{code:'unknown'};
+  }catch(_){return {code:'unknown'};}
 }
 // Read only the exact owner/account/key/kind/amount and actual linked cash
 // counterpart. No current balance, list, free credit or receipt repair.
@@ -904,5 +985,5 @@ async function recordCardPeriod(c,policy,input){
     return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
   });
 }
-module.exports={prepareTransferIntents,reserveTransferIntent,settleTransferIntent,readPendingTransferIntent,recoverTransferIntent,prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,transferAt,readTransferReceipt,readTransferReceiptAt,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
+module.exports={prepareCashMoveIntents,readPendingCashMoveIntent,settleCashMoveIntent,recoverCashMoveIntent,prepareTransferIntents,reserveTransferIntent,settleTransferIntent,readPendingTransferIntent,recoverTransferIntent,prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,transferAt,readTransferReceipt,readTransferReceiptAt,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
   prepareCardOpening,prepareOpeningIntents,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};
