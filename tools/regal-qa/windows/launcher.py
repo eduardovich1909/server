@@ -8,11 +8,20 @@ from queue import Empty, SimpleQueue
 import sys
 import threading
 
-from qa_core import SCENARIOS, Session, read_native_report, verify_qa_endpoint
+from qa_core import SCENARIOS, Session, read_native_report, verify_qa_endpoint, _get_local_json
+from qa_marker import verify_marker
 
 BLOCKED="Закрытый QA-маршрут не подтверждён"
 APP_NAME="Regal RP · Тестирование"
-ACCEPTED={"passed":"Пройдено","failed":"Ошибка","skipped":"Пропущено","not_run":"Не выполнено"}
+ACCEPTED={"passed":"Пройдено","failed":"Ошибка","skipped":"Пропущено","blocked":"Заблокировано","not_run":"Не выполнено"}
+
+def expected_build(env=None):
+    settings=os.environ if env is None else env
+    return settings.get("REGAL_QA_EXPECTED_SHA"),settings.get("REGAL_QA_EXPECTED_RESOURCE_DIGEST")
+
+def check_build(*, previous_boot=None, expected=None, fetch=_get_local_json):
+    sha,digest=expected if expected is not None else expected_build()
+    return verify_marker(fetch,sha,digest,previous_boot=previous_boot)
 
 def results_root() -> Path:
     return Path(os.environ.get("LOCALAPPDATA",Path.home())) / "RegalQA" / "results"
@@ -38,6 +47,7 @@ def gui() -> int:
     import tkinter as tk
     from tkinter import messagebox, ttk
 
+    expected=expected_build()
     win=tk.Tk()
     win.title(APP_NAME);win.geometry("660x590");win.minsize(630,540)
     win.configure(bg="#101115")
@@ -82,7 +92,7 @@ def gui() -> int:
     listbox.pack(fill="both",expand=True,pady=(0,9))
     actions=ttk.Frame(surface);actions.pack(fill="x")
     verdicts=[]
-    for val in ("passed","failed","skipped"):
+    for val in ("passed","failed","blocked","skipped"):
         btn=ttk.Button(actions,text=ACCEPTED[val],command=lambda v=val:record(v))
         btn.pack(side="left",padx=(0,7));verdicts.append(btn)
     screenshots=ttk.Frame(surface);screenshots.pack(fill="x",pady=(10,0))
@@ -141,20 +151,23 @@ def gui() -> int:
         button(allow_image,active and sys.platform=="win32")
         button(image,active and opt_in.get() and pending is None and child is None and sys.platform=="win32")
 
-    def check_done(ticket,scenario,ok):
+    def current_marker(run):
+        return check_build(previous_boot=run.marker_start["bootId"],expected=expected)
+
+    def check_done(ticket,scenario,proof):
         nonlocal session,checking
         if not checking or ticket != generation:return
         checking=False
-        if not ok:
-            status.set(BLOCKED+". Обычный сервер и RegalWS.py не затронуты.")
+        if not proof:
+            status.set("Точная сборка QA не подтверждена. Нужны ожидаемые SHA и дайджест ресурсов из проверенной подготовки, свежий marker-v2. Обычный сервер не затронут.")
             refresh();return
         try:
-            session=Session.new(results_root(),scenario)
+            session=Session.new(results_root(),scenario,marker=proof)
             if scenario.slug=="selected-actor":
                 status.set("QA-маршрут подтверждён. Скопируй команду, выполни её в закрытой GTA и забери наблюдение.")
             else:status.set("QA-маршрут подтверждён. Выполняй пункты вручную в GTA.")
-        except OSError:
-            status.set("Не удалось создать отчёт. Проверь право записи в папку результатов.")
+        except (OSError,ValueError):
+            status.set("Не удалось создать отчёт подтверждённой QA. Повтори проверку.")
         refresh()
 
     def begin():
@@ -163,9 +176,9 @@ def gui() -> int:
         scenario=SCENARIOS[selector.current()]
         checking=True;session=None;generation+=1;ticket=generation
         opt_in.set(False)
-        status.set("Проверяю отдельный маршрут 127.0.0.1:22107…")
+        status.set("Проверяю точную сборку отдельного QA-маршрута…")
         refresh()
-        threading.Thread(target=lambda:schedule_ui(check_done,ticket,scenario,verify_qa_endpoint()),daemon=True).start()
+        threading.Thread(target=lambda:schedule_ui(check_done,ticket,scenario,check_build(expected=expected)),daemon=True).start()
 
     def halt():
         nonlocal checking,generation,pending,native_waiting
@@ -186,10 +199,10 @@ def gui() -> int:
         if not session or session.state!="running" or not listbox.curselection():return
         index=listbox.curselection()[0]
         try:
-            session.record(index,result)
+            session.record(index,result,marker=current_marker(session))
         except (ValueError,OSError) as exc:
             status.set(str(exc) if isinstance(exc,ValueError) else "Не удалось записать результат.")
-            return
+            refresh();return
         if session.state=="completed":
             status.set("Все пункты отмечены. Включай в ZIP только безопасные для отправки кадры.")
             with lock:
@@ -197,10 +210,13 @@ def gui() -> int:
         else:status.set("Наблюдение записано. Проверь следующий пункт в GTA.")
         refresh()
 
-    def capture_done(ticket,success,msg):
+    def capture_done(ticket,success,msg,target):
         if closed or ticket!=generation:return
         if session and session.state=="running":
-            status.set(msg if msg else ("Скриншот сохранён." if success else "Не удалось получить кадр игры."))
+            try:
+                if success:session.record_capture(target,marker=current_marker(session))
+                status.set(msg if msg else ("Скриншот сохранён." if success else "Не удалось получить кадр игры."))
+            except (ValueError,OSError) as exc:status.set(str(exc) if isinstance(exc,ValueError) else "Кадр не подтверждён в отчёте.")
         refresh()
 
     def capture_at(ticket):
@@ -208,8 +224,10 @@ def gui() -> int:
         pending=None
         if ticket!=generation or not opt_in.get() or not session or session.state!="running":
             refresh();return
-        try:target=session.screenshot_target()
-        except (ValueError,OSError):status.set("Недоступен путь для снимка.");refresh();return
+        try:
+            session.observe_marker(current_marker(session));session.persist()
+            target=session.screenshot_target()
+        except (ValueError,OSError) as exc:status.set(str(exc) if isinstance(exc,ValueError) else "Недоступен путь для снимка.");refresh();return
         def run():
             nonlocal child
             success=False;msg="Не удалось получить кадр игры."
@@ -233,7 +251,7 @@ def gui() -> int:
                 pass
             finally:
                 with lock:child=None
-            schedule_ui(capture_done,ticket,success,msg)
+            schedule_ui(capture_done,ticket,success,msg,target)
         status.set("Снимаю только активное окно GTA…")
         threading.Thread(target=run,daemon=True).start()
         button(image,False)
@@ -248,6 +266,8 @@ def gui() -> int:
 
     def copy_game_command():
         if not session or session.state!="running" or session.scenario.slug!="selected-actor":return
+        try:session.observe_marker(current_marker(session));session.persist()
+        except (ValueError,OSError) as exc:status.set(str(exc) if isinstance(exc,ValueError) else "Не удалось проверить запуск.");refresh();return
         win.clipboard_clear()
         win.clipboard_append("/regalqa "+session.uid)
         status.set("Команда скопирована. Вставь её только в чат закрытого QA-сервера GTA.")
@@ -262,7 +282,7 @@ def gui() -> int:
             status.set("Наблюдения не найдено. Проверь QA-аккаунт, маршрут и команду.")
         else:
             try:
-                session.record_native(value)
+                session.record_native(value,marker=current_marker(session))
                 status.set("Серверное наблюдение сохранено отдельно. Кадр и действия игрока не проверены.")
             except (OSError,ValueError):
                 status.set("Не удалось записать проверенное наблюдение.")
@@ -271,6 +291,8 @@ def gui() -> int:
     def retrieve_native():
         nonlocal native_waiting
         if not session or session.state!="running" or session.scenario.slug!="selected-actor" or native_waiting: return
+        try:session.observe_marker(current_marker(session));session.persist()
+        except (ValueError,OSError) as exc:status.set(str(exc) if isinstance(exc,ValueError) else "Не удалось проверить запуск.");refresh();return
         native_waiting=True
         ticket,run_id=generation,session.uid
         refresh()
@@ -302,7 +324,7 @@ def gui() -> int:
             output=session.archive()
             status.set("ZIP сохранён: "+output.name+". Перед отправкой проверь кадры.")
             if hasattr(os,"startfile"):os.startfile(str(output.parent))
-        except OSError:status.set("Не удалось сформировать ZIP результатов.")
+        except (OSError,ValueError) as exc:status.set(str(exc) if isinstance(exc,ValueError) else "Не удалось сформировать ZIP результатов.")
 
     def on_close():
         nonlocal closed
@@ -330,7 +352,11 @@ if __name__=="__main__":
         raise SystemExit(capture_subprocess(Path(sys.argv[2])))
     if sys.argv[1:]==["--check-qa"]:
         ready=verify_qa_endpoint()
-        print("Закрытый QA-маршрут подтверждён" if ready else BLOCKED)
+        print("Закрытый QA-маршрут v1 найден; версия не подтверждена" if ready else BLOCKED)
+        raise SystemExit(0 if ready else 1)
+    if sys.argv[1:]==["--check-qa-build"]:
+        ready=check_build() is not None
+        print("Закрытый QA marker-v2 соответствует ожидаемой сборке (не проверка GTA)" if ready else "Точная сборка QA не подтверждена")
         raise SystemExit(0 if ready else 1)
     if len(sys.argv)!=1:
         raise SystemExit(2)
