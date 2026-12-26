@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 12:00: приоритет действующих игровых сценариев
+
+Existing playable native entrypoints before further isolated domain layers. Read-only cash HUD, `/mycars` and Arrow Up phone/Garage preview for strict authenticated local non-QA test launch; real native acceptance pending after new build. Fleeca read command closed until verified branch/ATM site, native NPC and server clock; no pricing or mutations. Actual native base smoke I/Esc passed; atelier preview model missing, priority fix. Full approved inventory equipment layout remains incomplete; implement against verified source and actual supported state, no fake controls.
+
 ## 26.12 11:00: двадцать первая параллельная интеграция
 
 Fleeca — closed A2 cash recovery/history, next explicit actual card/fee policy and real trusted transport; no assumed fee sink. Electro — independent accepted usage chain, next actual energy source and exact charge settlement under explicit operator terms. Phone — uninstalled local focus/browser client owner, next genuine endpoint provenance and shared owner integration under native acceptance. Preserve closed flags.

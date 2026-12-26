@@ -33,7 +33,7 @@ test('real boot installs only on explicit private non-QA profile without touchin
   },setInterval:()=>1,clearInterval(){}});
   assert.equal(b.events.has(NS+'request'),expected);
  }
- assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_CASH_HUD_ENABLED,false);
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_CASH_HUD_ENABLED,true);
 });
 test('cash snapshot uses actual SQL zero, confirmed credit and purchase; no client-supplied identity or mutation',async t=>{
  const {c,store,a,b:id}=await fixture(t),b=bus();let loads=0;adapter(b,async()=>{loads++;return store;});

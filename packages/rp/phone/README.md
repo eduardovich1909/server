@@ -576,3 +576,56 @@ visual markup/style/commands or harness changes, all 148 previous
 capture fixtures retained. Future integration requires explicit
 shared client entry/bundle registration and accepted transport/source/
 focus authority before any activation.
+
+### Explicit private test handset preview (Arrow Up)
+
+The practical read-only entry does not require a fictional SIM/number or
+automatically issue a phone identity. It is an **isolated preview of the
+approved handset and the selected character's personal Garage**, not an
+activated phone service. The existing approved lock/home/Garage screens
+are unchanged; Messages, Contacts and all writes/route/delivery remain
+disabled. Garage rows are authoritative ownership snapshots, with
+registry state deliberately `unknown` (no native location proof). View
+details and paginate up to 25 per server page. No raw owner, character,
+vehicle or cursor is exposed. No domain mutation or identity/vehicle
+row grant occurs; existing idempotent ownership schema/catalog setup
+is lazy on the first actual authorized Garage read only.
+
+- Server boot, only inside the authenticated test profile after
+  `flow.selectedIdentity` exists, and behind the coordinator's gameplay
+  flag: `require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity})`.
+  Requires explicit `REGAL_PHONE_PREVIEW_ENABLED=1`, authenticated
+  closed loopback `regal_test` profile, and excludes QA. No migration.
+  Reuses existing ownership migration 46 (including its catalog seeds),
+  one shared initialization promise per connection, resets on failure;
+  checks current selected authority before and after initialization.
+  If storage/preparation fails, Garage shows unavailable, not an
+  invented empty list. True empty is returned only after the read.
+- Client entry: `require('./regal/phone/preview-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone')})`.
+  Bundle modules `phone/preview-client`, `phone/native-client`,
+  `phone/state-wire`; the flat CommonJS bundle loader must map the
+  phone's local `./native-client` / `./state-wire` requires to those
+  exact bundled module IDs. The adapter installs Arrow Up, actual
+  browser DOM/loading events and existing render lifecycle; no new UI.
+  Missing required native APIs return null before registering events/keys.
+- Global CEF actions are **untrusted** read navigation only. They are
+  not passed to the native owner's provenance-bearing `command`,
+  the trusted host, or any write method. Server global events
+  `regal:phonePreview:open` and `regal:phonePreview:read` accept
+  correlation/sequence/action only. Server owns exact authenticated
+  frozen selected identity, opaque session token and page cursor;
+  before/after awaited reads, verify selection, pool object and
+  health, session lifetime, request age and scope. One outstanding
+  read per player, four overall, 250ms server read interval, 60s
+  session and 8s read timeout. Focus loss, auth/character/appearance
+  open, death, close, malformed frame or timeout retire exact browser
+  resources; no automatic retry, no presentation claim.
+
+`node --test test/phone-preview.test.cjs` exercises installed adapter
+events using RAGE doubles and isolated actual PGlite ownership: Arrow
+Up -> selected authority -> approved lock/home -> real own Garage ->
+detail -> close, no issuance/mutation, invalid profile, cross-owner
+spoof, exact server pagination, selection replacement mid-read,
+malformed/stale frames, timeouts and competing modal cursor ownership.
+Actual GTA/native acceptance remains a separate step. Shared boot,
+flag and generated bundle are coordinator-owned.
