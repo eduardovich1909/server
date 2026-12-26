@@ -52,6 +52,7 @@ with sync_playwright() as pw:
              ids.forEach((id,i)=>{const e=document.getElementById(id);if(e){e.textContent=f.labels[i];e.style.fontSize='';}});
              document.getElementById('icon').src='assets/'+f.icon+'.svg';
              const btn=document.getElementById('primary');btn.className=f.cta;btn.disabled=true;
+             document.getElementById('back').disabled=f.node==='8:247';
              document.getElementById('stage').hidden=false;}""",f)
             scale=min(w/1920,h/1080);ox=w/2-960*scale;oy=h/2-540*scale
             def bounds(sel,x,y,ww,hh):
@@ -68,6 +69,14 @@ with sync_playwright() as pw:
             for sel in ["#recipient","#total","#amount","#status"]:
                 assert p.locator(sel).evaluate("e=>e.scrollWidth<=e.clientWidth+1"),(f["node"],sel)
             assert p.locator("#primary").is_disabled()
+            pending=f["node"]=="8:247"
+            assert p.locator("#back").is_disabled()==pending
+            assert p.locator("#back").evaluate("e=>getComputedStyle(e).color")==("rgb(140, 152, 144)" if pending else "rgb(243, 245, 244)")
+            if pending:
+                assert p.locator("#back").evaluate("e=>{const c=getComputedStyle(e).backgroundColor.match(/[0-9.]+/g).map(Number);return c[0]===37&&c[1]===46&&c[2]===41&&Math.abs(c[3]-230/255)<0.003}")
+                before=p.evaluate("sent.length")
+                p.evaluate("()=>document.getElementById('back').click()")
+                assert p.evaluate("sent.length")==before
             p.screenshot(path=str(OUT/f"{i+1:02}-{w}x{h}.png"))
         assert not errors,errors
         p.close()

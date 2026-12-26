@@ -23,6 +23,7 @@ footer{position:absolute;left:27px;top:477px;width:944px;display:flex;flex-direc
 .actions{display:flex;gap:12px}
 button{height:54px;border-radius:8px;font:600 18px RegalInter,Arial;color:#f3f5f4;cursor:pointer}
 #back{width:245px;background:#171e1acc;border:1px solid #38423cbf}
+#back:disabled{color:#8c9890;background:#252e29e6;border-color:transparent;cursor:default}
 #primary{width:687px;border:0;background:#252e29e6;color:#8c9890}
 #primary.read{background:#223b2bf2;color:#f3f5f4}
 #primary.fixture-green{background:#40d47bf2;color:#101814}
