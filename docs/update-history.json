@@ -4,6 +4,53 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 166,
+      "mainSha": "e659f7b0721f10e07d383eeb462a79db28d7bc9a",
+      "prSha": "29d208ae77ea85a0614d7fc026268fa5befeacf7",
+      "mergedAt": "2026-12-26T19:02:37Z",
+      "title": "Сквозная регрессия нового персонажа и история проверок",
+      "changes": [
+        "Добавлен автоматический сценарий реальной логики регистрации, создания внешности, выбора персонажа и чтения жажды на пустой изолированной PGlite. Игровая механика этой сборкой не изменена.",
+        "После объединения реальный PostgreSQL выявил конфликт двух уникальных ключей политики Fleeca при конкурирующих запросах. Сборка не подтверждена к установке; при проверке Pulse оставался на предыдущей версии."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "29d208ae77ea85a0614d7fc026268fa5befeacf7",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51991282276",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "e659f7b0721f10e07d383eeb462a79db28d7bc9a",
+          "status": "failed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51994029703",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1245,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 165,
       "mainSha": "0dcb139389de60817953707dfecfabfd0f675e0c",
       "prSha": "993c03e91e7386347f46138188b12769a77e0669",

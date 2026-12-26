@@ -85,3 +85,35 @@ test('period IDs, time basis, versioned terms and monotonic windows fail closed;
   assert.equal((await b.readCardBillingState(c,alice)).periodId,next.periodId);
   assert.equal((await b.readCardBillingState(c,alice)).serviceFee,'8');
 });
+
+test('composite policy conflict at concurrent insert is arbitrated without accepting mismatched terms',async t=>{
+  const {c,alice,bob}=await fixture(t),winner=policy();
+  assert.equal((await b.recordCardPeriod(c,winner,request(alice,winner))).code,'recorded');
+  // PGlite serializes connections. Model the actual PG CI interleaving at
+  // the SQL boundary: the competing committed version has BOTH unique keys,
+  // but a version-only arbiter may raise 23505 on the composite unique index.
+  // All winner rows, exact reads and subsequent writes remain real PGlite.
+  let attempts=0;
+  const conflict={tx:fn=>c.tx(tx=>fn({query:(sql,params)=>{
+    if(sql.startsWith('INSERT INTO regal_bank_billing_policies')){
+      attempts++;
+      if(params[0]===winner.version&&params[1]===winner.timeBasis&&!/ON CONFLICT DO NOTHING$/.test(sql)){
+        const error=Error('duplicate key value violates unique constraint regal_bank_billing_policies_version_time_basis_key');
+        error.code='23505';error.constraint='regal_bank_billing_policies_version_time_basis_key';throw error;
+      }
+    }
+    return tx.query(sql,params);
+  }}))};
+  for(const contender of [
+    b.createBillingPolicy({...terms(),fees:{...terms().fees,standard:'9'}}),
+    b.createBillingPolicy({...terms(),timeBasis:'other-clock'}),
+    b.createBillingPolicy({...terms(),fees:{...terms().fees,luxury:'9'}})
+  ])assert.deepEqual(await b.recordCardPeriod(conflict,contender,request(bob,contender)),{code:'policy_conflict'});
+  assert.deepEqual(await b.readCardBillingState(c,bob),{kind:'unconfigured',accountNumber:'2'});
+  const equal=policy();
+  assert.equal((await b.recordCardPeriod(conflict,equal,request(bob,equal))).code,'recorded');
+  assert.equal(attempts,4);
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_bank_billing_policies')).rows[0].n,1);
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_bank_card_periods')).rows[0].n,2);
+  for(const p of [alice,bob])assert.equal(await readCash(c,p.owner,p.characterId),'90');
+});

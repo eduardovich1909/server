@@ -954,7 +954,10 @@ async function priorPeriod(t,card,id){
     [card.accountNumber,id])).rows[0];
 }
 async function persistBillingPolicy(t,p){
-  await t.query('INSERT INTO regal_bank_billing_policies(version,time_basis,standard_fee,premium_fee,luxury_fee) VALUES($1,$2,$3,$4,$5) ON CONFLICT(version) DO NOTHING',
+  // Both the version PK and the (version,time_basis) unique index backing
+  // the period FK can report the cross-account insert race. Arbitrate both,
+  // then require the committed winner's exact basis and all fees below.
+  await t.query('INSERT INTO regal_bank_billing_policies(version,time_basis,standard_fee,premium_fee,luxury_fee) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
     [p.version,p.timeBasis,...tariffs.map(k=>p.fees[k])]);
   const stored=(await t.query('SELECT time_basis AS "timeBasis",standard_fee::text AS standard,premium_fee::text AS premium,luxury_fee::text AS luxury FROM regal_bank_billing_policies WHERE version=$1',[p.version])).rows[0];
   return stored&&stored.timeBasis===p.timeBasis&&tariffs.every(k=>stored[k]===p.fees[k]);
