@@ -26,7 +26,7 @@ function fixture(){
 test('real GTA backpack asset verified, hidden until delayed native attachment, then exposed and cleaned precisely',()=>{
  const f=fixture(),v=f.make();v.authorize(true);assert.equal(f.objects.size,1);
  const o=[...f.objects.values()][0];assert.equal(o.alpha,0);o.handle=330;
- f.advance(100);v.pulse();assert.equal(o.alpha,0);f.advance(75);v.pulse();assert.equal(o.alpha,255);assert.equal(o.attachedTo,42);
+ f.advance(100);v.pulse();assert.equal(o.alpha,0);f.advance(225);v.pulse();assert.equal(o.alpha,255);assert.equal(o.attachedTo,42);
  v.authorize(true);v.pulse();assert.equal(f.objects.size,1);
  v.authorize(false);assert.equal(f.objects.size,0);
  assert.ok(f.logs.includes('prop-attached'));assert.deepEqual(f.history.filter(x=>x[0]==='new').length,1);
@@ -36,4 +36,45 @@ test('unavailable model or occupied clothing never creates a duplicate prop; han
  const worn=fixture();worn.slot(32);const b=worn.make();b.authorize(true);assert.equal(worn.objects.size,0);
  const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;f.local.handle++;
  f.advance(200);v.pulse();assert.equal(f.objects.size,0);assert.equal(f.history.filter(x=>x[0]==='new').length,1);
+});
+
+test('native attach is a request, waits for asynchronous exact readback before revealing the same object',()=>{
+ const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+ let calls=0;o.attachTo=()=>{calls++;}; // Native wrapper returned, but engine has not processed attachment yet.
+ v.pulse();f.advance(225);v.pulse();
+ assert.equal(calls,1);assert.equal(f.objects.size,1);assert.equal(o.alpha,0);
+ assert.ok(f.logs.includes('prop-attach-requested'));
+ o.attachedTo=f.local.handle;f.advance(100);v.pulse();
+ assert.equal(o.alpha,255);assert.equal(f.objects.size,1);assert.equal(calls,1);
+ assert.ok(f.logs.includes('prop-attached'));v.authorize(false);assert.equal(f.objects.size,0);
+});
+
+test('one verified direct native fallback recovers wrapper attach failure without changing any other entity',()=>{
+ const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+ let wrapper=0,direct=0;o.attachTo=()=>{wrapper++;throw Error('private fixture exception');};
+ o.isAttachedTo=()=>false;
+ f.mp.game.entity={isAttachedToEntity:(h,p)=>{assert.equal(h,o.handle);assert.equal(p,f.local.handle);return o.attachedTo===p;},
+  getAttachedTo:h=>{assert.equal(h,o.handle);return o.attachedTo??0;},
+  attachToEntity:(h,p,bone,...args)=>{assert.equal(h,o.handle);assert.equal(p,f.local.handle);assert.equal(bone,38);assert.equal(args[8],false);direct++;o.attachedTo=p;}};
+ v.pulse();f.advance(225);v.pulse();assert.equal(wrapper,1);assert.equal(o.alpha,0);
+ f.advance(500);v.pulse();assert.equal(direct,1);assert.equal(o.alpha,255);
+ assert.ok(f.logs.includes('prop-attach-exception'));assert.ok(f.logs.includes('prop-attach-native'));assert.ok(f.logs.includes('prop-attached'));
+ assert.equal(f.logs.join(' ').includes('private fixture exception'),false);
+ v.authorize(true);assert.equal(direct,1);v.authorize(false);assert.equal(f.objects.size,0);
+});
+
+test('failed attachment readback remains hidden and expires without repeated requests or foreign replacement',()=>{
+ const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+ let count=0;o.attachTo=()=>{count++;};o.isAttachedTo=()=>false;
+ v.pulse();f.advance(225);v.pulse();assert.equal(o.alpha,0);assert.equal(count,1);
+ f.advance(500);v.pulse();assert.equal(o.alpha,0);assert.equal(f.objects.size,1);
+ f.advance(1600);v.pulse();assert.equal(f.objects.size,0);assert.equal(count,1);
+ assert.ok(f.logs.includes('prop-attach-readback-timeout'));
+ v.pulse();assert.equal(f.objects.size,0);
+});
+
+test('object is never revealed or attached again after actor replacement during pending native readback',()=>{
+ const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+ o.attachTo=()=>{};v.pulse();f.advance(225);v.pulse();assert.equal(f.objects.size,1);
+ f.local.handle++;f.advance(100);v.pulse();assert.equal(f.objects.size,0);assert.equal(o.alpha,0);
 });

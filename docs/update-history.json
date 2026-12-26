@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 150,
+      "mainSha": "891604be6a5d186ae5360c89ea38d3d4b6508c3e",
+      "prSha": "4f3320a1677dbb95b98d72b63ffed0dd62b4f7e2",
+      "mergedAt": "2026-12-26T10:31:59Z",
+      "title": "Предмет рюкзака с настоящей моделью GTA",
+      "changes": [
+        "Тот же сохраняемый предмет связан со штатной трёхмерной моделью GTA вместо записи вариации одежды.",
+        "Добавлены цветная иллюстрация предмета в инвентаре и защищённое восстановление приватного сообщения.",
+        "Число ячеек и сохранённая экипировка не менялись; в реальной GTA подтверждено создание модели, прикрепление ещё не прошло."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "4f3320a1677dbb95b98d72b63ffed0dd62b4f7e2",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51934575371",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "891604be6a5d186ae5360c89ea38d3d4b6508c3e",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51935123013",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 957,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "891604be6a",
+          "observedAt": "2026-12-26T10:40:02Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "891604be6a",
+          "observedAt": "2026-12-26T10:45:52Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T10:40:02Z",
+          "summary": "Вход, спавн, HUD, 30 ячеек и новая иконка работают. Нативная диагностика подтверждает экипировку и создание модели, затем сбой прикрепления. На спине модели нет. После выхода сервер готов, игроков нет. Полной приёмки нет."
+        }
+      }
+    },
+    {
       "pr": 149,
       "mainSha": "6d65b6ae49767cb000ff1df237ff7ede2591b2c8",
       "prSha": "79ce07277befe32f857ac642a25f3ebf588fe34f",
