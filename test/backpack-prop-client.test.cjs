@@ -78,3 +78,34 @@ test('object is never revealed or attached again after actor replacement during 
  o.attachTo=()=>{};v.pulse();f.advance(225);v.pulse();assert.equal(f.objects.size,1);
  f.local.handle++;f.advance(100);v.pulse();assert.equal(f.objects.size,0);assert.equal(o.alpha,0);
 });
+
+test('conflicting exact native attachment evidence stays hidden and cannot authorize fallback',()=>{
+ for(const contradiction of ['parent-positive','boolean-positive']){
+  const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+  let native=0,settled=false;o.attachTo=()=>{};o.isAttachedTo=()=>false;
+  f.mp.game.entity={isAttachedToEntity:()=>settled||contradiction==='boolean-positive',
+   getAttachedTo:()=>settled||contradiction==='parent-positive'?f.local.handle:0,
+   attachToEntity:()=>{native++;}};
+  v.pulse();f.advance(225);v.pulse();f.advance(500);v.pulse();
+  assert.equal(native,0);assert.equal(o.alpha,0);assert.equal(f.objects.size,1);
+  assert.ok(f.logs.includes('prop-readback-conflict'));
+  settled=true;f.advance(100);v.pulse();assert.equal(o.alpha,255);v.authorize(false);
+ }
+});
+
+test('native readback becoming positive between fallback preparation and call prevents duplicate attachment',()=>{
+ const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+ let direct=0,collision=0;o.attachTo=()=>{};
+ o.setCollision=()=>{if(++collision===2)o.attachedTo=f.local.handle;};
+ f.mp.game.entity={isAttachedToEntity:()=>o.attachedTo===f.local.handle,getAttachedTo:()=>o.attachedTo??0,
+   attachToEntity:()=>{direct++;}};
+ v.pulse();f.advance(225);v.pulse();assert.equal(o.alpha,0);
+ f.advance(500);v.pulse();assert.equal(direct,0);assert.equal(o.alpha,255);v.authorize(false);
+});
+
+test('reveal must recheck the same actor and exact positive native attachment before logging success',()=>{
+ const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+ const set=o.setAlpha.bind(o);o.setAlpha=n=>{set(n);if(n===255)f.local.handle++;};
+ v.pulse();f.advance(225);v.pulse();assert.equal(o.alpha,0);assert.equal(f.objects.size,0);
+ assert.equal(f.logs.includes('prop-attached'),false);
+});

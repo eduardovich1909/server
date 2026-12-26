@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 151,
+      "mainSha": "ee22d2dab3438cf0e6eb8474d65ac0ad1c817d4f",
+      "prSha": "490ceac89fa5d0868968a7d8b59a615ce2f8f9b5",
+      "mergedAt": "2026-12-26T10:58:10Z",
+      "title": "Нативное прикрепление рюкзака: точное подтверждение",
+      "changes": [
+        "Добавлено ожидание стабильного нативного объекта и проверка его прикрепления перед отображением.",
+        "Ограничен штатный резервный путь прикрепления. Экипировка, одежда и данные инвентаря не меняются.",
+        "В двух фактических входах в GTA модель видна, сохранены 30 ячеек; требуется небольшая калибровка посадки."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "490ceac89fa5d0868968a7d8b59a615ce2f8f9b5",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51937469970",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "ee22d2dab3438cf0e6eb8474d65ac0ad1c817d4f",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51937891152",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 961,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "ee22d2dab3",
+          "observedAt": "2026-12-26T11:06:00Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "ee22d2dab3",
+          "observedAt": "2026-12-26T11:15:47Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T11:06:00Z",
+          "summary": "Два входа в GTA: настоящая модель видна на спине до и после инвентаря, 30 ячеек сохранены. Нативное прикрепление подтверждено, после выхода сервер готов и онлайн ноль. Рюкзак смещён вправо; снятие и видимость для других игроков не проверены."
+        }
+      }
+    },
+    {
       "pr": 150,
       "mainSha": "891604be6a5d186ae5360c89ea38d3d4b6508c3e",
       "prSha": "4f3320a1677dbb95b98d72b63ffed0dd62b4f7e2",

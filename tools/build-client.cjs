@@ -22,6 +22,7 @@ const output=[
   '  function load(id){',
   "    if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';",
   "    if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';",
+  "    if(id==='../hud-telemetry')id='./regal/hud-telemetry.js';",
   "    if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';",
   "    if(id==='./backpack-prop-client')id='./regal/backpack-prop-client.js';",
   "    if(id==='../../packages/rp/inventory/item-visuals')id='./regal/backpack-item-model.js';",

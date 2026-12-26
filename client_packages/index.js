@@ -684,6 +684,9 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   try{const n=o.isAttachedTo(a.handle);if(typeof n==='boolean')wrapper=n;}catch(_){}
   if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
   if(parent>0&&parent!==a.handle)return 'foreign';
+  // During an engine transition the two documented exact getters may
+  // disagree. Contradiction is UNKNOWN, never evidence of nonattachment.
+  if(direct===false&&parent===a.handle||direct===true&&parent===0){report('prop-readback-conflict');return null;}
   if(direct===true&&parent!==0||parent===a.handle&&direct!==false)return true;
   if(direct===false||parent===0)return false;
   return wrapper;
@@ -698,7 +701,12 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   try{if(o.setCollision(false,false)===false){reject('prop-collision');return false;}}catch(_){reject('prop-collision');return false;}
   const args=[a.handle,bone,...FIELD_BACKPACK.offset,...FIELD_BACKPACK.rotation,false,false,false,true,2,true];
   if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
-  if(native)report('prop-attach-native');
+  if(native){
+   const evidence=link(r,a);
+   if(evidence==='foreign'){reject('prop-foreign-attachment');return false;}
+   if(evidence!==false)return true; // Recheck immediately before the native write.
+   report('prop-attach-native');
+  }
   try{
    const output=native?mp.game.entity.attachToEntity(r.handle,...args):o.attachTo(...args);
    report(output===false?'prop-attach-rejected':'prop-attach-requested');
@@ -712,6 +720,8 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
   try{if(r.object.setAlpha(255)===false){reject('prop-reveal-failed');return true;}}
   catch(_){reject('prop-reveal-failed');return true;}
+  if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
+  if(link(r,a)!==true){reject('prop-reveal-readback');return true;}
   r.attached=true;r.nextCheck=t+250;report('prop-attached');return true;
  }
  function pulse(){
@@ -2610,6 +2620,9 @@ module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
   };
 };
 module.exports.driverVehicle=driverVehicle;
+
+// Shared display-only world observation, also usable by the focused phone.
+module.exports.readWorld=readWorld;
   };
   factories["./regal/cash-hud-client.js"]=function(module,exports,require){
 'use strict';
@@ -2723,6 +2736,14 @@ module.exports=function createIdleCameraGuard(mp,{active,now=Date.now}={}){
 // the trusted phone mutation/presentation lifecycle.
 const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
+const {readWorld}=require('../hud-telemetry');
+function world(game){
+ const sample=readWorld(game);
+ // GTA in-game month is zero-based; never fall back to PC/system date.
+ try{const c=game.clock,d=c.getDayOfMonth(),m=c.getMonth(),y=c.getYear();
+  if(Number.isInteger(d)&&d>=1&&d<=31&&Number.isInteger(m)&&m>=0&&m<=11&&Number.isInteger(y)&&y>=1&&y<=9999)sample.date=String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+String(y).padStart(4,'0');
+ }catch(_){}return sample;
+}
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
@@ -2741,9 +2762,15 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(!parse(JSON.stringify(frame))||!owner.deliver(a.opened.lease,a.opened.endpoint,UI+'state',a.g,JSON.stringify(frame))){close();return false;}
   a.seq=frame.seq;a.state=frame;return true;
  };
+ function refreshWorld(a){
+  const t=clock();if(!valid(a)||!a.opened||t===null||t<a.nextWorld||!a.state)return;
+  a.nextWorld=t+1000;const sample=world(mp.game),raw=JSON.stringify(sample);
+  if(raw==='{}'&&!a.worldSent)return;
+  if(owner.deliver(a.opened.lease,a.opened.endpoint,UI+'world',a.g,raw))a.worldSent=raw!=='{}';
+ }
  owner=createPhoneClientOwner(mp,{clientUiAccepted:true,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
-   return owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});},
+   const ok=owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});if(ok)refreshWorld(a);return ok;},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
   forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
@@ -2780,7 +2807,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
   if(args.length!==2||!token(g)){report('unavailable');return;}
   profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null};active=a;
+  const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null,nextWorld:0,worldSent:false};active=a;
   a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
  }
  function read(a,kind){
@@ -2828,6 +2855,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(!valid(a)){close();if(a.seq===0)report('load');return;}
   if(!owner.pulse()){close();return;}
   if(a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();report('timeout');return;}
+  refreshWorld(a);
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});
@@ -2841,7 +2869,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
 const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000,NATIVE_WAIT=2000;
 const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-const {parse,token,validDraft}=require('./state-wire');
+const {parse,parseWorld,token,validDraft}=require('./state-wire');
 const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
 // Client RAGE entities use getHealth()/isDead(); the server-only .health
 // property is not an accepted substitute (raw GTA health differs).
@@ -2962,6 +2990,8 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
         if(s.seq<=a.seq)return false;
         if(s.seq!==a.seq+1)throw Error('Missing CEF state');
         a.seq=s.seq;a.sentSeq=null;
+      }else if(event===NS+'world'){
+        if(args.length!==2||!a.generation||args[0]!==a.generation||a.seq<1||!parseWorld(args[1]))return false;
       }else return false;
       b.call(event,...args);return check(a);
     }catch(_){retire(a);return false;}
@@ -3025,7 +3055,16 @@ function validDraft(v){
    if(['list','detail','routePending','routeUnknown','threads','dialogue','compose','dialogueUnknown','dialoguePending','contacts','contactConfirm','contactRecovery'].includes(s.kind)&&(!Number.isInteger(s.remainingMs)||s.remainingMs<1||s.remainingMs>8000))return null;
    return s;
  }catch(_){return null;}}
- const api=Object.freeze({parse,token,validDraft,contactKinds,messageKinds});
+ const weatherKinds=Object.freeze(['clear','cloudy','overcast','rain','clearing','storm','haze','fog','snow','blizzard','changing']);
+ function parseWorld(raw){
+  if(typeof raw!=='string'||raw.length>128)return null;
+  try{const s=JSON.parse(raw);if(!s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).some(k=>!['clock','date','weather'].includes(k)))return null;
+   if('clock' in s&&(typeof s.clock!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s.clock)||s.clock.length!==5))return null;
+   if('date' in s&&(typeof s.date!=='string'||! /^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}$/.test(s.date)||s.date.length!==10||s.date.endsWith('.0000')))return null;
+   if('weather' in s&&!weatherKinds.includes(s.weather))return null;return s;
+  }catch(_){return null;}
+ }
+ const api=Object.freeze({parse,parseWorld,token,validDraft,contactKinds,messageKinds});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else window.regalPhoneStateWire=api;
 })();
@@ -3038,8 +3077,10 @@ function validDraft(v){
 const FIELD_BACKPACK=Object.freeze({
  itemKey:'field_backpack',model:'prop_michael_backpack',hash:1585260068,
  bone:24818,
- // Initial visual calibration; not a claim of accepted alignment in GTA.
- offset:Object.freeze([0.07,-0.16,-0.06]),
+ // PR151 actual rear frames on two successive entries showed rightward shift.
+ // Adjust the lateral component only; keep proven remaining orientation/depth.
+ // New placement still requires comparison inside GTA.
+ offset:Object.freeze([0,-0.16,-0.06]),
  rotation:Object.freeze([0,90,175])
 });
 module.exports={FIELD_BACKPACK};
@@ -3047,6 +3088,7 @@ module.exports={FIELD_BACKPACK};
   function load(id){
     if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';
     if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';
+    if(id==='../hud-telemetry')id='./regal/hud-telemetry.js';
     if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';
     if(id==='./backpack-prop-client')id='./regal/backpack-prop-client.js';
     if(id==='../../packages/rp/inventory/item-visuals')id='./regal/backpack-item-model.js';

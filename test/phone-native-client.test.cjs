@@ -94,7 +94,7 @@ function cefFixture(){
  sandbox.window=sandbox;vm.createContext(sandbox);
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
- return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
 }
 test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
  const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false}];
@@ -156,4 +156,23 @@ test('native timeout identifies first unconfirmed fixed stage without leaking va
   const ui=f.make({onRetire:(_,__,reason)=>reasons.push(reason)}),a=ui.open();assert.ok(a);
   f.tick(2000);assert.equal(ui.pulse(),false);assert.deepEqual(reasons,[stage]);assert.equal(f.ready.length,0);assert.deepEqual(f.destroyed,[a.endpoint]);
  }
+});
+
+
+test('local world frame is generation-scoped, display only, and clears unknown fields in actual CEF',()=>{
+ const f=fixture(),ui=f.make(),a=ui.open(),cef=cefFixture();ui.browserDomReady(a.endpoint);
+ const call=a.endpoint.call;a.endpoint.call=function(...args){call.apply(this,args);cef.call(...args);};
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'bind',G),true);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{"clock":"08:05"}'),false);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"lock","seq":1}'),true);
+ const raw=JSON.stringify({clock:'08:05',weather:'rain',date:'26.12.2013'});
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world','b'.repeat(32),raw),false);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,raw),true);
+ assert.equal(cef.text('world-lock-clock'),'08:05');assert.equal(cef.text('world-home-weather'),'Дождь');assert.equal(cef.text('world-lock-date'),'26.12.2013');
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{"clock":"24:00"}'),false);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{"unknown":"secret"}'),false);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":2}'),true);
+ assert.equal(cef.text('world-home-clock'),'08:05');
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{}'),true);assert.equal(cef.text('world-lock-clock'),'—:—');assert.equal(cef.text('world-home-weather'),'—');
+ assert.equal(cef.commands.length,0);ui.close(a.lease,a.endpoint);
 });

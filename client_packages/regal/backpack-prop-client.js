@@ -40,6 +40,9 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   try{const n=o.isAttachedTo(a.handle);if(typeof n==='boolean')wrapper=n;}catch(_){}
   if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
   if(parent>0&&parent!==a.handle)return 'foreign';
+  // During an engine transition the two documented exact getters may
+  // disagree. Contradiction is UNKNOWN, never evidence of nonattachment.
+  if(direct===false&&parent===a.handle||direct===true&&parent===0){report('prop-readback-conflict');return null;}
   if(direct===true&&parent!==0||parent===a.handle&&direct!==false)return true;
   if(direct===false||parent===0)return false;
   return wrapper;
@@ -54,7 +57,12 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   try{if(o.setCollision(false,false)===false){reject('prop-collision');return false;}}catch(_){reject('prop-collision');return false;}
   const args=[a.handle,bone,...FIELD_BACKPACK.offset,...FIELD_BACKPACK.rotation,false,false,false,true,2,true];
   if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
-  if(native)report('prop-attach-native');
+  if(native){
+   const evidence=link(r,a);
+   if(evidence==='foreign'){reject('prop-foreign-attachment');return false;}
+   if(evidence!==false)return true; // Recheck immediately before the native write.
+   report('prop-attach-native');
+  }
   try{
    const output=native?mp.game.entity.attachToEntity(r.handle,...args):o.attachTo(...args);
    report(output===false?'prop-attach-rejected':'prop-attach-requested');
@@ -68,6 +76,8 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
   try{if(r.object.setAlpha(255)===false){reject('prop-reveal-failed');return true;}}
   catch(_){reject('prop-reveal-failed');return true;}
+  if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
+  if(link(r,a)!==true){reject('prop-reveal-readback');return true;}
   r.attached=true;r.nextCheck=t+250;report('prop-attached');return true;
  }
  function pulse(){
