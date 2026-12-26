@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Восемнадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): 113 original durable transfer intent, committed one-shot claim before debit; exact transfer + usage + settlement, no automatic release or retry; owner-approved A2 readonly private presentation with actual history/receipt and no payable authority. [Vehicles](packages/rp/vehicles/README.md): 114 immutable exact typed fuel quote reservation, 64 active bounded and one actor, atomic existing cash/tank/receipt and historical recovery after reconnect, release only definitive original refusal without money/receipt; no actual native acceptance. [Phone](packages/rp/phone/README.md): trusted inspected row, lease/consent/presentation, accepted private route request, positive close, unknown blocks same live player's retry; no browser action/native transport. Native GTA and production flags unchanged.
+
 ## Семнадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): guarded exact two-party transfer and usage accounting with sender-scoped historical receipt, revocation rollback, ambiguous commit stays unknown. No actual tariff/card/clock or durable intent. [Vehicles](packages/rp/vehicles/README.md): latched fresh owned native location proof and private one-shot observed-row waypoint request/strict local getter confirmation, no public events/transport/native acceptance. [Phone](packages/rp/phone/README.md): additive migration 112 and selected-owner exact durable pending discovery, original related scope, positive receipt only resumes actual current conversation using existing approved recovery screen. No new UI source, boot, flags, live data or native GTA.

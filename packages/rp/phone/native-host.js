@@ -4,11 +4,15 @@
 const {createPhoneLifecycle}=require('./lifecycle');
 const {isScope}=require('./identity');
 const installed=new WeakSet();
+// Same-process native player object: replacing the phone host or focus lease
+// cannot bypass an unresolved/in-flight waypoint. Never clear a waypoint.
+const unresolvedRoutes=new WeakSet(),pendingRoutes=new WeakSet();
 const object=p=>p!==null&&typeof p==='object';
 function createNativePhoneHost(mp,config={}){
-  const {db,garage,getIdentity,getFocusLease,canUsePhone,hasPresented,now,nativeReadAccepted,durableMessages,messageRecoveryDiscovery}=config,events=mp?.events,players=mp?.players;
+  const {db,garage,getIdentity,getFocusLease,canUsePhone,hasPresented,now,nativeReadAccepted,durableMessages,messageRecoveryDiscovery,nativeWaypointAccepted,placeWaypoint,hasGaragePresented,hasRouteConsent}=config,events=mp?.events,players=mp?.players;
   if(nativeReadAccepted!==true||!events||typeof events.add!=='function'||typeof events.remove!=='function'||installed.has(events)||
     !players||typeof players.at!=='function'||typeof players.exists!=='function'||[getIdentity,getFocusLease,canUsePhone,hasPresented].some(f=>typeof f!=='function'))throw TypeError('Missing accepted native phone contract');
+  if(nativeWaypointAccepted===true&&(!garage||typeof garage.withOwnedNativeLocation!=='function'||[placeWaypoint,hasGaragePresented,hasRouteConsent].some(f=>typeof f!=='function')))throw TypeError('Missing accepted phone waypoint contract');
   let active=true;
   const sessions=new WeakMap(),blockedLease=new WeakMap(),transition=new WeakSet(),dead=new WeakSet(),retired=new WeakSet();
   function observe(p){try{
@@ -16,10 +20,15 @@ function createNativePhoneHost(mp,config={}){
     const identity=getIdentity(p),lease=getFocusLease(p);if(!isScope(identity)||!object(lease)||blockedLease.get(p)===lease)return null;
     return {identity,lease,owner:identity.owner,characterId:identity.characterId};
   }catch(_){return null;}}
-  function revoke(p,s){if(!s||sessions.get(p)!==s)return false;sessions.delete(p);blockedLease.set(p,s.lease);return true;}
+  function revoke(p,s){if(!s||sessions.get(p)!==s)return false;sessions.delete(p);blockedLease.set(p,s.lease);life.invalidateGarageRoute(p);return true;}
   function current(p){const s=sessions.get(p);if(!s)return null;const a=observe(p);
     if(!a||a.identity!==s.identity||a.lease!==s.lease||a.owner!==s.owner||a.characterId!==s.characterId){revoke(p,s);return null;}return s;}
-  const life=createPhoneLifecycle({db,now,durableMessages,messageRecoveryDiscovery,getSelectedIdentity:p=>current(p)?.identity,getPlayerGeneration:p=>current(p)?.generation,isPhoneAllowed:p=>!!current(p),
+  const life=createPhoneLifecycle({db,now,durableMessages,messageRecoveryDiscovery,
+    garageRoute:nativeWaypointAccepted===true?{garage,nativeWaypointAccepted:true,placeWaypoint,unresolvedRoutes,pendingRoutes,
+      getLease:(p,identity,generation)=>{const s=current(p);return s&&s.identity===identity&&s.generation===generation?s.lease:null;},
+      hasGaragePresented:(p,ticket,proof,identity,generation,lease)=>{const s=current(p);return !!s&&s.identity===identity&&s.generation===generation&&s.lease===lease&&hasGaragePresented(p,ticket,proof,identity,generation,lease)===true&&current(p)===s;},
+      hasRouteConsent:(p,ticket,proof,identity,generation,lease)=>{const s=current(p);return !!s&&s.identity===identity&&s.generation===generation&&s.lease===lease&&hasRouteConsent(p,ticket,proof,identity,generation,lease)===true&&current(p)===s;}
+    }:undefined,getSelectedIdentity:p=>current(p)?.identity,getPlayerGeneration:p=>current(p)?.generation,isPhoneAllowed:p=>!!current(p),
     hasPresented:(p,ticket,proof,identity,generation)=>{const s=current(p);return !!s&&s.identity===identity&&s.generation===generation&&hasPresented(p,ticket,proof,identity,generation,s.lease)===true&&current(p)===s;},
     readGarageRegistryState:garage&&typeof garage.readOwnedRegistryState==='function'?async(o,ch,id,p,identity)=>{
       const s=current(p);if(!s||s.identity!==identity||s.owner!==o||s.characterId!==ch)return null;

@@ -1,5 +1,9 @@
 # Regal RP: дизайн-система
 
+## 26.12 08:00: Fleeca A2 утверждён; Garage A route states
+
+Владелец вернулся к A2 по точному скриншоту после просмотра A/B, A2/B2, A3/B3. [Точный исходник A2](https://www.figma.com/design/tQ2if3HUK9Zi07tQ0WaIfR?node-id=3-3), [11 финальных состояний](https://www.figma.com/design/tQ2if3HUK9Zi07tQ0WaIfR?node-id=8-2), [контракт](https://www.figma.com/design/tQ2if3HUK9Zi07tQ0WaIfR?node-id=9-2). 1920×1080, center x460 y245 1000×590, left x28 y176 538×278/right x590 y176 382×278, Inter, exact original Fleeca logo and three operation icons, local asset vectors. Preserve A2, not B2/A3/B3. Authoritative values only; unknown fee/total/access dash, disabled confirm, historical receipt distinct from current balance. Conditional quote/labelled receipt screenshots fixture only. Official Majestic bank 16.11.2026 and ATM 24.08.2026 text references checked; linked visual screenshots unavailable, no copied layout/terms. Garage approved 14:711/659 pending/unknown; actual host close only positive proof, no click action/no native activation. Visual CI required on four resolutions for both, no live GTA claim.
+
 ## 26.12 06:00: ручные условия нативной визуальной приёмки
 
 Независимый read-only аудит не выявил новых блокирующих визуальных расхождений в уже принятых browser fixtures; 240 скриншотов PR132 + ранее 64 B4 не равны проверке GTA. После отдельного разрешения на закрытую нативную интеграцию: фиксировать SHA, версию RAGE/CEF и выбранного тестового персонажа; реальные управление/курсор/Tab/Esc, отсутствие утечки ввода в чат и движения/стрельбы, корректное закрытие/отключение/смена персонажа/смерть, сброс камеры и фокуса, no stale events/cross-character data. Реальная игра за прозрачной панелью, день/ночь, без fixture raster; снять 1920×1080, 1366×768, 1280×720, 2560×1080 и сравнить точные утверждённые Figma.

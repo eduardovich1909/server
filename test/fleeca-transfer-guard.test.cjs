@@ -90,3 +90,54 @@ test('final callback guard prevents COMMIT after all successful transfer SQL',as
   assert.equal(await b.readTransferReceipt(c,request),null);
   assert.equal((await b.readAccount(c,a)).balance,'88');assert.equal((await b.readAccount(c,z)).balance,'110');
 });
+test('durable reservation blocks fresh and legacy attempts, lost commit recovers only exact original',async t=>{
+  const {c,a,z}=await fixture(t,true),request=q(a,z,'intent'),live=()=>true;
+  await b.prepareTransferIntents(c);
+  const reserved=await b.reserveTransferIntent(c,request,live,w());
+  assert.equal(reserved.code,'reserved');
+  assert.equal((await b.reserveTransferIntent(c,q(a,z,'other'),live,w())).code,'recoveryRequired');
+  assert.equal((await b.transfer(c,request,w())).code,'recoveryRequired');
+  assert.equal((await b.transferAt(c,q(a,z,'other'),live,w())).code,'recoveryRequired');
+  assert.equal((await b.readPendingTransferIntent(c,a)).operationKey,request.operationKey);
+  assert.equal(await b.readPendingTransferIntent(c,{...a,owner:z.owner}),null);
+  assert.equal((await b.recoverTransferIntent(c,request,live,w())).code,'unknown');
+  assert.equal((await b.settleTransferIntent(c,{...request,fee:'3'},reserved.attemptToken,live,w())).code,'recoveryRequired');
+  let commits=0;const lost={tx:async fn=>{const result=await c.tx(fn);if(++commits===2)throw Error('lost commit');return result;}};
+  assert.equal((await b.settleTransferIntent(lost,request,reserved.attemptToken,live,w())).code,'unknown');
+  assert.equal((await b.recoverTransferIntent(c,request,live,w())).code,'settled');
+  assert.equal((await b.recoverTransferIntent(c,request,live,w({observedTick:'11'}))).code,'unknown');
+  assert.equal((await b.settleTransferIntent(c,request,reserved.attemptToken,live,w())).code,'conflict');
+  assert.equal((await b.readAccount(c,a)).balance,'88');
+  assert.equal((await b.readAccount(c,z)).balance,'110');
+  assert.equal((await b.readManagedTransferUsage(c,a,w())).trackedCount,'1');
+});
+test('durable pending survives revocation with no receipt and no release or retry',async t=>{
+  const {c,a,z}=await fixture(t),request=q(a,z,'pending');
+  await b.prepareTransferIntents(c);
+  const reserved=await b.reserveTransferIntent(c,request,()=>true);
+  let live=true;
+  const revoked={tx:fn=>c.tx(t=>fn({query:async(sql,args)=>{
+    const row=await t.query(sql,args);
+    if(sql.startsWith('UPDATE regal_bank_accounts SET balance='))live=false;
+    return row;
+  }}))};
+  assert.equal((await b.settleTransferIntent(revoked,request,reserved.attemptToken,()=>live)).code,'denied');
+  assert.equal((await b.readAccount(c,a)).balance,'100');
+  assert.equal((await b.readAccount(c,z)).balance,'100');
+  assert.equal((await b.recoverTransferIntent(c,request,()=>true)).code,'unknown');
+  assert.equal((await b.reserveTransferIntent(c,q(a,z,'new'),()=>true)).code,'recoveryRequired');
+  assert.equal((await b.readPendingTransferIntent(c,a)).operationKey,request.operationKey);
+  await assert.rejects(c.query("UPDATE regal_bank_transfer_intents SET state='reserved' WHERE operation_key=$1",[request.operationKey]),/invalid transfer intent transition/);
+  await assert.rejects(c.query("DELETE FROM regal_bank_transfer_intents WHERE operation_key=$1",[request.operationKey]),/cannot be deleted/);
+  await assert.rejects(c.query("UPDATE regal_bank_transfer_intents SET terms='{}'::jsonb WHERE operation_key=$1",[request.operationKey]),/immutable/);
+});
+test('unknown claim COMMIT consumes original token before debit and never retries',async t=>{
+  const {c,a,z}=await fixture(t),request=q(a,z,'claim-lost'),live=()=>true;
+  await b.prepareTransferIntents(c);
+  const reserved=await b.reserveTransferIntent(c,request,live);
+  const lost={tx:async fn=>{await c.tx(fn);throw Error('lost claim COMMIT');}};
+  assert.equal((await b.settleTransferIntent(lost,request,reserved.attemptToken,live)).code,'unknown');
+  assert.equal((await b.settleTransferIntent(c,request,reserved.attemptToken,live)).code,'recoveryRequired');
+  assert.equal((await b.recoverTransferIntent(c,request,live)).code,'unknown');
+  assert.equal((await b.readAccount(c,a)).balance,'100');
+});

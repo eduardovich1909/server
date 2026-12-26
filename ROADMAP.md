@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 08:00: восемнадцатая параллельная интеграция
+
+Fleeca — closed durable transfer and approved A2 read-only CEF; next actual terms/host and pending intent authority. АЗС — closed durable typed liquid intent and scoped reconnect; next approved CEF reconnect, actual operator profile, separate Electro. Garage — closed exact inspected-row route wired through current native phone host opt-in, next verified native focus/presentation, actual waypoint transport and GTA. No activation.
+
 ## 26.12 07:00: семнадцатая параллельная интеграция
 
 Fleeca — closed guarded two-party transfer, actual sender receipt recovery; next durable intent and verified tariff/service rights. Garage — closed exact native waypoint request and local confirmation helper, next actual trusted row/focus/native transport before route activation. Messages — fresh selected owner discovery and exact recovery in existing approved presenter; next native focus/presentation and unresolved policy. No real GTA acceptance. Fleeca choice pending.

@@ -335,3 +335,60 @@ test/phone-messages-postgres.test.cjs` extends real independent
 connections with pending priority, exact historical row recovery after
 a new reservation, and foreign/other-closure refusal. No production
 preparation. Native focus/display/actual GTA acceptance still absent.
+
+### Private Garage A route request (08:00)
+Closed integration with the existing vehicles `createOwnedVehicleRoute`
+and actual same-world installer `withOwnedNativeLocation`. Default gate
+off: `createNativePhoneHost` needs explicitly accepted
+`nativeWaypointAccepted:true`, an actual accepted `placeWaypoint`
+provider, separate trusted `hasGaragePresented` and
+`hasRouteConsent` callbacks, exact current selected identity and actual
+focus lease. Vehicle native-location acceptance is a separate gate;
+unavailable location never dispatches a waypoint. No fake native
+callback or public/client ACK, no raw coordinates/entity/vehicle IDs
+cross CEF. Existing owner DB row/model and current inspection mint
+only opaque server `routeInspection` bound to exact actual presented
+vehicle projection, snapshot, row, current generation and lease.
+Presentation/consent must be trusted evidence of the actual selected
+detail and explicit request, remain current through pending (not a
+browser assertion); rechecked at every transport guard. Nothing is
+automatically routed simply by inspecting/read success.
+
+The owning trusted host can invoke
+`requestCurrentGarageRoute(generation,seq)` on the private presenter
+after confirming the actual current detail; deliberately absent from
+the browser action dispatcher. Lifecycle
+`requestGarageRoute(player,garage,snapshot,row,inspection)` validates
+all opaque references, bounds time, consumes the actual row once,
+resolves server-only exact owned model/id and live focus to the existing
+transport. Only exact positive accepted planar waypoint confirmation
+and current scope permit closing the exact logical phone handle and
+emitting its local hide. No invented route quality, arrival, delivery,
+notification, or real GTA focus-release claim. The actual owning
+native focus/transport callback wiring and game acceptance remain
+uninstalled. Explicit close/focus revoke invalidates the in-flight
+guard; late/malformed/void result remains unknown, no automatic
+waypoint clearing or replay.
+
+Unknown locks route mutations on the same native player object even
+after refresh, focus replacement or same-process host replacement.
+A new native player/process has no durable waypoint authority or a
+claim old unknown cleared; no cross-process reconciliation yet. Read
+refresh only reads actual personal ownership/registry, never proves
+whether the waypoint was set. The user may close or navigate read-only;
+no route retry. Actual provider acceptance is a separate prerequisite.
+
+Existing approved Garage A handoff `CApoyT6FdYcz6ui57i1HCP`
+14:711 (pending), 14:659 (unknown), 14:370 (unavailable), contract
+14:763. Two new CEF states preserve actual handset/category/card geometry,
+truthful route-point confirmation copy, pending disabled and unknown
+read-only refresh; an expired prior card becomes the approved neutral
+placeholder, not invented ownership. No visible route initiation
+button is enabled. Existing 140 Chrome fixtures retained plus eight
+pending/unknown captures (148 total), four viewports and exact action/
+bounds/disabled/expired-card checks; coordinator runs Chrome CI.
+Actual PGlite + existing installer native doubles in
+`test/phone-native-host.test.cjs` verify owner-row/ticket proof, positive
+accepted closure only, raw IDs/forged tickets denied, uncertain result
+lock, read-only refresh, focus/host replacement and late revoked ACK.
+No migration, no vehicle-domain edits or live GTA/native activation.

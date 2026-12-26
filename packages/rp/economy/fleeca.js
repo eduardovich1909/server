@@ -401,7 +401,7 @@ async function managedTransferGuard(t,sender,w){
 // Internal trusted quotation only: the native adapter must bind the resolved
 // recipient, exact amount and explicit current tariff/fee to the selected
 // session and consent. No guessed zero fee, remote invocation or free credit.
-async function executeTransfer(c,input,tracking,expectedSenderAccount){
+async function executeTransfer(c,input,tracking,expectedSenderAccount,intentToken){
   if(!validTransfer(input)||tracking!==undefined&&!validUsageWindow(tracking))return {code:'invalid'};
   const w=tracking===undefined?null:Object.fromEntries([...usageFields,'observedTick'].map(k=>[k,tracking[k]]));
   const p={...scope(input),operationKey:input.operationKey,recipientCharacterId:input.recipientCharacterId,
@@ -423,6 +423,14 @@ async function executeTransfer(c,input,tracking,expectedSenderAccount){
     const sender=accounts.get(p.characterId),recipient=accounts.get(p.recipientCharacterId);
     if(!sender)return {code:'unopened'};
     if(expectedSenderAccount!==undefined&&sender.accountNumber!==expectedSenderAccount)return {code:'conflict'};
+    if(await transferIntentsPrepared(t)){
+      await lockTransferKey(t,p.operationKey);
+      const pending=await transferIntent(t,sender.accountNumber,p.operationKey);
+      if(pending&&!(intentToken&&pending.state==='attempting'&&pending.attempt_token===intentToken&&
+          sameTransferIntent(pending,{...p,senderAccountNumber:sender.accountNumber},tracking)))
+        return {code:'recoveryRequired'};
+      if(intentToken&&!pending)return {code:'conflict'};
+    }else if(intentToken)return {code:'conflict'};
     const prev=await previousTransfer(t,p.operationKey);if(prev)return replayTrackedTransfer(t,prev,p,sender,w);
     if(p.characterId===p.recipientCharacterId||!recipient||recipient.accountNumber!==p.recipientAccountNumber||
       !chars.has(p.recipientCharacterId))return {code:'unavailable'};
@@ -448,6 +456,10 @@ async function executeTransfer(c,input,tracking,expectedSenderAccount){
         throw Error('Bank account lost inside transfer transaction');
     }
     if(w)await markTransferUsage(t,p,sender,w,period);
+    if(intentToken){
+      const updated=await t.query("UPDATE regal_bank_transfer_intents SET state='settled',settled_key=operation_key WHERE operation_key=$1 AND state='attempting' AND attempt_token=$2 RETURNING operation_key",[p.operationKey,intentToken]);
+      if(!updated.rows.length)throw Error('Transfer intent lost');
+    }
     return {code:'applied',receipt:transferReceipt(row)};
   });
 }
@@ -459,7 +471,7 @@ const guardedTracking=w=>w===undefined?undefined:{usageBasis:'principal',...Obje
 // Closed primitive only: a future caller must prove actual current card/site,
 // recipient consent, fee/limits and authoritative quota policy if applicable.
 // The explicit supplied fee is not a default or an estimate's authority.
-async function transferAt(c,input,current,tracking){
+async function guardedTransfer(c,input,current,tracking,intentToken){
   if(typeof current!=='function'||!validGuardedTransfer(input)||tracking!==undefined&&!validUsageWindow(tracking))return {code:'invalid'};
   const p=guardedTransferTerms(input),w=guardedTracking(tracking),revoked=new Error('Transfer authorization revoked');
   function check(){if(!liveGuard(current))throw revoked;}
@@ -471,9 +483,111 @@ async function transferAt(c,input,current,tracking){
         check();const row=await t.query(...args);check();return row;
       }});
       check();return result;
-    })},p,w,p.senderAccountNumber);
+    })},p,w,p.senderAccountNumber,intentToken);
     return liveGuard(current)?result:{code:'unknown'};
   }catch(err){return err===revoked?{code:'denied'}:{code:'unknown'};}
+}
+async function transferAt(c,input,current,tracking){
+  return guardedTransfer(c,input,current,tracking);
+}
+async function prepareTransferIntents(c){
+  await prepareTransferUsage(c);
+  const sql=fs.readFileSync(path.join(__dirname,'113_fleeca_transfer_intents.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if(await transferIntentsPrepared(t))return;
+    for(const stmt of sql.split('-- statement').map(s=>s.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(113)');
+  });
+}
+async function transferIntentsPrepared(t){
+  return !!(await t.query('SELECT version FROM regal_migrations WHERE version=113')).rows.length;
+}
+async function lockTransferKey(t,k){
+  await t.query('SELECT pg_advisory_xact_lock(113,hashtext($1))',[k]);
+}
+async function transferIntent(t,account,k){
+  return (await t.query("SELECT * FROM regal_bank_transfer_intents WHERE operation_key=$2 OR (sender_account=$1 AND state<>'settled') ORDER BY (sender_account=$1 AND state<>'settled') DESC LIMIT 1",[account,k])).rows[0];
+}
+const intentTransferTerms=(p,w)=>({request:guardedTransferTerms(p),tracking:guardedTracking(w)||null});
+function sameTransferIntent(row,p,w){
+  const v=intentTransferTerms(p,w);
+  return row.operation_key===p.operationKey&&Object.keys(v.request).every(k=>row.terms.request[k]===v.request[k])&&
+    (v.tracking===null?row.terms.tracking===null:row.terms.tracking&&Object.keys(v.tracking).every(k=>row.terms.tracking[k]===v.tracking[k]));
+}
+function validIntentTransfer(p,w,current){
+  return typeof current==='function'&&validGuardedTransfer(p)&&(w===undefined||validUsageWindow(w));
+}
+async function guardedIntentTx(c,current,fn){
+  const revoked=Error('intent revoked');
+  const check=()=>{if(!liveGuard(current))throw revoked;};
+  try{
+    check();
+    const result=await c.tx(async t=>{
+      check();
+      const result=await fn({query:async(...args)=>{check();const row=await t.query(...args);check();return row;}});
+      check();return result;
+    });
+    return liveGuard(current)?result:{code:'unknown'};
+  }catch(e){return {code:e===revoked?'denied':'unknown'};}
+}
+async function reserveTransferIntent(c,p,current,w){
+  if(!validIntentTransfer(p,w,current))return {code:'invalid'};
+  const terms=intentTransferTerms(p,w);p=terms.request;
+  return guardedIntentTx(c,current,async t=>{
+    const ids=[...new Set([p.characterId,p.recipientCharacterId])].sort((a,b)=>Number(a)-Number(b));
+    if(ids.length!==2)return {code:'invalid'};
+    for(const id of ids){
+      const row=(await t.query('SELECT owner_id AS owner FROM regal_characters WHERE id=$1 FOR UPDATE',[id])).rows[0];
+      if(!row||id===p.characterId&&row.owner!==p.owner)return {code:'denied'};
+    }
+    for(const id of ids){
+      const row=await lockedAccount(t,{characterId:id});
+      if(!row||row.accountNumber!==(id===p.characterId?p.senderAccountNumber:p.recipientAccountNumber))return {code:'conflict'};
+    }
+    await lockTransferKey(t,p.operationKey);
+    const prev=await transferIntent(t,p.senderAccountNumber,p.operationKey);
+    if(prev)return {code:prev.sender_account.toString()===p.senderAccountNumber&&prev.state!=='settled'?'recoveryRequired':'conflict'};
+    if(await previousTransfer(t,p.operationKey))return {code:'conflict'};
+    const attemptToken=randomBytes(16).toString('hex');
+    await t.query('INSERT INTO regal_bank_transfer_intents(operation_key,sender_account,sender_character,recipient_account,recipient_character,terms,attempt_token) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7)',
+      [p.operationKey,p.senderAccountNumber,p.characterId,p.recipientAccountNumber,p.recipientCharacterId,JSON.stringify(terms),attemptToken]);
+    return {code:'reserved',attemptToken};
+  });
+}
+// Claim commits before any debit; a lost claim response is also unknown.
+// Only the invocation that received a positive claim can proceed to payment.
+async function settleTransferIntent(c,p,token,current,w){
+  if(!validIntentTransfer(p,w,current)||typeof token!=='string'||!/^[a-f0-9]{32}$/.test(token))return {code:'invalid'};
+  const terms=intentTransferTerms(p,w);p=terms.request;w=terms.tracking||undefined;
+  const claim=await guardedIntentTx(c,current,async t=>{
+    if(!await lockCharacter(t,p))return {code:'denied'};
+    const sender=await lockedAccount(t,p);
+    if(!sender||sender.accountNumber!==p.senderAccountNumber)return {code:'conflict'};
+    await lockTransferKey(t,p.operationKey);
+    const row=await transferIntent(t,p.senderAccountNumber,p.operationKey);
+    if(!row||row.state==='settled')return {code:'conflict'};
+    if(row.state!=='reserved'||row.attempt_token!==token||!sameTransferIntent(row,p,w))return {code:'recoveryRequired'};
+    await t.query("UPDATE regal_bank_transfer_intents SET state='attempting' WHERE operation_key=$1",[p.operationKey]);
+    return {code:'claimed'};
+  });
+  if(claim.code!=='claimed')return claim;
+  return guardedTransfer(c,p,current,w,token);
+}
+async function readPendingTransferIntent(c,p){
+  if(!identity(p))return null;
+  const row=(await c.query("SELECT i.terms FROM regal_bank_transfer_intents i JOIN regal_characters ch ON ch.id=i.sender_character WHERE ch.owner_id=$1 AND ch.id=$2 AND i.state<>'settled'",[p.owner,p.characterId])).rows[0];
+  return row?{...row.terms.request,tracking:row.terms.tracking}:null;
+}
+async function recoverTransferIntent(c,p,current,w){
+  if(!validIntentTransfer(p,w,current))return {code:'invalid'};
+  const terms=intentTransferTerms(p,w);p=terms.request;w=terms.tracking||undefined;
+  if(!liveGuard(current))return {code:'denied'};
+  try{
+    const row=(await c.query("SELECT i.* FROM regal_bank_transfer_intents i JOIN regal_characters ch ON ch.id=i.sender_character WHERE ch.owner_id=$1 AND ch.id=$2 AND i.operation_key=$3 AND i.state='settled'",[p.owner,p.characterId,p.operationKey])).rows[0];
+    if(!liveGuard(current)||!row||!sameTransferIntent(row,p,w))return {code:'unknown'};
+    return readTransferReceiptAt(c,p,current,w);
+  }catch(_){return {code:'unknown'};}
 }
 // Exact sender-scoped monetary receipt. A supplied tracking claim must match
 // an actual linked usage mark; omission reads monetary history only, never
@@ -790,5 +904,5 @@ async function recordCardPeriod(c,policy,input){
     return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,transferAt,readTransferReceipt,readTransferReceiptAt,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
+module.exports={prepareTransferIntents,reserveTransferIntent,settleTransferIntent,readPendingTransferIntent,recoverTransferIntent,prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,transferAt,readTransferReceipt,readTransferReceiptAt,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
   prepareCardOpening,prepareOpeningIntents,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};

@@ -17,18 +17,19 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
   const messagesEnabled=['openMessageThreads','olderThreads','leaveThreads','targetFromThread','select','read','older','leave'].every(k=>typeof host[k]==='function');let threads=null,threadPage=null,conversation=null,ticket=null,nickname=null,hasOlder=false;
   const senderEnabled=messagesEnabled&&['issueMessage','sendMessage','recoverMessage'].every(k=>typeof host[k]==='function');let dialogueRows=[],latestDialogue=false,sendAttempt=null,refreshDialogue=false,sendRejected=false;
   const durableDiscovery=messagesEnabled&&host.messageRecoveryDiscoveryEnabled===true&&['openMessageRecovery','leaveMessageRecovery','recoverMessageRow','resumeMessageRecovery'].every(k=>typeof host[k]==='function');let discovery=null;
+  const routeEnabled=host.garageRouteEnabled===true&&typeof host.requestGarageRoute==='function';let routeSelection=null,routeUncertain=false;
   const contactsEnabled=['openContacts','leaveContacts','refreshContacts','offerRemove','offerAdd','applyContact'].every(k=>typeof host[k]==='function');let book=null,bookPage=null,contactIntent=null;
   const contactKinds=['contacts','contactsLoading','contactsError','contactConfirm','contactPending','contactRecovery','contactUnavailable','contactNoTarget'];
   const generation=randomBytes(16).toString('hex');let active=true,started=false,handle=null,garage=null,page=null,state=null,seq=0,busy=false,last=0,expires=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-TTL)return null;last=t;return t;}catch(_){return null;}}
   function live(){try{return active&&current()===true&&time()!==null;}catch(_){return false;}}
-  function invalidate(){if(!active)return;active=false;page=null;state=null;dialogueRows=[];sendAttempt=null;discovery=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
+  function invalidate(){if(!active)return;active=false;page=null;state=null;routeSelection=null;dialogueRows=[];sendAttempt=null;discovery=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
   function publish(kind,fields={}){if(!live()){invalidate();return false;}state=Object.freeze({kind,seq:++seq,...fields});try{emit('state',generation,state);return true;}catch(_){invalidate();return false;}}
   async function start(){if(started||!live())return false;started=true;let result;try{result=await host.open(player);}catch(_){invalidate();return false;}
     if(!result||result.code!=='opened'){invalidate();return false;}if(!live()){try{host.close(player,result.handle);}catch(_){}invalidate();return false;}
     handle=result.handle;try{emit('bind',generation);}catch(_){invalidate();return false;}return publish('lock');}
-  function error(){page=null;expires=0;return publish('error');}
-  function accept(result){if(!live()){invalidate();return false;}if(result?.code!=='garage'||!object(result.garage)||!object(result.snapshot)||!Array.isArray(result.vehicles)||result.vehicles.length>25||typeof result.hasMore!=='boolean'||!result.vehicles.every(r=>object(r.row)&&validVehicle(r)))return error();
+  function error(){routeSelection=null;page=null;expires=0;return publish('error');}
+  function accept(result){routeSelection=null;if(!live()){invalidate();return false;}if(result?.code!=='garage'||!object(result.garage)||!object(result.snapshot)||!Array.isArray(result.vehicles)||result.vehicles.length>25||typeof result.hasMore!=='boolean'||!result.vehicles.every(r=>object(r.row)&&validVehicle(r)))return error();
     garage=result.garage;page={snapshot:result.snapshot,rows:result.vehicles.map(r=>Object.freeze({row:r.row,model:r.model,label:r.label,registryState:r.registryState})),hasMore:result.hasMore};
     expires=time()+TTL;return publish('list',{vehicles:Object.freeze(page.rows.map(dto)),hasMore:page.hasMore,remainingMs:TTL});}
   function home(){return publish('home',{...(messagesEnabled?{messagesEnabled:true}:{}),...(contactsEnabled?{contactsEnabled:true}:{})});}
@@ -189,7 +190,32 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
       if(!publish('contactsLoading'))return false;if(!acceptBook(await host.refreshContacts(player,book)))return false;return publishBook();
     }catch(_){if(!active)return false;return apply?recovery('unknown',Object.freeze([])):contactError();}finally{busy=false;}
   }
-  function pulse(){if(!live()){invalidate();return false;}if(discovery&&time()>=discovery.expiresAt)messageError();if(state&&['list','detail'].includes(state.kind)&&time()>=expires)error();if(state&&['threads','dialogue','compose'].includes(state.kind)&&time()>=expires)messageError();if(state?.kind==='dialogueUnknown'&&dialogueRows.length&&time()>=expires){dialogueRows=[];attemptState('dialogueUnknown');}if(state&&['contacts','contactConfirm'].includes(state.kind)&&time()>=expires)contactError('contactUnavailable');if(state?.kind==='contactRecovery'&&state.contacts.length&&time()>=expires)recovery(state.reason,Object.freeze([]));return true;}
+  // Trusted owning host only; a browser cannot invoke this by action name.
+  // The exact inspection already binds real ownership and the host's actual
+  // presentation/consent proof. No arbitrary target, coordinates or ACK.
+  function routeStatus(kind,vehicle){const t=time();return publish(kind,{vehicle:t!==null&&t<expires?vehicle:null,remainingMs:Math.max(1,expires-(t??expires))});}
+  async function requestCurrentGarageRoute(g,s,...extra){
+    if(!live()){invalidate();return {code:'denied'};}
+    if(extra.length||!routeEnabled||routeUncertain||busy||g!==generation||s!==state?.seq||state.kind!=='detail'||!routeSelection||time()>=expires)return {code:'denied'};
+    const exact=routeSelection,vehicle=state.vehicle;routeSelection=null;busy=true;
+    try{
+      if(!routeStatus('routePending',vehicle))return {code:'denied'};
+      const result=await host.requestGarageRoute(player,garage,exact.snapshot,exact.row,exact.inspection);
+      if(!live()){invalidate();return {code:'unknown'};}
+      if(result?.code==='routed'){
+        // Close only the exact still-current focus/phone handle after the
+        // trusted transport confirms. No invented success notification.
+        let closed=false;try{closed=host.close(player,handle)===true;}catch(_){}
+        if(!closed){invalidate();return {code:'unknown'};}
+        handle=null;invalidate();return {code:'routed'};
+      }
+      if(!['denied','unavailable','busy','rate','routed'].includes(result?.code)){routeUncertain=true;routeStatus('routeUnknown',vehicle);return {code:'unknown'};}
+      if(time()>=expires)error();else publish('detail',{vehicle,remainingMs:Math.max(1,expires-time())});
+      return {code:['denied','unavailable','busy','rate'].includes(result.code)?result.code:'denied'};
+    }catch(_){routeUncertain=true;if(active&&live())routeStatus('routeUnknown',vehicle);else invalidate();return {code:'unknown'};}
+    finally{busy=false;}
+  }
+  function pulse(){if(!live()){invalidate();return false;}if(discovery&&time()>=discovery.expiresAt)messageError();if(state&&['list','detail'].includes(state.kind)&&time()>=expires)error();if(state&&['routePending','routeUnknown'].includes(state.kind)&&state.vehicle&&time()>=expires)routeStatus(state.kind,null);if(state&&['threads','dialogue','compose'].includes(state.kind)&&time()>=expires)messageError();if(state?.kind==='dialogueUnknown'&&dialogueRows.length&&time()>=expires){dialogueRows=[];attemptState('dialogueUnknown');}if(state&&['contacts','contactConfirm'].includes(state.kind)&&time()>=expires)contactError('contactUnavailable');if(state?.kind==='contactRecovery'&&state.contacts.length&&time()>=expires)recovery(state.reason,Object.freeze([]));return true;}
   async function action(g,s,name,...args){if(!live()){invalidate();return false;}if(!handle||g!==generation||!state||s!==state.seq||typeof name!=='string')return false;
     if(name==='close'&&!args.length){invalidate();return true;}
     if(busy)return false;
@@ -198,20 +224,23 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     if(contactsEnabled&&(name==='contacts'&&state.kind==='home'||contactKinds.includes(state.kind)))return contactAction(name,args,state.kind);
     if(messagesEnabled&&(name==='messages'&&state.kind==='home'||['threads','dialogue','compose','dialoguePending','dialogueUnknown','messagesError','messagesLoading'].includes(state.kind))){if(['threads','dialogue','compose'].includes(state.kind)&&time()>=expires){messageError();return false;}return messageAction(name,args,state.kind);}
     if((name==='home'||name==='back')&&!args.length&&['list','error','home'].includes(state.kind)){
-      if(garage)host.leaveGarage(player,garage);garage=null;page=null;return home();}
+      if(garage)host.leaveGarage(player,garage);garage=null;page=null;routeSelection=null;return home();}
     const kind=state.kind;
     if(name==='inspect'&&kind==='list'&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&page&&args[0]<page.rows.length){
-      const row=page.rows[args[0]],snapshot=page.snapshot;busy=true;publish('loading');
+      const row=page.rows[args[0]],snapshot=page.snapshot;routeSelection=null;busy=true;publish('loading');
       try{const result=await host.inspectGarageRow(player,garage,snapshot,row.row);if(!live()){invalidate();return false;}
         if(result?.code!=='vehicle'||!validVehicle(result.vehicle)||result.vehicle.model!==row.model)return error();
-        expires=time()+TTL;return publish('detail',{vehicle:dto(result.vehicle),remainingMs:TTL});
+        expires=time()+TTL;
+        if(routeEnabled&&(result.routeLocked===true||routeUncertain)){routeUncertain=true;return routeStatus('routeUnknown',dto(result.vehicle));}
+        if(routeEnabled&&object(result.routeInspection))routeSelection={row:row.row,snapshot,inspection:result.routeInspection};
+        return publish('detail',{vehicle:dto(result.vehicle),remainingMs:TTL});
       }catch(_){return active?error():false;}finally{busy=false;}}
-    const open=name==='garage'&&kind==='home',refresh=(name==='refresh'&&['list','detail','error'].includes(kind))||(name==='back'&&kind==='detail'),next=name==='next'&&kind==='list'&&page?.hasMore;
-    if(name==='home'&&kind==='detail'&&!args.length){if(garage)host.leaveGarage(player,garage);garage=null;page=null;return home();}
+    const open=name==='garage'&&kind==='home',refresh=(name==='refresh'&&['list','detail','error','routeUnknown'].includes(kind))||(name==='back'&&['detail','routeUnknown'].includes(kind)),next=name==='next'&&kind==='list'&&page?.hasMore;
+    if(name==='home'&&['detail','routeUnknown'].includes(kind)&&!args.length){if(garage)host.leaveGarage(player,garage);garage=null;page=null;routeSelection=null;return home();}
     if(args.length||!open&&!refresh&&!next)return false;
     const snapshot=page?.snapshot;busy=true;publish('loading');
     try{const result=await (open||!garage?host.openGarage(player,handle):next?host.nextGaragePage(player,garage,snapshot):host.refreshGarage(player,garage));return accept(result);}
     catch(_){return active?error():false;}finally{busy=false;}}
-  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread,composeFromThread,showMessageRecovery});
+  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread,composeFromThread,showMessageRecovery,requestCurrentGarageRoute});
 }
 module.exports={createGaragePresenter};

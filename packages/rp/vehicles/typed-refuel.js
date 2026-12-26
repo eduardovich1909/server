@@ -58,9 +58,9 @@ function replay(r,p){
 }
 // Low-level trusted quote. Future adapter MUST derive immutable terms from the
 // explicit station policy and live bound server session; never accept client terms.
-async function typedRefuelAt(c,input,current){
+async function typedRefuelAt(c,input,current,attemptToken){
   if(!valid(input)||typeof current!=='function')return {code:'invalid'};
-  const {expectedRemainingMl,expectedBalance}=input,hasSnapshot=expectedRemainingMl!==undefined||expectedBalance!==undefined;
+  const {expectedRemainingMl,expectedBalance,expectedCapacityMl}=input,hasSnapshot=expectedRemainingMl!==undefined||expectedBalance!==undefined;
   if(hasSnapshot&&(!Number.isInteger(expectedRemainingMl)||expectedRemainingMl<0||expectedRemainingMl>2147483647||
     typeof expectedBalance!=='string'||!/^(0|[1-9][0-9]{0,15})$/.test(expectedBalance)||/\s/.test(expectedBalance)||BigInt(expectedBalance)>9007199254740991n))return {code:'invalid'};
   const {owner,characterId,vehicleId,operationKey,stationId,model,policyVersion,type,quantityMl,pricePerLitre,expectedCost}=input;
@@ -79,9 +79,20 @@ async function typedRefuelAt(c,input,current){
       const tank=(await t.query('SELECT capacity_ml AS "capacityMl",remaining_ml AS "remainingMl",liquid_type AS type,liquid_policy_version AS "policyVersion",liquid_model AS model,liquid_bind_key AS "bindKey" FROM regal_vehicle_fuel WHERE vehicle_id=$1::bigint FOR UPDATE',[vehicleId])).rows[0];
       const prior=await previous(t,operationKey);
       if(prior)return replay(prior,p);
+      // Once 114 is explicitly prepared, every NEW typed settlement uses
+      // the exact original durable attempt; historical replay stays read-only.
+      const durable=(await t.query('SELECT version FROM regal_migrations WHERE version=114')).rows.length>0;
+      if(durable){
+        if(typeof attemptToken!=='string'||attemptToken.length!==32||!/^[0-9a-f]{32}$/.test(attemptToken)||
+          !hasSnapshot||!Number.isInteger(expectedCapacityMl)||expectedCapacityMl<=0||expectedCapacityMl>2147483647)return {code:'recoveryRequired'};
+        const intent=(await t.query("SELECT bind_key AS \"bindKey\" FROM regal_typed_refuel_intents WHERE operation_key=$1 AND owner_id=$2 AND character_id=$3 AND vehicle_id=$4::bigint AND model_key=$5 AND policy_version=$6 AND fuel_type=$7 AND station_id=$8 AND quantity_ml=$9 AND price_per_litre=$10::bigint AND cost=$11::bigint AND capacity_ml=$12 AND previous_ml=$13 AND previous_balance=$14::bigint AND attempt_token=$15 AND state='pending'",
+          [operationKey,owner,characterId,vehicleId,model,policyVersion,type,stationId,quantityMl,pricePerLitre,expectedCost,expectedCapacityMl,expectedRemainingMl,expectedBalance,attemptToken])).rows[0];
+        if(!intent)return {code:'recoveryRequired'};
+        if(!tank||tank.bindKey!==intent.bindKey||tank.capacityMl!==expectedCapacityMl)return {code:'stale'};
+      }else if(attemptToken!==undefined)return {code:'recoveryRequired'};
       if(!tank||!tank.type)return {code:'unknownContents'};
       if(owned.model!==model||tank.model!==model||tank.type!==type||tank.policyVersion!==policyVersion)return {code:'ineligible'};
-      if(hasSnapshot&&(tank.remainingMl!==expectedRemainingMl||await readCash(t,owner,characterId)!==expectedBalance))return {code:'stale'};
+      if(hasSnapshot&&(expectedCapacityMl!==undefined&&tank.capacityMl!==expectedCapacityMl||tank.remainingMl!==expectedRemainingMl||await readCash(t,owner,characterId)!==expectedBalance))return {code:'stale'};
       if(quantityMl>tank.capacityMl-tank.remainingMl)return {code:'capacity'};
       const paid=await applyInTransaction(t,{owner,characterId,operationKey,source:'vehicle:typed-refuel',delta:'-'+expectedCost});
       if(paid.code==='insufficient')return {code:'insufficient'};
@@ -91,6 +102,10 @@ async function typedRefuelAt(c,input,current){
         [operationKey,vehicleId,characterId,model,policyVersion,type,tank.bindKey,stationId,tank.capacityMl,tank.remainingMl,quantityMl,remainingMl,pricePerLitre,expectedCost]);
       if(!(await t.query('UPDATE regal_vehicle_fuel SET remaining_ml=$2,liquid_last_refuel_key=$3 WHERE vehicle_id=$1::bigint RETURNING vehicle_id',[vehicleId,remainingMl,operationKey])).rows[0])throw Error('Typed tank missing');
       const row=await previous(t,operationKey,p);if(!row)throw Error('Typed receipt not applied');
+      if(durable){
+        const settled=(await t.query("UPDATE regal_typed_refuel_intents SET state='settled',settled_key=operation_key WHERE operation_key=$1 AND attempt_token=$2 AND state='pending' RETURNING operation_key",[operationKey,attemptToken])).rows;
+        if(settled.length!==1)throw Error('Typed refuel intent settlement lost');
+      }
       check();return {code:'applied',receipt:receipt(row)};
     });
     return live()?result:{code:'unknown'};
