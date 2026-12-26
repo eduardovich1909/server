@@ -80,3 +80,6 @@ module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
   };
 };
 module.exports.driverVehicle=driverVehicle;
+
+// Shared display-only world observation, also usable by the focused phone.
+module.exports.readWorld=readWorld;

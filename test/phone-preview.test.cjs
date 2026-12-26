@@ -180,3 +180,17 @@ test('preview timeout publishes only a fixed stage, not native data or exception
  now+=2000;events.get('render')();events.get('render')();
  assert.deepEqual(chat,['Regal: Браузер телефона не подтвердил ввод (inputEnabled).']);assert.equal(browser.destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);assert.equal(remotes.length,1);
 });
+
+test('Arrow Up preview observes actual world native clock/weather/calendar, refreshes and clears missing data without server requests',()=>{
+ const events=new Map(),keys=new Map(),frames=[],remote=[],modals=new Set();let now=1000,minute=5,unavailable=false,locked=false;
+ const cursor={visible:false,show:(_,v)=>cursor.visible=v},browser={inputEnabled:false,mouseInputEnabled:false,call:(...x)=>frames.push(x),destroy(){this.destroyed=true;}};
+ const get=v=>()=>{if(unavailable)throw Error('unavailable');return v;};
+ const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remote.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false},clock:{getHours:get(8),getMinutes:()=>get(minute)(),getDayOfMonth:get(26),getMonth:get(11),getYear:get(2013)},gameplay:{getPrevWeatherTypeHashName:get(0x54A69840),getNextWeatherTypeHashName:get(0x54A69840)}},gui:{cursor},browsers:{new:()=>browser}};
+ require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,o)=>{if(o){modals.add(n);locked=true;}else modals.delete(n);},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ keys.get(0x26)();const g='a'.repeat(32);events.get(NS+'opened')(remote[0][1],g);events.get('browserDomReady')(browser);
+ const latest=()=>frames.filter(x=>x[0]===UI+'world').at(-1);
+ assert.deepEqual(JSON.parse(latest()[2]),{clock:'08:05',weather:'rain',date:'26.12.2013'});
+ minute=6;now+=1000;events.get('render')();assert.equal(JSON.parse(latest()[2]).clock,'08:06');
+ unavailable=true;now+=1000;events.get('render')();assert.deepEqual(JSON.parse(latest()[2]),{});
+ assert.equal(remote.length,1);events.get(UI+'action')(g,1,'close');const count=frames.length;now+=1000;events.get('render')();assert.equal(frames.length,count);
+});

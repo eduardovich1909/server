@@ -5,6 +5,14 @@
 // the trusted phone mutation/presentation lifecycle.
 const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
+const {readWorld}=require('../hud-telemetry');
+function world(game){
+ const sample=readWorld(game);
+ // GTA in-game month is zero-based; never fall back to PC/system date.
+ try{const c=game.clock,d=c.getDayOfMonth(),m=c.getMonth(),y=c.getYear();
+  if(Number.isInteger(d)&&d>=1&&d<=31&&Number.isInteger(m)&&m>=0&&m<=11&&Number.isInteger(y)&&y>=1&&y<=9999)sample.date=String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+String(y).padStart(4,'0');
+ }catch(_){}return sample;
+}
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
@@ -23,9 +31,15 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(!parse(JSON.stringify(frame))||!owner.deliver(a.opened.lease,a.opened.endpoint,UI+'state',a.g,JSON.stringify(frame))){close();return false;}
   a.seq=frame.seq;a.state=frame;return true;
  };
+ function refreshWorld(a){
+  const t=clock();if(!valid(a)||!a.opened||t===null||t<a.nextWorld||!a.state)return;
+  a.nextWorld=t+1000;const sample=world(mp.game),raw=JSON.stringify(sample);
+  if(raw==='{}'&&!a.worldSent)return;
+  if(owner.deliver(a.opened.lease,a.opened.endpoint,UI+'world',a.g,raw))a.worldSent=raw!=='{}';
+ }
  owner=createPhoneClientOwner(mp,{clientUiAccepted:true,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
-   return owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});},
+   const ok=owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});if(ok)refreshWorld(a);return ok;},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
   forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
@@ -62,7 +76,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
   if(args.length!==2||!token(g)){report('unavailable');return;}
   profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null};active=a;
+  const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null,nextWorld:0,worldSent:false};active=a;
   a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
  }
  function read(a,kind){
@@ -110,6 +124,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(!valid(a)){close();if(a.seq===0)report('load');return;}
   if(!owner.pulse()){close();return;}
   if(a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();report('timeout');return;}
+  refreshWorld(a);
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});

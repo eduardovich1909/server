@@ -5,7 +5,7 @@
 const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000,NATIVE_WAIT=2000;
 const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-const {parse,token,validDraft}=require('./state-wire');
+const {parse,parseWorld,token,validDraft}=require('./state-wire');
 const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
 // Client RAGE entities use getHealth()/isDead(); the server-only .health
 // property is not an accepted substitute (raw GTA health differs).
@@ -126,6 +126,8 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
         if(s.seq<=a.seq)return false;
         if(s.seq!==a.seq+1)throw Error('Missing CEF state');
         a.seq=s.seq;a.sentSeq=null;
+      }else if(event===NS+'world'){
+        if(args.length!==2||!a.generation||args[0]!==a.generation||a.seq<1||!parseWorld(args[1]))return false;
       }else return false;
       b.call(event,...args);return check(a);
     }catch(_){retire(a);return false;}

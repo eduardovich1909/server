@@ -1,7 +1,18 @@
 'use strict';
 (function(){
  const NS='regal:phoneUI:',$=id=>document.getElementById(id),phone=$('phone');let gen=null,retired=false,seq=0,state=null,timer=null,pending=false;
- const {parse,token,validDraft,contactKinds,messageKinds}=window.regalPhoneStateWire;
+ const {parse,parseWorld,token,validDraft,contactKinds,messageKinds}=window.regalPhoneStateWire;
+ let worldTimer=null;
+ const weatherLabels=new Map([['clear','Ясно'],['cloudy','Облачно'],['overcast','Пасмурно'],['rain','Дождь'],['clearing','Проясняется'],['storm','Гроза'],['haze','Дымка'],['fog','Туман'],['snow','Снег'],['blizzard','Метель'],['changing','Смена погоды']]);
+ function displayWorld(s){
+  clearTimeout(worldTimer);const time=s.clock||'—:—',date=s.date||'Дата неизвестна',weather=weatherLabels.get(s.weather);
+  $('world-status-clock').textContent=s.clock||'—';$('world-status-clock').setAttribute('aria-label',s.clock?'Игровое время '+s.clock:'Время недоступно');
+  for(const id of ['world-lock-clock','world-home-clock'])$(id).textContent=time;
+  for(const id of ['world-lock-date','world-home-date'])$(id).textContent=date;
+  $('world-lock-weather-label').textContent=weather?'Погода в игре':'Погода недоступна';
+  for(const id of ['world-lock-weather','world-home-weather'])$(id).textContent=weather||'—';
+  if(Object.keys(s).length)worldTimer=setTimeout(()=>displayWorld({}),2500);
+ }
  function readyToSend(){return !!state&&['dialogue','compose'].includes(state.kind)&&state.sendEnabled===true&&!pending&&validDraft($('message-input').value);}
  function updateSend(){$('message-send').disabled=!readyToSend();}
  function resetMessages(){$('message-threads').replaceChildren();$('message-history').replaceChildren();$('dialogue-avatar').textContent='';$('dialogue-name').textContent='';$('compose-name').textContent='';$('message-input').value='';}
@@ -55,7 +66,7 @@
   if(list||s.kind==='contactConfirm')timer=setTimeout(()=>{if(state===s)render({kind:'contactUnavailable',seq:s.seq});},s.remainingMs);
  }
  function fit(){phone.style.setProperty('--scale',String(Math.min(innerWidth/1920,innerHeight/1080)));}fit();window.addEventListener('resize',fit);
- function hide(){clearTimeout(timer);phone.hidden=true;state=null;pending=false;retired=true;$('rows').replaceChildren();$('selected').replaceChildren();resetMessages();resetContacts();}
+ function hide(){displayWorld({});clearTimeout(timer);phone.hidden=true;state=null;pending=false;retired=true;$('rows').replaceChildren();$('selected').replaceChildren();resetMessages();resetContacts();}
  function send(action,index){if(!gen||retired||!state||pending&&action!=='close'||!window.mp||typeof mp.trigger!=='function')return;try{pending=true;if(index===undefined)mp.trigger(NS+'action',gen,seq,action);else mp.trigger(NS+'action',gen,seq,action,index);}catch(_){hide();}}
  function card(v,i){const el=document.createElement(i===undefined?'div':'button');el.className='card';const thumb=document.createElement('span');thumb.className='thumb';thumb.textContent='—';const label=document.createElement('span');label.className='car-name';label.textContent=v?v.label:'Автомобиль';const owner=document.createElement('span');owner.className='ownership';owner.textContent=v?'Личный транспорт':'Принадлежность —';el.append(thumb,label,owner);if(i!==undefined){const ch=document.createElement('span');ch.className='chevron';ch.textContent='›';el.append(ch);el.addEventListener('click',()=>send('inspect',i));}return el;}
  function render(s){clearTimeout(timer);state=s;pending=false;phone.hidden=false;$('screen').classList.toggle('shell',s.kind==='home'||s.kind==='lock');$('lock').hidden=s.kind!=='lock';$('home').hidden=s.kind!=='home';$('garage').hidden=['lock','home',...messageKinds,...contactKinds].includes(s.kind);$('messages-app').hidden=!messageKinds.includes(s.kind);$('screen').classList.toggle('messages-screen',messageKinds.includes(s.kind)||contactKinds.includes(s.kind));$('contacts-app').hidden=!contactKinds.includes(s.kind);$('open-contacts').disabled=s.contactsEnabled!==true;$('open-contacts').setAttribute('aria-disabled',String(s.contactsEnabled!==true));$('open-contacts').setAttribute('aria-label',s.contactsEnabled?'Контакты':'Контакты — недоступно');resetContacts();$('open-messages').disabled=s.messagesEnabled!==true;$('open-messages').setAttribute('aria-disabled',String(s.messagesEnabled!==true));$('open-messages').setAttribute('aria-label',s.messagesEnabled?'Сообщения':'Сообщения — недоступно');resetMessages();$('home-button').disabled=['lock','contactPending','contactsLoading','contactConfirm','contactRecovery','dialoguePending','dialogueUnknown','routePending'].includes(s.kind);$('back').disabled=s.kind==='routePending';$('rows').replaceChildren();$('selected').replaceChildren();$('detail').hidden=true;$('garage-inline').hidden=false;$('route-status').hidden=true;$('message').hidden=true;$('retry').hidden=true;$('refresh').hidden=true;$('next').hidden=true;document.querySelector('.personal').classList.toggle('selected',s.kind==='list');
@@ -73,6 +84,7 @@
  if(window.mp&&mp.events&&typeof mp.events.add==='function'){
    mp.events.add(NS+'bind',g=>{if(!gen&&!retired&&token(g)){gen=g;seq=0;}});
    mp.events.add(NS+'state',(g,raw)=>{if(retired||g!==gen||!gen)return;const s=parse(raw);if(!s){hide();return;}if(s.seq<=seq)return;seq=s.seq;render(s);});
+   mp.events.add(NS+'world',(g,raw)=>{if(retired||g!==gen||!state)return;displayWorld(parseWorld(raw)||{});});
    mp.events.add(NS+'hide',g=>{if(gen&&g===gen)hide();});
  }
  $('open-contacts').addEventListener('click',()=>send('contacts'));$('contacts-back').addEventListener('click',()=>send('back'));$('contacts-plus').addEventListener('click',()=>send('contactNoTarget'));$('contacts-search').addEventListener('input',()=>{if(state?.kind==='contacts'&&!pending)contactRows(state,$('contacts-search').value);});

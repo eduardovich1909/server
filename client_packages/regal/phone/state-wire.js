@@ -34,7 +34,16 @@ function validDraft(v){
    if(['list','detail','routePending','routeUnknown','threads','dialogue','compose','dialogueUnknown','dialoguePending','contacts','contactConfirm','contactRecovery'].includes(s.kind)&&(!Number.isInteger(s.remainingMs)||s.remainingMs<1||s.remainingMs>8000))return null;
    return s;
  }catch(_){return null;}}
- const api=Object.freeze({parse,token,validDraft,contactKinds,messageKinds});
+ const weatherKinds=Object.freeze(['clear','cloudy','overcast','rain','clearing','storm','haze','fog','snow','blizzard','changing']);
+ function parseWorld(raw){
+  if(typeof raw!=='string'||raw.length>128)return null;
+  try{const s=JSON.parse(raw);if(!s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).some(k=>!['clock','date','weather'].includes(k)))return null;
+   if('clock' in s&&(typeof s.clock!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s.clock)||s.clock.length!==5))return null;
+   if('date' in s&&(typeof s.date!=='string'||! /^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}$/.test(s.date)||s.date.length!==10||s.date.endsWith('.0000')))return null;
+   if('weather' in s&&!weatherKinds.includes(s.weather))return null;return s;
+  }catch(_){return null;}
+ }
+ const api=Object.freeze({parse,parseWorld,token,validDraft,contactKinds,messageKinds});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else window.regalPhoneStateWire=api;
 })();
