@@ -4,6 +4,57 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 171,
+      "mainSha": "8ac165081854d283ac7b5dfc50c52089e1c6ea7b",
+      "prSha": "0ffc2b37e0de28607e1b0b681c951d8520626c10",
+      "mergedAt": "2026-12-26T21:17:58Z",
+      "title": "Уведомления инвентаря и доступность слотов на коротких экранах",
+      "changes": [
+        "При недопустимом или неизвестном здоровье точный действующий сеанс получает нейтральное сообщение об отказе перемещения до изменения БД; уведомление воды сохранено отдельно.",
+        "При видимом сообщении на коротких экранах все 100 ячеек доступны прокруткой, нижний Esc остаётся видимым. Компоновка высоких экранов сохранена; 46 снимков Chromium прошли визуальную проверку."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "0ffc2b37e0de28607e1b0b681c951d8520626c10",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "52009036428",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "8ac165081854d283ac7b5dfc50c52089e1c6ea7b",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "52010036334",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1276,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "8ac1650818",
+          "observedAt": "2026-12-26T21:30:08Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 170,
       "mainSha": "56f458c97ec516e8216a537e177eb3f38183c750",
       "prSha": "adfc57ac7c86e43ff42c92046953db6e1fda17a9",

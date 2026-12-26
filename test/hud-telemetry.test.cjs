@@ -169,3 +169,24 @@ test('late vehicle telemetry and seatbelt callbacks cannot publish a revoked dri
  driver=9;delete car.getLightsState;beltRevokes=true;
  assert.equal(sample().vehicle,undefined);
 });
+
+test('optional native light fields fail independently without fabricating a beam mode or preserving a lost driver',()=>{
+ const make=require('../client_packages/regal/hud-telemetry');
+ const car={handle:14,model:22,getClass:()=>6,getPedInSeat:()=>9,getSpeed:()=>0};
+ const local={handle:9,vehicle:car};
+ const sample=make({players:{local},game:{vehicle:{getModelNumberOfSeats:()=>4}}});
+ const unavailable=()=>{throw Error('native field unavailable');};
+ for(const [state,expected] of [
+  [{lightsOn:false,highbeamsOn:false},'off'],
+  [{lightsOn:true,highbeamsOn:false},'low'],
+  [{get lightsOn(){return unavailable();},highbeamsOn:true},'high'],
+  [{get lightsOn(){return unavailable();},highbeamsOn:false},undefined],
+  [{lightsOn:true,get highbeamsOn(){return unavailable();}},undefined],
+  [{lightsOn:true,highbeamsOn:null},undefined],
+  [null,undefined]
+ ]){
+  car.getLightsState=()=>state;assert.equal(sample().vehicle.speed,0);assert.equal(sample().vehicle.lights,expected);
+ }
+ car.getLightsState=()=>({get lightsOn(){local.vehicle=null;return unavailable();},highbeamsOn:true});
+ assert.equal(sample().vehicle,undefined);
+});

@@ -274,8 +274,8 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  const b=Object.freeze({owner:'fixture-b',characterId:(await store.create('fixture-b','b','Борис','Денисов')).id});
  await recordAcquisition(c,{...a,acquisitionKey:'fixture:own',model:'blista'});await recordAcquisition(c,{...b,acquisitionKey:'fixture:foreign',model:'sultan'});
  const P='regal:phonePreview:',se=new Map(),ce=new Map(),keys=new Map(),modals=new Set(),remotes=[],pending=[],browsers=[];
- let now=1000,locked=false,minute=5,day=31,month=11,year=2013,unknown=false,scope=a;
- const player={id:1,health:100,call:(n,args)=>ce.get(n)?.(...args)};
+ let now=1000,locked=false,minute=5,day=31,month=11,year=2013,unknown=false,scope=a,heldOpen=null,holdOpen=false;
+ const player={id:1,health:100,call:(n,args)=>{if(holdOpen&&n===P+'opened'){heldOpen=args;return;}ce.get(n)?.(...args);}};
  const sv={events:{add:(n,f)=>se.set(n,f)},players:{at:id=>id===1?player:null,exists:p=>p===player}};
  require('../packages/rp/phone/preview-session').install(sv,{env:{REGAL_AUTH_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_test'},config:{bind:'127.0.0.1',announce:false,port:22005},getStore:()=>store,getIdentity:()=>scope,now:()=>now});
  const cursor={visible:false,show:v=>{cursor.visible=v;}},focusMenu=(n,on)=>{if(on){modals.add(n);locked=true;}else modals.delete(n);};
@@ -340,6 +340,43 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  tick();const fifth=await open();await click(fifth,'unlock');await click(fifth,'open-garage');
  const beforeRollback=remotes.length;await click(fifth,'refresh');now--;ce.get('render')();await drain();
  assert.equal(fifth.destroyed,true);assert.equal(remotes.length,beforeRollback);
+ // While the real server's open reply is in transit, a second intentional
+ // Up press cancels it; the late reply must not seize focus after that.
+ tick();holdOpen=true;const beforePending=browsers.length;keys.get(0x26)();await drain();
+ assert.ok(heldOpen);assert.equal(browsers.length,beforePending);
+ const beforeCancelOpen=remotes.length;now+=250;keys.get(0x26)();await drain();holdOpen=false;
+ assert.equal(remotes.length,beforeCancelOpen,'cancel must not send another remote');
+ ce.get(P+'opened')(...heldOpen);assert.equal(browsers.length,beforePending,'cancelled open reply must not open phone');
+ assert.equal(cursor.visible,false);assert.equal(modals.size,0);
+ // A native health getter can emit death synchronously while an accepted
+ // reply is being checked. No stale reply may acquire a new browser.
+ tick();holdOpen=true;keys.get(0x26)();await drain();holdOpen=false;
+ const beforeDeathReply=browsers.length;
+ mp.players.local.getHealth=()=>{mp.players.local.getHealth=()=>200;ce.get('playerDeath')(mp.players.local);return 200;};
+ ce.get(P+'opened')(...heldOpen);
+ assert.equal(browsers.length,beforeDeathReply,'death during open validation must cancel original reply');
+ assert.equal(cursor.visible,false);assert.equal(modals.size,0);
+ mp.players.local.getHealth=()=>200;
+ // During validation, a second Up cancels and a third starts a new
+ // correlation. The old reply must not consume it or create a browser.
+ tick();holdOpen=true;keys.get(0x26)();await drain();const oldReply=heldOpen;
+ mp.players.local.getHealth=()=>{mp.players.local.getHealth=()=>200;now+=250;keys.get(0x26)();now+=250;keys.get(0x26)();return 200;};
+ ce.get(P+'opened')(...oldReply);await drain();holdOpen=false;
+ assert.equal(browsers.length,beforeDeathReply,'old reply must not consume replacement intention');
+ assert.notEqual(heldOpen[0],oldReply[0]);
+ ce.get(P+'opened')(...heldOpen);const sixth=browsers.at(-1);ce.get('browserDomReady')(sixth);
+ assert.equal(sixth.cef.hidden('lock'),false);sixth.cef.escape();await dispatch(sixth);
+ // A lifecycle event during actual browser creation retires only that
+ // resource. The next real opening must remain usable.
+ tick();const makeBrowser=mp.browsers.new;mp.browsers.new=()=>{const browser=makeBrowser();ce.get('playerDeath')(mp.players.local);return browser;};
+ keys.get(0x26)();await drain();const aborted=browsers.at(-1);assert.equal(aborted.destroyed,true);
+ assert.equal(cursor.visible,false);assert.equal(modals.size,0);
+ mp.browsers.new=makeBrowser;tick();const seventh=await open();
+ assert.equal(seventh.cef.hidden('lock'),false);seventh.cef.escape();await dispatch(seventh);
+ // A pending response that exceeds the deadline does not acquire focus.
+ tick();holdOpen=true;keys.get(0x26)();await drain();holdOpen=false;
+ const beforeExpired=browsers.length;now+=8000;ce.get(P+'opened')(...heldOpen);
+ assert.equal(browsers.length,beforeExpired);assert.equal(cursor.visible,false);
  assert.ok(remotes.every(([n])=>n===P+'open'||n===P+'read'));
  assert.equal((await db.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,2);
 });
