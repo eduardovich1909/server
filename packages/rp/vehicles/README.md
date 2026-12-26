@@ -319,7 +319,26 @@ Actual repository jobs client already invokes native `mp.game.ui.setNewWaypoint(
 - Nonredeemable estimate with explicit usage mode uses only the matching latest durable remaining amount and actual current proof/cash; stale or unverified evidence unavailable. Old host without opt-in fails closed once usage history exists, including native ABA to initial value. Initial row remains immutable; no payment, charging, automatic telemetry, driving-cycle consumption, real GTA native provider or actual operator policy. Current implementation samples only in the existing verified station context; no claims of autonomous consumption telemetry. Future actual charging requires separately verified native semantics, exact charge intent/receipt and atomic ledger integration; no broadening append trigger.
 - PGlite entry-point tests in `test/vehicle-electro.test.cjs`, existing real-PG opt-in `REGAL_DISPOSABLE_FUEL_PG_URL` in `test/vehicle-fuel-postgres.test.cjs` extended concurrent migration/CAS and gap rejection; no new environment or workflow. Retention restrictions unchanged.
 
-### Реальная закрытая read-only команда /mycars
-- Existing garage G flow requires an explicit verified bay; dealer requires approved model/price/locations and neighboring reservation preflight. Neither physical profile is assumed from the courier trial. Instead `owned-cars-command.js` installs the actual native RAGE `mp.events.addCommand('mycars', …)` entry point, with no browser/focus/key binding or guessed coordinate and no vehicle spawning/returning/payment. It reads real SQL ownership for the authenticated selected character only, displays actual catalog names in native chat (genuine empty result if none), and `/mycars next` paginates the exact previous server-observed cursor. No client-provided owner, ID, model, cursor, garage status, or claim of vehicle availability; max25 cars/page, max9 chat lines, 1s per player, four pending actors, 8s selected read timeout, 120s page cursor TTL, quit/selection/context revalidation across SQL. Generic error, no credentials/SQL diagnostics.
-- Coordinator boot hook after authenticated character flow: when explicit release manifest and `REGAL_OWNED_CARS_READ_ENABLED=1` allow, pass actual config from existing boot and `require('./vehicles/owned-cars-command').install(mp,{env:process.env,config,getStore,getContext:flow.selectedContext,getIdentity:flow.selectedIdentity})`. Returns null unless auth enabled, local non-announced loopback `regal_test` profile, no QA URL, actual native addCommand/events/player-pool capabilities. Add help hint only on successful install. Reuses existing explicit ownership migration46 (lazy first valid read); no new data or migrations. This file does not activate the hook itself; no shared boot/flags/bundle edits in this lane.
-- Actual entry point tested with real characters/session selection, PGlite owned records and native command/output/pool doubles, valid/invalid profile, unselected no SQL, foreign exclusion, 26 rows with exact second page, empty other character, invalid input and late quit suppression. Manual GTA acceptance still needed: select character, type `/mycars`, confirm native chat shows actual own rows or empty, wait one second before `/mycars next`, verify no NPC/marker/vehicle or money change. This is a minimal read-only user-visible fallback; approved Phone Garage remains separate and needs actual host transport acceptance.
+### Личные автомобили: телефон и завершение временной диагностики
+
+Исторически PR139 предоставил read-only команду `/mycars` и следующую страницу
+без нативного спавна, цены или выдачи транспорта. Приёмка PR148 и PR152 в GTA
+подтвердила собственный пустой список в ↑ → Гараж и возврат игрового управления
+через Esc. Поэтому временная команда и её отдельный переключатель
+`REGAL_OWNED_CARS_READ_ENABLED` удалены; старый параметр запуска игнорируется.
+Включение телефона не изменено; если оператор отключил телефон, отдельного
+чат-обхода нет. В отдельном QA действуют собственные разрешённые признаки.
+
+Эквивалентное чтение остаётся в `phone/preview-session.js` и
+`phone/garage-read.js`: фактические записи существующего ownership SQL,
+точная выбранная личность и текущая сессия, не более 25 строк за страницу,
+следующий cursor только на сервере, без передачи внутренних ID, без
+выдачи/возврата/спавна/платежей. Реальный пустой список отличается от
+ошибки или неизвестного состояния. Никаких новых миграций и прав.
+Физический гараж требует отдельной подтверждённой площадки; его флаг не
+затронут. Проверки `test/phone-preview.test.cjs`,
+`test/phone-garage.test.cjs`, `test/vehicle-ownership.test.cjs` и
+`test/visible-preview-boot.test.cjs` сохраняют покрытие выбранного
+персонажа, чужих машин, страниц, деталей, пустого состояния и потери
+контекста. После удаления команды нужна повторная нативная проверка;
+не считать результат предыдущего PR фактом установки нового кода.

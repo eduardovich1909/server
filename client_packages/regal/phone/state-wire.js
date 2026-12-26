@@ -14,10 +14,10 @@ function validDraft(v){
   if(typeof v!=='string'||v.length<1||v.length>2048||!v.trim()||/[\x00-\x09\x0b-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(v))return false;
   try{if(v!==v.normalize('NFC'))return false;let bytes=0;for(const c of v){const n=c.codePointAt(0);bytes+=n<=0x7f?1:n<=0x7ff?2:n<=0xffff?3:4;if(bytes>2048)return false;}return true;}catch(_){return false;}
 }
- function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
+ function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','weather','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
    if(s.kind==='list'){if(Object.keys(s).sort().join(',')!=='hasMore,kind,remainingMs,seq,vehicles'||!Array.isArray(s.vehicles)||s.vehicles.length>25||!s.vehicles.every(validVehicle)||typeof s.hasMore!=='boolean')return null;}
    else if(s.kind==='detail'||['routePending','routeUnknown'].includes(s.kind)){if(Object.keys(s).sort().join(',')!=='kind,remainingMs,seq,vehicle'||!(validVehicle(s.vehicle)||s.kind!=='detail'&&s.vehicle===null))return null;}
-   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[])].sort().join(',')))return null;}
+   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[])].sort().join(',')))return null;}
    else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
      if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
      if(s.kind==='contactConfirm'&&(!exact(s,'contacts,kind,nickname,operation,remainingMs,seq')||!validName(s.nickname)||!['add','remove'].includes(s.operation)))return null;

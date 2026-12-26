@@ -9,3 +9,18 @@
 
 /* Compact viewports: preserve shell, grid and icon sizes; improve the small labels. */
 @media (max-height:800px){.apps .app{font-size:13px;line-height:15px;gap:3px}.app-label-wide{font-size:12px}.widget{font-size:13px}.notice small,#unlock small{font-size:13px}}
+
+/* Weather B: exact local shell coordinates from Figma 1:23 / 1:56. */
+#weather-app{position:absolute;inset:0}#weather-app .nav{gap:7px}
+.weather-now{position:absolute;left:18px;top:128px;width:354px}
+.weather-kicker,.weather-observation{font-size:15px;color:#a3a4ae}
+.weather-kicker{font-weight:500}
+.weather-condition{position:absolute;left:0;top:40px;width:354px;font-size:48px;font-weight:600;line-height:1.2}
+.weather-condition.weather-compact{font-size:36px}
+.weather-condition.weather-unknown{font-size:30px}
+.weather-observation{position:absolute;left:0;top:108px}
+.weather-time-card{position:absolute;left:18px;top:293px;width:354px;height:116px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.weather-time-card p,.weather-time-card strong,.weather-time-card span{position:absolute;left:15px;width:322px}
+.weather-time-card p{top:15px;font-size:13px;color:#a3a4ae;font-weight:500}
+.weather-time-card strong{top:41px;font-size:32px;font-weight:600}
+.weather-time-card span{top:83px;font-size:15px;color:#a3a4ae}

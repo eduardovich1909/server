@@ -646,13 +646,13 @@ module.exports=function install(mp,now=Date.now){
 const {FIELD_BACKPACK}=require('../../packages/rp/inventory/item-visuals');
 const unsigned=v=>Number.isInteger(v)&&v>=-2147483648&&v<=4294967295?v>>>0:null;
 const same=(a,b)=>a&&b&&a.p===b.p&&a.handle===b.handle&&a.model===b.model&&a.dimension===b.dimension;
-module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,actor,report=()=>{}}={}){
+module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,actor,report=()=>{},allowActor=a=>mp.players.local===a.p}={}){
  let wanted=false,target=null,record=null,deadline=0,failed=false,lastTime=-Infinity;
  function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<0||t<lastTime||t>Number.MAX_SAFE_INTEGER-2000)return null;lastTime=t;return t;}catch(_){return null;}}
  function current(){
   try{
    const a=actor(),p=a?.p,position=p?.position,dimension=p?.dimension;
-   if(!a||mp.players.local!==p||!Number.isSafeInteger(dimension)||dimension<0||
+   if(!a||allowActor(a)!==true||!Number.isSafeInteger(dimension)||dimension<0||
      !position||![position.x,position.y,position.z].every(Number.isFinite))return null;
    const slot=p.getDrawableVariation(5);
    if(slot!==0)return null; // Never add a second backpack over an occupied/unknown slot.
@@ -673,7 +673,7 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
  function reject(code){report(code);failed=true;cleanup();}
  // The wrapper returns void. Native engine readback can lag; a negative read
  // in the same frame does not establish failure. All reads and writes concern
- // this exact owned object and the exact still-selected local actor.
+ // this exact owned object and the exact host-authorized actor.
  function validHandle(v){return Number.isSafeInteger(v)&&v>0;}
  function link(r,a){
   const o=r.object;
@@ -792,7 +792,7 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   if(record&&!cleanup())return;
   wanted=true;failed=false;target=null;deadline=t+2000;pulse();
  }
- return Object.freeze({authorize,pulse});
+ return Object.freeze({authorize,pulse,isIdle:()=>!wanted&&!record});
 };
   };
   factories["./regal/jobs-client.js"]=function(module,exports,require){
@@ -2839,7 +2839,8 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
   if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
   if(args.length!==0)return;
-  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error'].includes(k)||name==='back'&&['list','error'].includes(k)){a.list=null;return show(a,{kind:'home'});}
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather'].includes(k)||name==='back'&&['list','error','weather'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true});}
+  if(name==='weather'&&k==='home'&&a.state.weatherEnabled===true){a.list=null;return show(a,{kind:'weather'});}
   if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
   if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
   if(name==='back'&&k==='detail')return remaining>0?show(a,{kind:'list',vehicles:l.vehicles,hasMore:l.hasMore,remainingMs:remaining}):read(a,'garage');
@@ -3040,10 +3041,10 @@ function validDraft(v){
   if(typeof v!=='string'||v.length<1||v.length>2048||!v.trim()||/[\x00-\x09\x0b-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(v))return false;
   try{if(v!==v.normalize('NFC'))return false;let bytes=0;for(const c of v){const n=c.codePointAt(0);bytes+=n<=0x7f?1:n<=0x7ff?2:n<=0xffff?3:4;if(bytes>2048)return false;}return true;}catch(_){return false;}
 }
- function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
+ function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','weather','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
    if(s.kind==='list'){if(Object.keys(s).sort().join(',')!=='hasMore,kind,remainingMs,seq,vehicles'||!Array.isArray(s.vehicles)||s.vehicles.length>25||!s.vehicles.every(validVehicle)||typeof s.hasMore!=='boolean')return null;}
    else if(s.kind==='detail'||['routePending','routeUnknown'].includes(s.kind)){if(Object.keys(s).sort().join(',')!=='kind,remainingMs,seq,vehicle'||!(validVehicle(s.vehicle)||s.kind!=='detail'&&s.vehicle===null))return null;}
-   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[])].sort().join(',')))return null;}
+   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[])].sort().join(',')))return null;}
    else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
      if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
      if(s.kind==='contactConfirm'&&(!exact(s,'contacts,kind,nickname,operation,remainingMs,seq')||!validName(s.nickname)||!['add','remove'].includes(s.operation)))return null;

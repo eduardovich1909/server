@@ -87,17 +87,17 @@ test('client state sequence gap, revoked input or malformed frame fail closed; o
 // is doubled; the real CEF state/event handlers and rendering code execute.
 function cefFixture(){
  const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),root=path.resolve(__dirname,'../client_packages/regal/phone');
- const elements=new Map(),events=new Map(),keys=new Map(),commands=[];
- function node(){return {hidden:true,children:[],style:{setProperty(){}},classList:{toggle(){}},replaceChildren(...x){this.children=x;},append(...x){this.children.push(...x);},setAttribute(){},removeAttribute(){},toggleAttribute(){},addEventListener(){}};}
+ const elements=new Map(),events=new Map(),keys=new Map(),commands=[],timers=new Map();let timerId=0;
+ function node(){return {hidden:true,children:[],style:{setProperty(){}},classList:{toggle(){}},replaceChildren(...x){this.children=x;},append(...x){this.children.push(...x);},setAttribute(){},removeAttribute(){},toggleAttribute(){},addEventListener(n,f){this['on'+n]=f;}};}
  function get(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);}
- const sandbox={document:{getElementById:get,querySelector:get,createElement:node,addEventListener:(n,f)=>keys.set(n,f)},mp:{events:{add:(n,f)=>events.set(n,f)},trigger:(...args)=>commands.push(args)},innerWidth:1920,innerHeight:1080,addEventListener(){},setTimeout(){},clearTimeout(){},TextEncoder};
+ const sandbox={document:{getElementById:get,querySelector:get,createElement:node,addEventListener:(n,f)=>keys.set(n,f)},mp:{events:{add:(n,f)=>events.set(n,f)},trigger:(...args)=>commands.push(args)},innerWidth:1920,innerHeight:1080,addEventListener(){},setTimeout(f,ms){timers.set(++timerId,{f,ms});return timerId;},clearTimeout(id){timers.delete(id);},TextEncoder};
  sandbox.window=sandbox;vm.createContext(sandbox);
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
- return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,hidden:id=>get(id).hidden,disabled:id=>get(id).disabled,click:id=>get(id).onclick(),expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
 }
 test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
- const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false}];
+ const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false},{kind:'home',weatherEnabled:false},{kind:'weather',temperature:20}];
  for(const prior of [false,true])for(const frame of bad){
    const cef=cefFixture();cef.call(NS+'bind',G);if(prior)cef.call(NS+'state',G,JSON.stringify({kind:'lock',seq:1}));
    const raw=JSON.stringify({...frame,seq:prior?2:1});
@@ -112,7 +112,7 @@ test('malformed exact-generation initial or subsequent state retires owner befor
 });
 test('native owner and actual CEF accept each supported state kind with contiguous sequence and unchanged close',()=>{
  const vehicle={model:'blista',label:'Blista',registryState:'unknown'},m={direction:'incoming',text:'Привет',timestamp:'2026-12-26T00:00:00.000Z'},ttl={remainingMs:100};
- const frames=[...['lock','home','loading','error','messagesError','messagesLoading','contactsLoading','contactsError','contactPending','contactUnavailable','contactNoTarget'].map(kind=>({kind})),{kind:'list',vehicles:[vehicle],hasMore:false,...ttl},{kind:'detail',vehicle,...ttl},{kind:'routePending',vehicle,...ttl},{kind:'routeUnknown',vehicle:null,...ttl},{kind:'threads',threads:[{...m,nickname:'Анна',unread:true}],hasOlder:false,...ttl},{kind:'dialogue',nickname:'Анна',messages:[m],hasOlder:false,sendEnabled:true,...ttl},{kind:'compose',nickname:'Анна',sendEnabled:true,...ttl},{kind:'dialoguePending',nickname:'Анна',messages:[],draft:'🙂\nПривет',...ttl},{kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'Привет',...ttl},{kind:'contacts',contacts:['Анна'],...ttl},{kind:'contactConfirm',contacts:['Анна'],nickname:'Анна',operation:'remove',...ttl},{kind:'contactRecovery',contacts:['Анна'],reason:'unknown',...ttl}];
+ const frames=[...['lock','home','weather','loading','error','messagesError','messagesLoading','contactsLoading','contactsError','contactPending','contactUnavailable','contactNoTarget'].map(kind=>({kind})),{kind:'list',vehicles:[vehicle],hasMore:false,...ttl},{kind:'detail',vehicle,...ttl},{kind:'routePending',vehicle,...ttl},{kind:'routeUnknown',vehicle:null,...ttl},{kind:'threads',threads:[{...m,nickname:'Анна',unread:true}],hasOlder:false,...ttl},{kind:'dialogue',nickname:'Анна',messages:[m],hasOlder:false,sendEnabled:true,...ttl},{kind:'compose',nickname:'Анна',sendEnabled:true,...ttl},{kind:'dialoguePending',nickname:'Анна',messages:[],draft:'🙂\nПривет',...ttl},{kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'Привет',...ttl},{kind:'contacts',contacts:['Анна'],...ttl},{kind:'contactConfirm',contacts:['Анна'],nickname:'Анна',operation:'remove',...ttl},{kind:'contactRecovery',contacts:['Анна'],reason:'unknown',...ttl}];
  const f=fixture(),ui=f.make(),a=ui.open(),cef=cefFixture();ui.browserDomReady(a.endpoint);
  const nativeCall=a.endpoint.call;a.endpoint.call=function(...args){nativeCall.apply(this,args);cef.call(...args);};
  assert.equal(ui.deliver(a.lease,a.endpoint,NS+'bind',G),true);
@@ -175,4 +175,19 @@ test('local world frame is generation-scoped, display only, and clears unknown f
  assert.equal(cef.text('world-home-clock'),'08:05');assert.equal(cef.text('calendar-day'),'ДЕК');assert.equal(cef.text('calendar-number'),'26');
  assert.equal(ui.deliver(a.lease,a.endpoint,NS+'world',G,'{}'),true);assert.equal(cef.text('world-lock-clock'),'—:—');assert.equal(cef.text('world-home-weather'),'—');assert.equal(cef.text('calendar-day'),'—');assert.equal(cef.text('calendar-number'),'—');
  assert.equal(cef.commands.length,0);ui.close(a.lease,a.endpoint);
+});
+
+
+test('actual Weather CEF opens only via home capability, displays independent fields and expires without fake data',()=>{
+ const cef=cefFixture(),send=(kind,seq,extra={})=>cef.call(NS+'state',G,JSON.stringify({kind,seq,...extra}));
+ cef.call(NS+'bind',G);send('home',1);assert.equal(cef.disabled('open-weather'),true);
+ send('home',2,{weatherEnabled:true});assert.equal(cef.disabled('open-weather'),false);cef.click('open-weather');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,2,'weather']);
+ send('weather',3);assert.equal(cef.hidden('weather-app'),false);assert.equal(cef.hidden('garage'),true);
+ cef.call(NS+'world',G,JSON.stringify({weather:'changing',clock:'08:05',date:'26.12.2013'}));
+ assert.equal(cef.text('weather-condition'),'Смена погоды');assert.equal(cef.text('weather-time'),'08:05');assert.equal(cef.text('weather-date'),'26.12.2013');
+ cef.call(NS+'world','b'.repeat(32),JSON.stringify({weather:'clear'}));assert.equal(cef.text('weather-condition'),'Смена погоды');
+ cef.call(NS+'world',G,JSON.stringify({clock:'08:06'}));assert.equal(cef.text('weather-condition'),'Погода недоступна');assert.equal(cef.text('weather-time'),'08:06');assert.equal(cef.text('weather-date'),'Дата неизвестна');
+ cef.call(NS+'world',G,JSON.stringify({date:'27.12.2013',weather:'rain'}));assert.equal(cef.text('weather-condition'),'Дождь');assert.equal(cef.text('weather-time'),'—:—');assert.equal(cef.text('weather-date'),'27.12.2013');
+ cef.expireWorld();assert.equal(cef.text('weather-date'),'Дата неизвестна');assert.equal(cef.text('weather-condition'),'Погода недоступна');
+ cef.click('weather-back');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,3,'back']);send('home',4,{weatherEnabled:true});assert.equal(cef.hidden('weather-app'),true);
 });

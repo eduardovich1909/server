@@ -2,13 +2,13 @@
 const {FIELD_BACKPACK}=require('../../packages/rp/inventory/item-visuals');
 const unsigned=v=>Number.isInteger(v)&&v>=-2147483648&&v<=4294967295?v>>>0:null;
 const same=(a,b)=>a&&b&&a.p===b.p&&a.handle===b.handle&&a.model===b.model&&a.dimension===b.dimension;
-module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,actor,report=()=>{}}={}){
+module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,actor,report=()=>{},allowActor=a=>mp.players.local===a.p}={}){
  let wanted=false,target=null,record=null,deadline=0,failed=false,lastTime=-Infinity;
  function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<0||t<lastTime||t>Number.MAX_SAFE_INTEGER-2000)return null;lastTime=t;return t;}catch(_){return null;}}
  function current(){
   try{
    const a=actor(),p=a?.p,position=p?.position,dimension=p?.dimension;
-   if(!a||mp.players.local!==p||!Number.isSafeInteger(dimension)||dimension<0||
+   if(!a||allowActor(a)!==true||!Number.isSafeInteger(dimension)||dimension<0||
      !position||![position.x,position.y,position.z].every(Number.isFinite))return null;
    const slot=p.getDrawableVariation(5);
    if(slot!==0)return null; // Never add a second backpack over an occupied/unknown slot.
@@ -29,7 +29,7 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
  function reject(code){report(code);failed=true;cleanup();}
  // The wrapper returns void. Native engine readback can lag; a negative read
  // in the same frame does not establish failure. All reads and writes concern
- // this exact owned object and the exact still-selected local actor.
+ // this exact owned object and the exact host-authorized actor.
  function validHandle(v){return Number.isSafeInteger(v)&&v>0;}
  function link(r,a){
   const o=r.object;
@@ -148,5 +148,5 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   if(record&&!cleanup())return;
   wanted=true;failed=false;target=null;deadline=t+2000;pulse();
  }
- return Object.freeze({authorize,pulse});
+ return Object.freeze({authorize,pulse,isIdle:()=>!wanted&&!record});
 };

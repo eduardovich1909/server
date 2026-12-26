@@ -53,7 +53,16 @@ with sync_playwright() as pw:
         fit();shot('home-world');world(GEN,{});assert p.locator('#world-home-clock').inner_text()=='—:—'
         assert p.locator('#calendar-day').inner_text()=='—' and p.locator('#calendar-number').inner_text()=='—'
         assert p.locator('#calendar-preview').is_disabled()
-        shot('home');p.locator('#open-garage').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'garage']
+        shot('home')
+        draw('home',weatherEnabled=True);assert p.locator('.app:enabled').count()==2;p.locator('#open-weather').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'weather']
+        draw('weather');fit();assert p.locator('#weather-app').is_visible() and p.locator('#garage').is_hidden()
+        world(GEN,{'clock':'08:05','date':'26.12.2013','weather':'rain'});assert p.locator('#weather-condition').inner_text()=='Дождь'
+        bounds('.weather-time-card',x+30*scale,y+305*scale,354*scale,116*scale);shot('weather-current')
+        world(GEN,{'clock':'08:06','date':'26.12.2013','weather':'changing'});assert p.locator('#weather-condition').inner_text()=='Смена погоды';shot('weather-changing')
+        world(GEN,{'clock':'08:06'});assert p.locator('#weather-condition').inner_text()=='Погода недоступна' and p.locator('#weather-time').inner_text()=='08:06' and p.locator('#weather-date').inner_text()=='Дата неизвестна'
+        world(GEN,{});assert p.locator('#weather-condition').inner_text()=='Погода недоступна' and p.locator('#weather-time').inner_text()=='—:—';shot('weather-unknown')
+        p.locator('#weather-back').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']
+        draw('home',weatherEnabled=True);p.locator('#open-garage').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'garage']
         draw('loading');fit();bounds('.categories',x+30*scale,y+116*scale,354*scale,44*scale);shot('loading')
         draw('list',vehicles=[VEHICLE,{'model':'blista','label':'Blista','registryState':'unknown'}],hasMore=True,remainingMs=8000);fit();bounds('.card:first-child',x+30*scale,y+199*scale,354*scale,98*scale);assert p.locator('.car-name').all_inner_texts()==['Sultan','Blista'];shot('list');p.locator('.card').first.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'inspect',0]
         draw('detail',vehicle=VEHICLE,remainingMs=8000);fit();bounds('.inline',x+30*scale,y+307*scale,354*scale,254*scale);assert p.locator('button:enabled').filter(has_text='Доставить').count()==0;shot('detail');p.locator('#close-detail').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']

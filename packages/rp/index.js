@@ -171,10 +171,6 @@ if(testUrl) {
       if(!cashView)
         throw new Error('Cash snapshot profile not ready');
     }catch(_){console.warn('[Regal] Баланс HUD выключен: нужен закрытый профиль.');}
-    if(process.env.REGAL_OWNED_CARS_READ_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_OWNED_CARS_READ_ENABLED===true)try{
-      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      require('./vehicles/owned-cars-command').install(mp,{env:process.env,config,getStore,getContext:flow.selectedContext,getIdentity:flow.selectedIdentity});
-    }catch(_){console.warn('[Regal] Личные автомобили: чтение недоступно в текущем профиле.');}
     if(qaUrl?Boolean(qaPhone):process.env.REGAL_PHONE_PREVIEW_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_PHONE_PREVIEW_ENABLED===true)try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});

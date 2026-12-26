@@ -103,7 +103,8 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
   if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
   if(args.length!==0)return;
-  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error'].includes(k)||name==='back'&&['list','error'].includes(k)){a.list=null;return show(a,{kind:'home'});}
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather'].includes(k)||name==='back'&&['list','error','weather'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true});}
+  if(name==='weather'&&k==='home'&&a.state.weatherEnabled===true){a.list=null;return show(a,{kind:'weather'});}
   if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
   if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
   if(name==='back'&&k==='detail')return remaining>0?show(a,{kind:'list',vehicles:l.vehicles,hasMore:l.hasMore,remainingMs:remaining}):read(a,'garage');

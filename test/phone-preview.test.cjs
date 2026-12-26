@@ -24,7 +24,7 @@ test('real private preview entry: Arrow Up -> authenticated owner -> approved lo
  now+=1000;identity=a;keys.get(0x26)();await drain();assert.equal(browsers.length,1);assert.equal(cursor.visible,true);cli.get('browserDomReady')(browsers[0]);
  const latest=()=>{const [_,g,raw]=calls.filter(x=>x[0]===UI+'state').at(-1);return {g,...JSON.parse(raw)};};
  const action=async(name,...args)=>{const {g,seq}=latest();cli.get(UI+'action')(g,seq,name,...args);await drain();};
- assert.equal(latest().kind,'lock');await action('unlock');assert.deepEqual(latest(),{g:latest().g,seq:2,kind:'home'});
+ assert.equal(latest().kind,'lock');await action('unlock');assert.deepEqual(latest(),{g:latest().g,seq:2,kind:'home',weatherEnabled:true});
  await action('garage');assert.deepEqual(latest().vehicles,[{model:'blista',label:'Blista',registryState:'unknown'}]);assert.equal(latest().hasMore,false);
  const before=remotes.length;for(const name of ['sendMessage','contactApply','route','acknowledgeDialogue','messages','contacts'])await action(name,'spoof');assert.equal(remotes.length,before);
  await action('inspect',0);assert.equal(latest().kind,'detail');assert.equal(latest().vehicle.model,'blista');await action('close');assert.equal(cursor.visible,false);assert.equal(modals.size,0);assert.equal(browsers[0].destroyed,true);
@@ -35,8 +35,10 @@ test('server preview scope cannot be forged, page is bounded and exact cursor ad
  const {Store,migrate}=require('../packages/rp/characters/store'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership');
  await migrate(c);await prepareOwnership(c);const store=new Store(c);
  const a=Object.freeze({owner:'alice',characterId:(await store.create('alice','a','Анна','Зорина')).id}),b=Object.freeze({owner:'bob',characterId:(await store.create('bob','b','Борис','Денисов')).id});
- for(let i=0;i<26;i++)await recordAcquisition(c,{...a,acquisitionKey:'fixture:a'+i,model:'blista'});
+ const alt=Object.freeze({owner:'alice',characterId:(await store.create('alice','alt','Анна','Север')).id});
+ for(let i=0;i<26;i++)await recordAcquisition(c,{...a,acquisitionKey:'fixture:a'+i,model:i===25?'futo':'blista'});
  await recordAcquisition(c,{...b,acquisitionKey:'fixture:b',model:'sultan'});
+ await recordAcquisition(c,{...alt,acquisitionKey:'fixture:alt',model:'sultan'});
  const events=new Map(),out=[],player={id:1,health:100,call:(n,args)=>out.push([n,...args])};
  let identity=a,now=1000,delay=null;
  const mp={events:{add:(n,f)=>events.set(n,f)},players:{exists:p=>p===player,at:i=>i===1?player:null}};
@@ -49,7 +51,7 @@ test('server preview scope cannot be forged, page is bounded and exact cursor ad
  open(player,'req1');const token=out[0][2];assert.match(token,/^[0-9a-f]{32}$/);
  await read(player,token,1,'garage',b.characterId);await read(player,'f'.repeat(32),1,'garage');await read(player,token,1,'sendMessage');assert.equal(out.length,1);
  await read(player,token,1,'garage');let page=JSON.parse(out.at(-1)[3]);assert.equal(page.vehicles.length,25);assert.equal(page.hasMore,true);assert.ok(page.vehicles.every(v=>v.model==='blista'&&Object.keys(v).sort().join(',')==='label,model,registryState'));
- now+=500;await read(player,token,1,'next');assert.equal(out.length,2);await read(player,token,2,'next');page=JSON.parse(out.at(-1)[3]);assert.equal(page.vehicles.length,1);assert.equal(page.hasMore,false);
+ now+=500;await read(player,token,1,'next');assert.equal(out.length,2);await read(player,token,2,'next');page=JSON.parse(out.at(-1)[3]);assert.deepEqual(page.vehicles,[{model:'futo',label:'Futo',registryState:'unknown'}]);assert.equal(page.hasMore,false);
  now+=500;let resolve;delay=new Promise(r=>resolve=r);const pending=read(player,token,3,'garage');identity=b;resolve(store);await pending;assert.equal(out.length,3);
  delay=null;await read(player,token,4,'garage');assert.equal(out.length,3);
  now+=500;open(player,'req2');const t2=out.at(-1)[2];assert.notEqual(t2,token);await read(player,t2,1,'garage');assert.deepEqual(JSON.parse(out.at(-1)[3]).vehicles,[{model:'sultan',label:'Sultan',registryState:'unknown'}]);
@@ -190,7 +192,13 @@ test('Arrow Up preview observes actual world native clock/weather/calendar, refr
  keys.get(0x26)();const g='a'.repeat(32);events.get(NS+'opened')(remote[0][1],g);events.get('browserDomReady')(browser);
  const latest=()=>frames.filter(x=>x[0]===UI+'world').at(-1);
  assert.deepEqual(JSON.parse(latest()[2]),{clock:'08:05',weather:'rain',date:'26.12.2013'});
+ const action=events.get(UI+'action'),screen=()=>JSON.parse(frames.filter(x=>x[0]===UI+'state').at(-1)[2]);
+ action(g,1,'weather');assert.equal(screen().kind,'lock');
+ action(g,1,'unlock');assert.deepEqual(screen(),{kind:'home',weatherEnabled:true,seq:2});
+ action('b'.repeat(32),2,'weather');action(g,1,'weather');assert.equal(screen().kind,'home');
+ action(g,2,'weather');assert.deepEqual(screen(),{kind:'weather',seq:3});
+ action(g,3,'garage');assert.equal(screen().kind,'weather');assert.equal(remote.length,1);
  minute=6;now+=1000;events.get('render')();assert.equal(JSON.parse(latest()[2]).clock,'08:06');
  unavailable=true;now+=1000;events.get('render')();assert.deepEqual(JSON.parse(latest()[2]),{});
- assert.equal(remote.length,1);events.get(UI+'action')(g,1,'close');const count=frames.length;now+=1000;events.get('render')();assert.equal(frames.length,count);
+ assert.equal(remote.length,1);action(g,3,'back');assert.equal(screen().kind,'home');action(g,4,'weather');assert.equal(screen().kind,'weather');action(g,5,'home');assert.equal(screen().kind,'home');action(g,6,'close');const count=frames.length;now+=1000;events.get('render')();assert.equal(frames.length,count);
 });
