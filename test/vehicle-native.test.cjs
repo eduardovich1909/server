@@ -115,3 +115,40 @@ test('lifecycle and native adapter prevent duplicate creation on session retry a
   assert.deepEqual(await service.returnVehicle(p),{code:'returned'});
   assert.equal(calls.destroy,1);
 });
+
+test('private actual garage route denies moving or engine-on native cars even when coordinates are unchanged',async()=>{
+ const {mp,actor,vehicles,bay}=fixture(),identity={owner:'acct',characterId:'1'},events=new Map();
+ mp.events={add:(n,f)=>events.set(n,f)};actor.call=()=>{};const queries=[];
+ const garage=require('../packages/rp/vehicles/session').install(mp,{bay,getContext:()=>identity,getIdentity:()=>identity,nativeLocationAccepted:true,now:()=>1000,locationNow:()=>1000,prepare:async()=>{},getStore:async()=>({connection:{query:async(sql,args)=>{queries.push([sql,args]);return {rows:[{id:'1',model:'blista',label:'Blista'}]};}}})});
+ await events.get('regal:garage:spawn')(actor,'spawn','1');const v=vehicles.get(1);assert.ok(v);let applied=0;
+ const read=()=>garage.withOwnedNativeLocation(actor,identity,'1','blista',(_point,guard)=>{applied++;return guard();});
+ v.engine=true;v.velocity={x:0,y:0,z:0};assert.equal(await read(),null);
+ assert.deepEqual(await garage.readOwnedNativeLocation(actor,identity,'1'),{position:{x:8,y:0,z:30},dimension:3});
+ v.engine=false;v.velocity={x:0.01,y:0,z:0};assert.equal(await read(),null);
+ v.velocity={x:0,y:0,z:NaN};assert.equal(await read(),null);
+ v.velocity={x:0,y:0,z:0};delete v.engine;assert.equal(await read(),null);v.engine=false;
+ delete v.velocity;assert.equal(await read(),null);assert.equal(applied,0);
+ v.engine=false;v.velocity={x:0,y:0,z:0};assert.equal(await read(),true);assert.equal(applied,1);
+});
+
+test('private route rechecks actual native stop at waypoint and reply, never returns stale confirmation',async()=>{
+ const {mp,actor,vehicles,bay}=fixture(),identity={owner:'acct',characterId:'1'},events=new Map();
+ mp.events={add:(n,f)=>events.set(n,f)};actor.call=()=>{};
+ const garage=require('../packages/rp/vehicles/session').install(mp,{bay,getContext:()=>identity,getIdentity:()=>identity,nativeLocationAccepted:true,now:()=>1000,locationNow:()=>1000,prepare:async()=>{},getStore:async()=>({connection:{query:async()=>({rows:[{id:'1',model:'blista',label:'Blista'}]})}})});
+ await events.get('regal:garage:spawn')(actor,'spawn','1');const v=vehicles.get(1);v.engine=false;v.velocity={x:0,y:0,z:0};
+ const lease={},create=require('../packages/rp/vehicles/owned-route').createOwnedVehicleRoute;let calls=0,checks=[];
+ let afterProof=false;const row={};const route=create({garage,getIdentity:()=>identity,resolveObservedRow:()=>({vehicleId:'1',model:'blista',lease}),canUseRoute:()=>true,nativeWaypointAccepted:true,now:()=>1000,
+  placeWaypoint:async(_p,attempt,point,guard)=>{checks.push(guard());calls++;if(afterProof){v.engine=true;return {kind:'confirmed',attempt,x:point.position.x,y:point.position.y,dimension:point.dimension};}v.velocity={x:0,y:0,z:1};checks.push(guard());v.velocity={x:0,y:0,z:0};checks.push(guard());return {kind:'confirmed',attempt,x:point.position.x,y:point.position.y,dimension:point.dimension};}});
+ assert.equal((await route.request(actor,row)).code,'unknown');assert.deepEqual(checks,[true,false,false]);assert.equal(calls,1);assert.equal((await route.request(actor,row)).code,'denied');assert.equal(calls,1);
+ afterProof=true;assert.equal((await route.request(actor,{})).code,'unknown');assert.equal(calls,2);
+});
+
+
+test('route cannot borrow generic location proof from an adapter without stopped getter',async()=>{
+ const {mp,actor,vehicles,bay,adapter}=fixture(),identity={owner:'acct',characterId:'1'},events=new Map();
+ mp.events={add:(n,f)=>events.set(n,f)};actor.call=()=>{};
+ const garage=require('../packages/rp/vehicles/session').install(mp,{bay,getContext:()=>identity,getIdentity:()=>identity,nativeLocationAccepted:true,now:()=>1000,locationNow:()=>1000,prepare:async()=>{},getStore:async()=>({connection:{query:async()=>({rows:[{id:'1',model:'blista',label:'Blista'}]})}}),createAdapter:(m,options)=>{const a=createNativeAdapter(m,options);delete a.readOwnedStoppedLocation;return a;}});
+ await events.get('regal:garage:spawn')(actor,'spawn','1');assert.ok(vehicles.get(1));
+ assert.deepEqual(await garage.readOwnedNativeLocation(actor,identity,'1'),{position:{x:8,y:0,z:30},dimension:3});
+ let applied=0;assert.equal(await garage.withOwnedNativeLocation(actor,identity,'1','blista',()=>{applied++;return true;}),null);assert.equal(applied,0);
+});

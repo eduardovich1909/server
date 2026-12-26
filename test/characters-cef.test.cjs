@@ -10,7 +10,7 @@ function app(online=true){
    setAttribute(k,v){this.attrs[k]=v;} removeAttribute(k){delete this.attrs[k];} focus(){focus=this;} querySelector(){return this.children.find(x=>x.tag==='button'&&!x.disabled);} reset(){els.first.value='';els.last.value='';}
    fire(k,init={}){if(!this.disabled)this.handlers[k]?.({preventDefault(){},...init});}
  }
- const doc=new Element('doc');doc.createElement=t=>new Element(t);doc.getElementById=k=>els[k]||(els[k]=new Element(k));
+ const doc=new Element('doc');doc.body=new Element('body');doc.createElement=t=>new Element(t);doc.getElementById=k=>els[k]||(els[k]=new Element(k));
  const api={trigger:(...args)=>requests.push(args),events:{add:(k,f)=>listeners[k]=f}};
  vm.runInNewContext(src,{window:online?{mp:api}:{},document:doc,setTimeout:(fn)=>{const k=++tid;timers.set(k,fn);return k;},clearTimeout:k=>timers.delete(k)});
  return {e:els,req:requests,doc,send:s=>listeners['regal:ui:state'](JSON.stringify(s)),timeout:()=>[...timers.values()][0](),focus:()=>focus};
@@ -65,4 +65,20 @@ test('roster only preselects a recommended owned character and asks for the arri
  assert.equal(a.e['spawn-wrap'].hidden,false);
  assert.equal(a.e['step-place'].attrs['aria-current'],'step');
  a.e.play.fire('click');assert.deepEqual(a.req[1].slice(2),[c.id,'airport']);
+});
+
+test('bottom roster mode is isolated from creation, locked third is inert and only actual selection enables play',()=>{
+ const a=app();assert.equal(a.doc.body.className,'roster-mode');
+ a.send({...ready([c]),spawnPoints:[{id:'airport',label:'Аэропорт',hint:'Прибытие'},{id:'legion',label:'Площадь Легиона',hint:'Центр'}]});
+ assert.equal(a.doc.body.className,'roster-mode');assert.equal(a.e.play.hidden,true);assert.equal(a.e['spawn-wrap'].hidden,true);
+ const first=a.e.list.children[0],third=a.e.list.children[2];
+ assert.equal(first.children[1].children[0].textContent,'Артём Хейз');
+ assert.equal(third.tag,'div');assert.equal(third.attrs['aria-disabled'],'true');assert.equal(third.children[1].children[1].textContent,'Заблокирован');
+ third.fire('click');assert.equal(a.req.length,1);
+ first.fire('click');assert.equal(a.req.length,1);assert.equal(a.e.list.children[0].attrs['aria-pressed'],'true');assert.equal(a.e.play.hidden,false);
+ a.e.play.fire('click');assert.equal(a.e.play.disabled,true);assert.equal(a.e.list.children[0].disabled,true);
+ a.timeout();assert.equal(a.doc.body.className,'roster-mode');assert.equal(a.e.list.hidden,true);assert.equal(a.e.play.hidden,true);
+ a.e.retry.fire('click');a.send(ready([c]));
+ a.e.list.children[1].fire('click');assert.equal(a.doc.body.className,'creation-mode');assert.equal(a.e.form.hidden,false);
+ a.doc.fire('keydown',{key:'Escape'});assert.equal(a.doc.body.className,'roster-mode');
 });

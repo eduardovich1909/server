@@ -19,6 +19,7 @@
   function wait(kind,id){stop();pending={kind,id};timer=setTimeout(uncertain,12000);}
   function render(){
     const formMode=mode==='create', listMode=mode==='list', busy=Boolean(pending);
+    if(document.body)document.body.className=formMode?'creation-mode':'roster-mode';
     $('eyebrow').textContent=formMode?'Создание персонажа':'Лос-Сантос';
     $('heading').textContent=formMode?'Новый персонаж':'Персонажи';
     $('lead').textContent=formMode?(guided?'Начните с имени, затем настройте внешность.':'Введите имя, по которому вас будут знать в городе.'):(guidedArrival?(points.length?'Персонаж готов. Выберите место входа.':'Персонаж готов. Можно войти в город.'):'Выберите, кем войти в город.');
@@ -53,6 +54,7 @@
       const body=node('span','slot-body');item.appendChild(body);
       body.appendChild(node('span','slot-name',row?row.firstName+' '+row.lastName:i===3?'Третий слот':i===next?'Создать персонажа':'Свободный слот'));
       body.appendChild(node('span','slot-meta',row?(isSelected?'Выбран':'Войти за персонажа'):i===3?'Заблокирован':i===next?(guided?'Имя, внешность и одежда':'Новый персонаж'):'Откроется после первого'));
+      if(!active)item.setAttribute('aria-disabled','true');
       if(active){
         item.type='button';item.disabled=busy;
         item.appendChild(node('span','tail',row?(isSelected?'✓':'›'):'+'));

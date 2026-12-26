@@ -54,23 +54,36 @@ async function startDelivery(c,input,route,current){
   if(!valid(input)||!validRoute(route)||typeof current!=='function')return {code:'invalid'};
   // Snapshot validated configuration; preserve delivery even if config changes.
   const r={...route,pickup:coordinates(route.pickup),dropoff:coordinates(route.dropoff)};
-  return c.tx(async t=>{
+  const revoked=new Error('Courier pickup position revoked');
+  function check(){if(!at(current,r.pickup))throw revoked;}
+  try{return await c.tx(async t=>{
     if(!await lockCharacter(t,input))return {code:'denied'};
-    if(!at(current,r.pickup))return {code:'position'};
-    if(await hasConstructionShift(t,input.characterId))return {code:'busy'};
-    const prev=await byId(t,input.jobId);
-    if(prev&&prev.characterId!==input.characterId)return {code:'conflict'};
-    await t.query("UPDATE regal_courier_jobs j SET state='expired' WHERE character_id=$1 AND state='active' AND to_jsonb(j)->>'delivery_shift_id' IS NULL "+
+    // Every subsequent await in the pickup transaction shares the same live
+    // native guard. Expiring a prior job is part of this attempted replacement,
+    // not an independent maintenance operation committed on a stale callback.
+    check();
+    const guarded={query:async(...args)=>{
+      check();const result=await t.query(...args);check();return result;
+    }};
+    if(await hasConstructionShift(guarded,input.characterId)){check();return {code:'busy'};}
+    const prev=await byId(guarded,input.jobId);
+    if(prev&&prev.characterId!==input.characterId){check();return {code:'conflict'};}
+    await guarded.query("UPDATE regal_courier_jobs j SET state='expired' WHERE character_id=$1 AND state='active' AND to_jsonb(j)->>'delivery_shift_id' IS NULL "+
       "AND clock_timestamp()>=started_at+max_seconds*interval '1 second'",[input.characterId]);
-    const existing=(await t.query('SELECT '+fields+" FROM regal_courier_jobs j WHERE j.character_id=$1 AND j.state='active'",[input.characterId])).rows[0];
-    if(existing)return existing.shiftId?{code:'busy'}:{code:'active',job:job(existing)};
-    if(prev)return {code:'conflict'};
-    if(!at(current,r.pickup))return {code:'position'};
-    const inserted=(await t.query('INSERT INTO regal_courier_jobs(job_id,character_id,route_id,destination,reward,min_seconds,max_seconds) '+
+    const existing=(await guarded.query('SELECT '+fields+" FROM regal_courier_jobs j WHERE j.character_id=$1 AND j.state='active'",[input.characterId])).rows[0];
+    if(existing){check();return existing.shiftId?{code:'busy'}:{code:'active',job:job(existing)};}
+    if(prev){check();return {code:'conflict'};}
+    const inserted=(await guarded.query('INSERT INTO regal_courier_jobs(job_id,character_id,route_id,destination,reward,min_seconds,max_seconds) '+
       'VALUES($1,$2,$3,$4::jsonb,$5::bigint,$6,$7) ON CONFLICT DO NOTHING RETURNING job_id',
       [input.jobId,input.characterId,r.id,JSON.stringify(r.dropoff),r.reward,r.minSeconds,r.maxSeconds])).rows[0];
+    check(); // Last synchronous guard at transaction callback / COMMIT boundary.
     return inserted?{code:'started',job:{jobId:input.jobId,routeId:r.id,destination:r.dropoff,reward:r.reward}}:{code:'conflict'};
-  });
+  });}catch(err){
+    if(err===revoked)return {code:'position'};
+    // No inferred rollback after an unknown commit; existing sync reads the
+    // exact active order, and the session suppresses stale responses.
+    throw err;
+  }
 }
 async function finishDelivery(c,input,current){
   if(!valid(input)||typeof current!=='function')return {code:'invalid'};
@@ -82,6 +95,8 @@ async function finishDelivery(c,input,current){
     // Historical receipt recovery remains a read, independent of position.
     if(row.state==='paid')return {code:'replayed',receipt:receipt(row)};
     if(row.state==='expired'||row.age>=row.maxSeconds){
+      // This owner-scoped finalization only records already elapsed DB time.
+      // It remains independent of arrival position and never pays a reward.
       if(row.state==='active')await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE job_id=$1",[input.jobId]);
       return {code:'expired'};
     }
