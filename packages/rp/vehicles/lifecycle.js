@@ -4,7 +4,7 @@ const {readOwned}=require('./ownership');
 
 // One instance per dedicated world process; never recreate it while its native
 // entities survive. Only a paired adapter can attest creation or removal.
-function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDriver,readOwnedLocation,isSelected,limit=128}){
+function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDriver,readOwnedLocation,readOwnedStoppedLocation,isSelected,limit=128}){
   if(typeof isCurrent!=='function'||typeof spawn!=='function'||typeof destroy!=='function'||
     !Number.isSafeInteger(limit)||limit<1)throw new TypeError('Invalid vehicle lifecycle adapter');
   const entries=new Map();
@@ -54,13 +54,14 @@ function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDri
     observeRefuelDriver:(player,identity)=>observe(player,identity,readRefuelDriver),
     // Internal generation-bearing sample, consumed only by the owner-scoped
     // garage read across its SQL await. Never project this handle to a client.
-    observeOwnedLocation(player,identity,id){
+    observeOwnedLocation(player,identity,id,requireStopped=false){
       try{
-        if(typeof isSelected!=='function'||typeof readOwnedLocation!=='function'||!identity||isSelected(player,identity)!==true)return null;
+        const reader=requireStopped===true?readOwnedStoppedLocation:readOwnedLocation;
+        if(typeof isSelected!=='function'||typeof reader!=='function'||!identity||isSelected(player,identity)!==true)return null;
         const entry=entries.get(id);
         if(!entry||entry.state!=='active'||entry.owner!==identity.owner||entry.characterId!==identity.characterId)return null;
         const owner=entry.owner,characterId=entry.characterId,generation=entry.handle,model=entry.model;
-        const state=readOwnedLocation(generation,{owner,characterId,id},player);
+        const state=reader(generation,{owner,characterId,id},player);
         if(!state)return null;
         const {dimension,position}=state,{x,y,z}=position||{};
         if(!Number.isSafeInteger(dimension)||dimension<0||dimension!==player?.dimension||

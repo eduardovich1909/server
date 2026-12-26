@@ -244,6 +244,7 @@ test('private owned route uses actual garage location proof and exact local nati
   const {createOwnedVehicleRoute}=require('../packages/rp/vehicles/owned-route');
   const {createWaypointConfirmer}=require('../client_packages/regal/garage/waypoint');
   const f=await fixture(t,{nativeLocationAccepted:true}),{p,garage,car,vehicles}=f,identity=f.getIdentity(p),v=vehicles.get(1);
+  v.engine=false;v.velocity={x:0,y:0,z:0};
   const lease={},observed=new WeakMap();let allow=true,sets=0,waypoint=null,afterSet=null,retainedGuard=null;
   const newRow=()=>{const r=Object.freeze({});observed.set(r,{vehicleId:car.id,model:'sultan',lease});return r;};
   const ui={setNewWaypoint(x,y){sets++;waypoint={x,y,z:0};},isWaypointActive:()=>!!waypoint,getWaypointBlipEnumId:()=>77,getFirstBlipInfoId:()=>12,getBlipInfoIdCoord:()=>waypoint};

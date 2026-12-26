@@ -105,3 +105,90 @@ button:focus-visible, .name-fields input:focus-visible, .spawn-radio:focus-visib
 @media (max-width: 400px) {
   .name-fields, .spawn-options { grid-template-columns: 1fr; }
 }
+
+/* Approved Figma 12:64: bottom cards over the live scene; no demo raster,
+   invented stats, unsupported account controls or paid unlock. Creation
+   remains the existing left-hand layout. */
+body.roster-mode {
+  --u: min(1.5px, calc(100vw / 1280), calc(100vh / 720));
+  background: #00000021;
+}
+.roster-mode .entry {
+  align-items: center; justify-content: space-between;
+  gap: calc(12 * var(--u));
+  padding: calc(22 * var(--u)) 12px calc(24 * var(--u));
+}
+.roster-mode .entry-brand { flex-shrink: 0; }
+.roster-mode .wordmark { font-size: max(20px, calc(24 * var(--u))); }
+.roster-mode .workspace {
+  width: min(calc(846 * var(--u)), 100%);
+  margin-top: auto; min-width: 0;
+}
+.roster-mode .kicker { display: none; }
+.roster-mode h1 {
+  font-size: max(16px, calc(20 * var(--u))); font-style: normal;
+  line-height: 1.15; letter-spacing: 0; margin: 0 0 calc(4 * var(--u));
+}
+.roster-mode .lead {
+  font-size: max(11px, calc(12 * var(--u))); margin: 0 0 calc(10 * var(--u));
+}
+.roster-mode .status { font-size: max(11px, calc(12 * var(--u))); margin: 0 0 calc(8 * var(--u)); }
+.roster-mode .entry-steps { margin-bottom: calc(8 * var(--u)); }
+.roster-mode .roster {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(12 * var(--u)); align-items: end;
+}
+.roster-mode .slot {
+  position: relative; display: flex; flex-direction: column; align-items: flex-start;
+  justify-content: space-between; gap: calc(5 * var(--u));
+  min-width: 0; min-height: calc(96 * var(--u)); padding: calc(17 * var(--u));
+  border: 1px solid #ffffff17; border-radius: calc(10 * var(--u));
+  background: #111114d9; box-shadow: none;
+}
+.roster-mode .slot.chosen {
+  min-height: calc(110 * var(--u));
+  background: #151519f0; border-color: #f43645;
+}
+.roster-mode .slot:is(button):hover:not(:disabled) { border-color: #f43645; background: #151519f0; }
+.roster-mode .slot-number {
+  color: #a4a4ab; border: 0; font-size: max(10px, calc(11 * var(--u)));
+}
+.roster-mode .slot-body { width: 100%; gap: calc(5 * var(--u)); }
+.roster-mode .slot-name {
+  color: #f5f5f7; font-size: max(12px, calc(15 * var(--u)));
+  font-weight: 700; line-height: 1.2; overflow-wrap: anywhere;
+}
+.roster-mode .slot-meta { color: #a4a4ab; font-size: max(10px, calc(11 * var(--u))); }
+.roster-mode .unavailable .slot-name { color: #a4a4ab; font-weight: 650; }
+.roster-mode .tail {
+  position: absolute; top: calc(17 * var(--u)); right: calc(17 * var(--u));
+  color: #f43645; font-size: max(14px, calc(18 * var(--u)));
+}
+.roster-mode .spawn-wrap {
+  margin: calc(10 * var(--u)) 0 0; padding: calc(8 * var(--u)) calc(12 * var(--u));
+  border: 1px solid #ffffff17; border-radius: calc(9 * var(--u)); background: #111114d9;
+}
+.roster-mode .spawn-wrap legend {
+  color: #f5f5f7; font-size: max(11px, calc(12 * var(--u))); margin-bottom: 0;
+}
+.roster-mode .spawn-options { gap: calc(8 * var(--u)); }
+.roster-mode .spawn-card-inner {
+  min-height: calc(30 * var(--u)); padding: calc(5 * var(--u)) calc(8 * var(--u));
+  font-size: max(11px, calc(12 * var(--u))); background: #151519f0;
+}
+.roster-mode .spawn-radio:checked + .spawn-card-inner { border-color: #f43645; background: #151519f0; }
+.roster-mode #spawn-hint { margin: calc(5 * var(--u)) 0 0; color: #a4a4ab; font-size: max(10px, calc(11 * var(--u))); }
+.roster-mode #play {
+  width: min(calc(238 * var(--u)), 100%); min-height: calc(46 * var(--u));
+  margin: calc(8 * var(--u)) auto 0; justify-content: center;
+  background: #f43645; box-shadow: none; border-radius: calc(9 * var(--u));
+  font-size: max(12px, calc(14 * var(--u))); font-weight: 600;
+}
+.roster-mode #play .arrow { display: none; }
+.roster-mode #play:hover:not(:disabled) { background: #e52c3c; }
+@media (max-width: 600px) {
+  body.roster-mode { --u: .8px; }
+  .roster-mode .roster { grid-template-columns: 1fr; }
+  .roster-mode .entry { min-height: 100vh; }
+  .roster-mode .slot, .roster-mode .slot.chosen { min-height: 64px; padding: 12px; }
+}

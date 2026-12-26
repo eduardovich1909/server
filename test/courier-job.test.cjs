@@ -67,3 +67,30 @@ test('a pre-existing cash operation key cannot create a paid courier receipt',as
   assert.equal(await readCash(c,'alice',a),'250');
   assert.equal((await activeDelivery(c,'alice',a)).jobId,o.jobId);
 });
+test('trial start and expiry transition roll back when current pickup is lost during awaited SQL',async t=>{
+ const {c,a,b}=await fixture(t);
+ function revokeAfter(predicate,context){
+  return {...c,tx:fn=>c.tx(tx=>fn({query:async(...args)=>{
+   const result=await tx.query(...args);if(predicate(args[0]))context.current=null;return result;
+  }}))};
+ }
+ await t.test('new job INSERT cannot commit after actor loss',async()=>{
+  const context={current:player(route.pickup)},o=order(a,'c'.repeat(32));
+  const guarded=revokeAfter(sql=>sql.startsWith('INSERT INTO regal_courier_jobs'),context);
+  assert.deepEqual(await startDelivery(guarded,o,route,()=>context.current),{code:'position'});
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_courier_jobs WHERE job_id=$1',[o.jobId])).rows[0].n,0);
+  context.current=player(route.pickup);const started=await startDelivery(c,o,route,()=>context.current);
+  assert.equal(started.code,'started');assert.deepEqual(await startDelivery(c,o,route,()=>context.current),{code:'active',job:started.job});
+ });
+ await t.test('expiry cleanup of earlier order rolls back with revoked pickup, legitimate replacement works',async()=>{
+  const context={current:player(route.pickup)},prior=order(b,'d'.repeat(32),'bob'),next=order(b,'e'.repeat(32),'bob');
+  assert.equal((await startDelivery(c,prior,route,()=>context.current)).code,'started');await age(c,prior.jobId,901);
+  const guarded=revokeAfter(sql=>sql.startsWith("UPDATE regal_courier_jobs j SET state='expired'"),context);
+  assert.deepEqual(await startDelivery(guarded,next,route,()=>context.current),{code:'position'});
+  assert.equal((await c.query('SELECT state FROM regal_courier_jobs WHERE job_id=$1',[prior.jobId])).rows[0].state,'active');
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_courier_jobs WHERE job_id=$1',[next.jobId])).rows[0].n,0);
+  context.current=player(route.pickup);const started=await startDelivery(c,next,route,()=>context.current);
+  assert.equal(started.code,'started');assert.equal((await c.query('SELECT state FROM regal_courier_jobs WHERE job_id=$1',[prior.jobId])).rows[0].state,'expired');
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,0);
+ });
+});
