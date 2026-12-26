@@ -2789,6 +2789,8 @@ module.exports=function createIdleCameraGuard(mp,{active,now=Date.now}={}){
 const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
 const {readWorld}=require('../hud-telemetry');
+const {createSettingsBinding}=require('./settings-binding');
+const {createQaSettingsInput}=require('./settings-qa-input');
 function world(game){
  const sample=readWorld(game);
  // GTA in-game month is zero-based; never fall back to PC/system date.
@@ -2797,8 +2799,9 @@ function world(game){
  }catch(_){}return sample;
 }
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
-module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
+module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAccepted=false,nativeConfirm,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
+ const qaInput=()=>{try{return settingsQaAccepted===true&&typeof nativeConfirm?.arm==='function'&&typeof mp.storage?.flush==='function'&&!!mp.storage.data;}catch(_){return false;}};
  let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,polledRelease=false,lastKey=-Infinity;
  const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.', 'browser-create':'Не удалось создать браузер телефона.', 'native-timeout':'Истекло время подтверждения готовности телефона.', 'native-input':'Браузер телефона не подтвердил ввод (inputEnabled).', 'native-mouse':'Браузер телефона не подтвердил мышь (mouseInputEnabled).', 'native-inactive':'Браузер телефона не активен (active).', 'native-cursor':'Телефон не подтвердил видимость курсора.', 'native-getter':'Не удалось прочитать состояние нативного интерфейса телефона.', 'native-lost':'Телефон потерял готовность браузера или курсора.', 'focus':'Телефон потерял фокус или активного персонажа.', 'dom-timeout':'Экран телефона не подтвердил загрузку.', 'dom-load':'Ошибка загрузки экрана телефона.', 'dom-bind':'Экран телефона не подтвердил привязку.'});
  const reported=new Map();
@@ -2807,7 +2810,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  const blocked=()=>{try{if(isMenuOpen()!==false||mp.game.ui.isPauseMenuActive()!==false)return 'modal';if(mp.gui.cursor.visible!==false)return 'cursor';if(!isLocalPlayerAlive(mp.players.local))return 'health';return null;}catch(_){return 'health';}};
  function report(code){const t=clock(),last=reported.get(code);if(!profile||!Object.prototype.hasOwnProperty.call(messages,code)||t===null||last!==undefined&&t-last<8000)return;reported.set(code,t);try{mp.gui.chat?.push?.('Regal: '+messages[code]);}catch(_){} }
  const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive();};
- const close=()=>{request=null;const a=active;if(!a)return;active=null;if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
+ const close=()=>{request=null;const a=active;if(!a)return;active=null;a.settings?.dispose();if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
  const show=(a,s)=>{
   if(!valid(a)||!a.opened)return false;
   const frame={...s,seq:a.seq+1};
@@ -2820,11 +2823,11 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(raw==='{}'&&!a.worldSent)return;
   if(owner.deliver(a.opened.lease,a.opened.endpoint,UI+'world',a.g,raw))a.worldSent=raw!=='{}';
  }
- owner=createPhoneClientOwner(mp,{clientUiAccepted:true,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
+ owner=createPhoneClientOwner(mp,{clientUiAccepted:true,settingsAccepted:qaInput(),focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
    const ok=owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});if(ok)refreshWorld(a);return ok;},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
-  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
+  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active.settings?.dispose();active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
  function toggle(){
   if(active){close();return;}
@@ -2857,9 +2860,10 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   const r=request;request=null;const t=clock(),g=args[1];
   if(t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player)return;
   if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
-  if(args.length!==2||!token(g)){report('unavailable');return;}
+  const qaSettings=args.length===3&&args[2]==='qa-settings-v1';
+  if((args.length!==2&&!qaSettings)||!token(g)){report('unavailable');return;}
   profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null,nextWorld:0,worldSent:false};active=a;
+  const a={g,qaSettings:qaSettings&&qaInput(),settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null,nextWorld:0,worldSent:false};active=a;
   a.opened=owner.open();if(!a.opened){close();report(a.openFailure||'browser');}
  }
  function read(a,kind){
@@ -2883,10 +2887,21 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   const a=active,t=clock();if(!valid(a)||!a.state||g!==a.g||seq!==a.seq||!owner.isReady(a.opened.lease,a.opened.endpoint))return;
   if(name==='close'&&args.length===0)return close();
   if(a.pending)return;
+  if(a.settings){
+   const snap=a.settings.snapshot();
+   if(name==='settingsClose'&&args.length===1&&snap?.id===args[0]){const old=a.settings;a.settings=null;if(!old.close())close();return;}
+   if(name==='settingsHint'&&args.length===3&&snap?.id===args[0])a.settings.hint(...args);
+   return;
+  }
+  if(name==='settings'&&args.length===0&&a.qaSettings&&qaInput()&&a.state.kind==='home'&&a.state.settingsEnabled===true){
+   let binding;try{binding=createSettingsBinding({accepted:true,owner,storage:mp.storage,lease:a.opened.lease,endpoint:a.opened.endpoint,generation:a.g,seq:a.seq});}catch(_){close();return;}
+   if(binding)a.settings=createQaSettingsInput({binding,lease:a.opened.lease,endpoint:a.opened.endpoint,arm:(request,confirm)=>nativeConfirm.arm(request,confirm),current:()=>valid(a)&&a.qaSettings&&qaInput(),now});
+   else close();return;
+  }
   const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
   if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
   if(args.length!==0)return;
-  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather'].includes(k)||name==='back'&&['list','error','weather'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true});}
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather'].includes(k)||name==='back'&&['list','error','weather'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true,...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
   if(name==='weather'&&k==='home'&&a.state.weatherEnabled===true){a.list=null;return show(a,{kind:'weather'});}
   if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
   if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
@@ -2908,6 +2923,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(!valid(a)){close();if(a.seq===0)report('load');return;}
   if(!owner.pulse()){close();return;}
   if(a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();report('timeout');return;}
+  if(a.settings&&!a.settings.pulse()){close();return;}
   refreshWorld(a);
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
@@ -2923,6 +2939,7 @@ const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.htm
 const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const {parse,parseWorld,token,validDraft}=require('./state-wire');
+const {parseSettings}=require('./settings-view');
 const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
 // Client RAGE entities use getHealth()/isDead(); the server-only .health
 // property is not an accepted substitute (raw GTA health differs).
@@ -2939,7 +2956,7 @@ function validAction(name,args){
   const max=name==='inspect'||name==='thread'?25:name==='contactRemove'?100:0;
   return max>0&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&args[0]<max;
 }
-function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now=Date.now}={}){
+function createPhoneClientOwner(mp,{clientUiAccepted,settingsAccepted=false,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now=Date.now}={}){
   if(clientUiAccepted!==true||!object(mp)||installed.has(mp)||typeof mp.browsers?.new!=='function'||typeof mp.gui?.cursor?.show!=='function'||
     typeof mp.game?.ui?.isPauseMenuActive!=='function'||[focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now].some(f=>typeof f!=='function'))
     throw TypeError('Missing accepted private phone client owner contract');
@@ -3042,7 +3059,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
         const s=parse(args[1]);if(!s)throw Error('Invalid CEF state');
         if(s.seq<=a.seq)return false;
         if(s.seq!==a.seq+1)throw Error('Missing CEF state');
-        a.seq=s.seq;a.sentSeq=null;
+        a.seq=s.seq;a.kind=s.kind;a.settingsEnabled=s.kind==='home'&&s.settingsEnabled===true;a.settings=null;a.sentSeq=null;
       }else if(event===NS+'world'){
         if(args.length!==2||!a.generation||args[0]!==a.generation||a.seq<1||!parseWorld(args[1]))return false;
       }else return false;
@@ -3064,10 +3081,26 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
       return check(a);
     }catch(_){retire(a);return false;}
   }
+  // No global event supplies this exact native lease/browser capability.
+  function openSettingsChannel(lease,b,g,seq){
+    const a=exact(lease,b);if(settingsAccepted!==true||!a||!a.dom||a.generation!==g||a.seq!==seq||a.kind!=='home'||a.settingsEnabled!==true||a.settings||!check(a))return null;
+    const c={id:(a.settingsCount||0)+1,seq:0};a.settingsCount=c.id;a.settings=c;
+    function current(){return active===a&&a.settings===c&&a.generation===g&&a.seq===seq&&a.kind==='home'&&a.settingsEnabled===true&&check(a);}
+    function present(raw){
+      if(!current())return false;
+      const v=parseSettings(raw);if(!v||v.seq!==c.seq+1)return false;c.seq=v.seq;
+      try{b.call(NS+'settingsFrame',g,seq,c.id,raw);return current();}catch(_){retire(a);return false;}
+    }
+    function close(){
+      if(!current())return false;a.settings=null;
+      try{b.call(NS+'settingsClose',g,seq,c.id);return check(a);}catch(_){retire(a);return false;}
+    }
+    return Object.freeze({id:c.id,current,present,close});
+  }
   function pulse(){const a=active;return !!a&&progress(a);}
   function close(lease,b,...extra){const a=exact(lease,b);return !extra.length&&!!a&&retire(a);}
   function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
-  return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,pulse,close,dispose});
+  return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,openSettingsChannel,pulse,close,dispose});
 }
 module.exports={createPhoneClientOwner,isLocalPlayerAlive};
   };
@@ -3091,7 +3124,7 @@ function validDraft(v){
  function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','weather','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
    if(s.kind==='list'){if(Object.keys(s).sort().join(',')!=='hasMore,kind,remainingMs,seq,vehicles'||!Array.isArray(s.vehicles)||s.vehicles.length>25||!s.vehicles.every(validVehicle)||typeof s.hasMore!=='boolean')return null;}
    else if(s.kind==='detail'||['routePending','routeUnknown'].includes(s.kind)){if(Object.keys(s).sort().join(',')!=='kind,remainingMs,seq,vehicle'||!(validVehicle(s.vehicle)||s.kind!=='detail'&&s.vehicle===null))return null;}
-   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[])].sort().join(',')))return null;}
+   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[]),...(s.settingsEnabled===true?['settingsEnabled']:[])].sort().join(',')))return null;}
    else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
      if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
      if(s.kind==='contactConfirm'&&(!exact(s,'contacts,kind,nickname,operation,remainingMs,seq')||!validName(s.nickname)||!['add','remove'].includes(s.operation)))return null;
@@ -3122,6 +3155,213 @@ function validDraft(v){
  else window.regalPhoneStateWire=api;
 })();
   };
+  factories["./regal/phone/settings-view.js"]=function(module,exports,require){
+'use strict';
+// Render-only, uninstalled component. Neither an event handler nor a writer.
+(function(){
+ const {brightnessCss}=typeof module==='object'&&module.exports?require('./settings-contract'):window.regalPhoneBrightness;
+ const ownedPanels=new WeakSet();
+ const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ function parseSettings(raw){
+  if(typeof raw!=='string'||raw.length>128)return null;
+  try{
+   const v=JSON.parse(raw);if(!object(v)||!Number.isSafeInteger(v.seq)||v.seq<1)return null;
+   const known=v.kind==='ready'||v.kind==='pending';
+   if(!known&&!['unknown','unavailable'].includes(v.kind))return null;
+   if(Object.keys(v).sort().join(',')!==(known?'brightness,kind,seq':'kind,seq'))return null;
+   if(known&&brightnessCss(v.brightness)===null)return null;
+   return v;
+  }catch(_){return null;}
+ }
+ const copy=Object.freeze({
+  ready:['Только экран телефона','Для всех персонажей на этом устройстве'],
+  pending:['Сохранение…','Не меняйте значение до завершения.'],
+  unknown:['Не удалось подтвердить настройку','Текущее значение неизвестно.'],
+  unavailable:['Яркость недоступна','Сохранение ещё не подключено.']
+ });
+ function createSettingsView({accepted,current,document,lease}={}){
+  if(accepted!==true||typeof current!=='function'||!object(lease)||typeof document?.getElementById!=='function')return null;
+  const $=id=>document.getElementById(id);
+  const panel=$('settings-app'),value=$('settings-value'),track=$('settings-track'),fill=$('settings-fill'),ready=$('settings-ready-thumb'),pending=$('settings-pending-thumb'),status=$('settings-status'),detail=$('settings-detail'),back=$('settings-back');
+  if([panel,value,track,fill,ready,pending,status,detail,back].some(x=>!x)||ownedPanels.has(panel))return null;
+  ownedPanels.add(panel);
+  let retired=false,seq=0;
+  function valid(){try{return !retired&&current(lease)===true;}catch(_){return false;}}
+  function clear(){
+   panel.hidden=true;value.textContent='—';track.style.setProperty('--settings-fill','0%');fill.hidden=true;ready.hidden=true;pending.hidden=true;
+   track.setAttribute('aria-valuetext','Значение неизвестно');track.removeAttribute?.('aria-valuenow');status.setAttribute('data-status','unavailable');status.textContent='Яркость недоступна';detail.textContent='Сохранение ещё не подключено.';back.disabled=true;
+  }
+  function retire(){if(retired)return false;retired=true;clear();ownedPanels.delete(panel);return true;}
+  clear();if(!valid()){retire();return null;}
+  function present(source,raw){
+   if(source!==lease||retired)return false;
+   if(!valid()){retire();return false;}
+   const v=parseSettings(raw);if(!v){retire();return false;}
+   if(v.seq<=seq)return false;
+   if(v.seq!==seq+1){retire();return false;}
+   seq=v.seq;const known='brightness' in v,percent=known?(v.brightness-50)*2:0;
+   value.textContent=known?v.brightness+'%':'—';track.style.setProperty('--settings-fill',percent+'%');
+   track.setAttribute('data-status',v.kind);track.setAttribute('aria-valuetext',known?v.brightness+'%'+(v.kind==='pending'?', результат ожидается':''):'Значение неизвестно');
+   if(known)track.setAttribute('aria-valuenow',String(v.brightness));else track.removeAttribute?.('aria-valuenow');
+   fill.hidden=!known;ready.hidden=v.kind!=='ready';pending.hidden=v.kind!=='pending';status.setAttribute('data-status',v.kind);status.textContent=copy[v.kind][0];detail.textContent=copy[v.kind][1];
+   back.disabled=true;if(!valid()){retire();return false;}panel.hidden=false;return true;
+  }
+  function pulse(source){if(source!==lease||retired)return false;if(valid())return true;retire();return false;}
+  function close(source){return source===lease&&retire();}
+  return Object.freeze({present,pulse,close});
+ }
+ const api=Object.freeze({parseSettings,createSettingsView});
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else window.regalPhoneSettingsView=api;
+})();
+  };
+  factories["./regal/phone/settings-contract.js"]=function(module,exports,require){
+'use strict';
+(function(){
+// Uninstalled, proposed local appearance contract. No remotes/CEF registration.
+// RAGE storage is local to the server endpoint, not an authenticated character.
+// https://wiki.rage.mp/wiki/Storage.data
+// https://wiki.rage.mp/wiki/Storage.flush%28%29
+const KEY='regalPhoneAppearanceV1';
+const validBrightness=v=>Number.isInteger(v)&&v>=50&&v<=100;
+const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const own=(v,k)=>Object.prototype.hasOwnProperty.call(v,k);
+const unavailable=()=>({status:'unavailable'});
+const unknown=()=>({status:'unknown'});
+function brightnessCss(v){return validBrightness(v)?'brightness('+v/100+')':null;}
+function decode(raw){
+ if(!object(raw)||Object.keys(raw).sort().join(',')!=='brightness,version'||raw.version!==1||!validBrightness(raw.brightness))return null;
+ return {status:'known',brightness:raw.brightness};
+}
+function createBrightnessPreference(storage,current){
+ let uncertain=false;
+ function allowed(){try{return typeof current==='function'&&current()===true;}catch(_){return false;}}
+ function snapshot(){
+  if(!allowed())return null;
+  try{
+   if(typeof storage?.flush!=='function')return null;
+   const data=storage.data;if(!object(data))return null;
+   const value=own(data,KEY)?decode(data[KEY]):{status:'default',brightness:100};
+   return value&&allowed()&&storage.data===data?{data,value}:null;
+  }catch(_){return null;}
+ }
+ function read(){
+  if(!allowed())return unavailable();
+  if(uncertain)return unknown();
+  return snapshot()?.value||unavailable();
+ }
+ function save(v){
+  if(!allowed()||!validBrightness(v))return unavailable();
+  if(uncertain)return unknown();
+  const s=snapshot();if(!s)return unavailable();
+  if(s.value.brightness===v)return {status:'unchanged',brightness:v};
+  try{
+   if(!allowed()||storage.data!==s.data)return unavailable();
+   // No character IDs, account IDs or unrelated preferences are persisted.
+   s.data[KEY]={version:1,brightness:v};
+   const observed=snapshot();
+   if(!observed||observed.data!==s.data||observed.value.status!=='known'||observed.value.brightness!==v){uncertain=true;return unknown();}
+   storage.flush();
+   const after=snapshot();
+   if(!after||after.data!==s.data||after.value.status!=='known'||after.value.brightness!==v){uncertain=true;return unknown();}
+   // RAGE documents flush, but no durable acknowledgement. Do not claim saved-on-disk.
+   return {status:'requested',brightness:v};
+  }catch(_){uncertain=true;return unknown();}
+ }
+ return Object.freeze({read,save});
+}
+if(typeof module==='object'&&module.exports)module.exports={createBrightnessPreference,brightnessCss};
+else window.regalPhoneBrightness=Object.freeze({brightnessCss});
+})();
+  };
+  factories["./regal/phone/settings-binding.js"]=function(module,exports,require){
+'use strict';
+// Closed native-only adapter. Never register as a raw mp.trigger/remote handler.
+const {createBrightnessPreference,brightnessCss}=require('./settings-contract');
+function createSettingsBinding({accepted,owner,storage,lease,endpoint,generation,seq}={}){
+ if(accepted!==true||typeof owner?.openSettingsChannel!=='function')return null;
+ const channel=owner.openSettingsChannel(lease,endpoint,generation,seq);if(!channel)return null;
+ let revision=0,kind=null,busy=false,closed=false;
+ const current=()=>!closed&&channel.current();
+ const pref=createBrightnessPreference(storage,current);
+ function emit(next,brightness){
+  if(!current())return false;
+  const raw=JSON.stringify({kind:next,seq:revision+1,...(brightness===undefined?{}:{brightness})});
+  if(!channel.present(raw)){closed=true;return false;}
+  revision++;kind=next;return true;
+ }
+ function showObservation(r){
+  if(r.status==='known'||r.status==='default')return emit('ready',r.brightness);
+  return emit(r.status==='unknown'?'unknown':'unavailable');
+ }
+ if(!showObservation(pref.read())){channel.close();return null;}
+ function exact(source,b){return !closed&&source===lease&&b===endpoint&&current();}
+ function change(source,b,s,v){
+  if(!exact(source,b)||kind!=='ready'||s!==revision||busy||brightnessCss(v)===null)return false;
+  busy=true;
+  try{
+   // Pending is only the requested value, never proof of application or durable save.
+   if(!emit('pending',v)||!current())return false;
+   const result=pref.save(v);
+   if(!current())return {status:'unknown'};
+   if(result.status==='requested'||result.status==='unchanged'){
+    const observed=pref.read();
+    if((observed.status==='known'||observed.status==='default')&&observed.brightness===v&&emit('ready',v))return {status:'observed',brightness:v};
+   }
+   emit('unknown');return {status:'unknown'};
+  }catch(_){if(current())emit('unknown');return {status:'unknown'};}
+  finally{busy=false;}
+ }
+ function close(source,b){if(!exact(source,b)||busy)return false;closed=true;return channel.close();}
+ return Object.freeze({change,close,pulse:(source,b)=>exact(source,b),snapshot:(source,b)=>exact(source,b)?Object.freeze({id:channel.id,seq:revision,kind}):null});
+}
+module.exports={createSettingsBinding};
+  };
+  factories["./regal/phone/settings-qa-input.js"]=function(module,exports,require){
+'use strict';
+// No native key registration here. The accepted injected adapter must show
+// the exact proposed brightness and call confirm only on explicit native input.
+const {brightnessCss}=require('./settings-contract');
+function createQaSettingsInput({binding,lease,endpoint,arm,current,now=Date.now}){
+ let ticket=null,disposed=false,last=-Infinity,lastClock=-Infinity,settling=false;
+ function allowed(){try{return !disposed&&current()===true&&binding.pulse(lease,endpoint);}catch(_){return false;}}
+ function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<0||t<lastClock)return null;lastClock=t;return t;}catch(_){return null;}}
+ function release(fn){const prior=settling;settling=true;try{fn?.();return true;}catch(_){return false;}finally{settling=prior;}}
+ function cancel(){const old=ticket;ticket=null;return release(old?.release);}
+ function inTime(t){const n=time();return n!==null&&n>=t.at&&n-t.at<5000;}
+ function fresh(t){return allowed()&&inTime(t);}
+ function pulse(){if(ticket&&!fresh(ticket))cancel();return allowed();}
+ function hint(id,seq,brightness){
+  if(settling||!pulse()||ticket||brightnessCss(brightness)===null)return false;
+  const s=binding.snapshot(lease,endpoint),at=time();
+  if(!s||s.id!==id||s.seq!==seq||s.kind!=='ready'||at===null||at-last<250)return false;
+  last=at;const t={id,seq,brightness,at,release:null};ticket=t;
+  function confirm(){
+   if(settling||ticket!==t||typeof t.release!=='function')return false;
+   settling=true;
+   try{
+    if(!fresh(t)){cancel();return false;}
+    // Consume before arbitrary release code; no new hint or confirmation can
+    // run until release, current scope and exact post-release snapshot settle.
+    if(!cancel()||!allowed())return false;
+    const state=binding.snapshot(lease,endpoint);
+    if(!state||state.id!==id||state.seq!==seq||state.kind!=='ready'||!allowed()||!inTime(t))return false;
+    return binding.change(lease,endpoint,seq,brightness);
+   }catch(_){return false;}finally{settling=false;}
+  }
+  try{
+   const unarm=arm(Object.freeze({brightness,expiresMs:5000}),confirm);
+   if(typeof unarm!=='function'){cancel();return false;}
+   if(ticket!==t||!fresh(t)){cancel();release(unarm);return false;}
+   t.release=unarm;return true;
+  }catch(_){cancel();return false;}
+ }
+ function close(){if(disposed)return false;disposed=true;cancel();return binding.close(lease,endpoint);}
+ function dispose(){disposed=true;cancel();}
+ return Object.freeze({hint,pulse,close,dispose,snapshot:()=>allowed()?binding.snapshot(lease,endpoint):null});
+}
+module.exports={createQaSettingsInput};
+  };
   factories["./regal/backpack-item-model.js"]=function(module,exports,require){
 'use strict';
 // This is a native GTA V Legacy model reference, not a copied asset or a
@@ -3139,7 +3379,7 @@ const FIELD_BACKPACK=Object.freeze({
 module.exports={FIELD_BACKPACK};
   };
   function load(id){
-    if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';
+    if(id==='./native-client'||id==='./state-wire'||id==='./settings-view'||id==='./settings-contract'||id==='./settings-binding'||id==='./settings-qa-input')id='./regal/phone/'+id.slice(2)+'.js';
     if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';
     if(id==='../hud-telemetry')id='./regal/hud-telemetry.js';
     if(id==='./inventory/ground-preview-wire')id='./regal/inventory/ground-preview-wire.js';

@@ -6,6 +6,7 @@ const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.htm
 const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const {parse,parseWorld,token,validDraft}=require('./state-wire');
+const {parseSettings}=require('./settings-view');
 const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
 // Client RAGE entities use getHealth()/isDead(); the server-only .health
 // property is not an accepted substitute (raw GTA health differs).
@@ -22,7 +23,7 @@ function validAction(name,args){
   const max=name==='inspect'||name==='thread'?25:name==='contactRemove'?100:0;
   return max>0&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&args[0]<max;
 }
-function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now=Date.now}={}){
+function createPhoneClientOwner(mp,{clientUiAccepted,settingsAccepted=false,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now=Date.now}={}){
   if(clientUiAccepted!==true||!object(mp)||installed.has(mp)||typeof mp.browsers?.new!=='function'||typeof mp.gui?.cursor?.show!=='function'||
     typeof mp.game?.ui?.isPauseMenuActive!=='function'||[focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now].some(f=>typeof f!=='function'))
     throw TypeError('Missing accepted private phone client owner contract');
@@ -125,7 +126,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
         const s=parse(args[1]);if(!s)throw Error('Invalid CEF state');
         if(s.seq<=a.seq)return false;
         if(s.seq!==a.seq+1)throw Error('Missing CEF state');
-        a.seq=s.seq;a.sentSeq=null;
+        a.seq=s.seq;a.kind=s.kind;a.settingsEnabled=s.kind==='home'&&s.settingsEnabled===true;a.settings=null;a.sentSeq=null;
       }else if(event===NS+'world'){
         if(args.length!==2||!a.generation||args[0]!==a.generation||a.seq<1||!parseWorld(args[1]))return false;
       }else return false;
@@ -147,9 +148,25 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
       return check(a);
     }catch(_){retire(a);return false;}
   }
+  // No global event supplies this exact native lease/browser capability.
+  function openSettingsChannel(lease,b,g,seq){
+    const a=exact(lease,b);if(settingsAccepted!==true||!a||!a.dom||a.generation!==g||a.seq!==seq||a.kind!=='home'||a.settingsEnabled!==true||a.settings||!check(a))return null;
+    const c={id:(a.settingsCount||0)+1,seq:0};a.settingsCount=c.id;a.settings=c;
+    function current(){return active===a&&a.settings===c&&a.generation===g&&a.seq===seq&&a.kind==='home'&&a.settingsEnabled===true&&check(a);}
+    function present(raw){
+      if(!current())return false;
+      const v=parseSettings(raw);if(!v||v.seq!==c.seq+1)return false;c.seq=v.seq;
+      try{b.call(NS+'settingsFrame',g,seq,c.id,raw);return current();}catch(_){retire(a);return false;}
+    }
+    function close(){
+      if(!current())return false;a.settings=null;
+      try{b.call(NS+'settingsClose',g,seq,c.id);return check(a);}catch(_){retire(a);return false;}
+    }
+    return Object.freeze({id:c.id,current,present,close});
+  }
   function pulse(){const a=active;return !!a&&progress(a);}
   function close(lease,b,...extra){const a=exact(lease,b);return !extra.length&&!!a&&retire(a);}
   function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
-  return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,pulse,close,dispose});
+  return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,openSettingsChannel,pulse,close,dispose});
 }
 module.exports={createPhoneClientOwner,isLocalPlayerAlive};

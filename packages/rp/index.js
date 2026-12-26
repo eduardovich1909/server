@@ -113,13 +113,16 @@ const backpackVisualFlag=backpackEnabled?process.env.REGAL_BACKPACK_VISUAL_ENABL
 const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined || backpackVisualFlag==='1');
 // The separate QA runtime never inherits ordinary feature flags. Only a
 // wrapper-identified, explicit profile may opt in to these existing systems.
-let qaCash=null,qaPhone=null,qaGround=null;
+let qaCash=null,qaPhone=null,qaGround=null,qaGroundPreview=null;
 if(qaUrl)try{
   const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
   const qa=require('./qa/features');
-  qaCash=qa.options(process.env,config,'cash');qaPhone=qa.options(process.env,config,'phone');qaGround=qa.options(process.env,config,'ground');
+  qaCash=qa.options(process.env,config,'cash');qaPhone=qa.options(process.env,config,'phone');qaGround=qa.options(process.env,config,'ground');qaGroundPreview=qa.options(process.env,config,'groundPreview');
 }catch(_){ /* Unsupported QA remains disabled; ordinary settings do not substitute. */ }
 const groundEnabled=inventoryEnabled && (qaUrl?Boolean(qaGround):process.env.REGAL_GROUND_ENABLED==='1');
+// Preview is QA-only, never combines with the ground transfer adapter.
+const groundPreviewEnabled=inventoryEnabled&&!groundEnabled&&Boolean(qaGroundPreview)&&
+  typeof mp.players?.exists==='function'&&typeof mp.players?.at==='function';
 const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
 const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
 const jobsRequested=accountsEnabled && process.env.REGAL_DELIVERY_OFFICE_ENABLED==='1';
@@ -200,7 +203,7 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const route=courier.options(process.env,config);
         if(!route)throw new Error('Courier not configured');
-        courierView=courier.install(mp,{route,getStore,getContext:selectedContext});
+        courierView=courier.install(mp,{route,getStore,getIdentity:flow.selectedIdentity});
       } catch(_) {
         console.warn('[Regal] Доставка отключена: нужна локальная тестовая конфигурация и настроенный маршрут.');
       }
@@ -275,7 +278,7 @@ if(testUrl) {
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
-        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,allowGround:groundEnabled,getIdentity:flow.selectedIdentity,canGround:(p,c)=>!qaUrl||qaGround?.allows(c?.owner)===true,
+        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,allowGround:groundEnabled,allowGroundPreview:groundPreviewEnabled,canGroundPreview:(p,c)=>qaGroundPreview?.allows(c?.owner)===true,getIdentity:flow.selectedIdentity,canGround:(p,c)=>!qaUrl||qaGround?.allows(c?.owner)===true,
         onBackpack:(p,id,next)=>backpackLook?.observe(p,id,next),
         onThirst:(p,id,next)=>{
           const hydration=hudPlayers.get(p)?.hydration;

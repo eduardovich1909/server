@@ -4,6 +4,54 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 155,
+      "mainSha": "a0b0e625059b9895c62966e12b381d172357474e",
+      "prSha": "b9c088d55580bd3948594e572fe54a007f9e8af3",
+      "mergedAt": "2026-12-26T13:32:22Z",
+      "title": "Закрытое окружение, настройки телефона и доступность Fleeca",
+      "changes": [
+        "Подготовлен отдельный просмотр собственных ближайших предметов без выдачи идентификаторов, подбора и выброса. Истинно пустой список и недоступность различаются.",
+        "Подготовлены контракт яркости экрана телефона и выключенный интерфейс с состояниями ожидания и неизвестного результата.",
+        "Подготовлено отдельное чтение доступности отделения Fleeca с кратким сроком действия. Новые режимы не активированы."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "b9c088d55580bd3948594e572fe54a007f9e8af3",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51954095796",
+            "browser": "51954095756"
+          }
+        },
+        "push": {
+          "sha": "a0b0e625059b9895c62966e12b381d172357474e",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51954884782",
+            "browser": "51954884722"
+          }
+        },
+        "localTests": {
+          "passed": 1049,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 154,
       "mainSha": "e97395e4b1933a8117d95fcacf2754efa8fe5aff",
       "prSha": "ef0bd7fe3493505b9274b29d05cd2a67a596c890",

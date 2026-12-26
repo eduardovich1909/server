@@ -74,10 +74,12 @@ async function startDelivery(c,input,route,current){
 }
 async function finishDelivery(c,input,current){
   if(!valid(input)||typeof current!=='function')return {code:'invalid'};
-  return c.tx(async t=>{
+  const revoked=new Error('Courier payout position revoked');
+  try{return await c.tx(async t=>{
     if(!await lockCharacter(t,input))return {code:'denied'};
     const row=await byId(t,input.jobId);
     if(!row||row.characterId!==input.characterId||row.shiftId)return {code:'denied'};
+    // Historical receipt recovery remains a read, independent of position.
     if(row.state==='paid')return {code:'replayed',receipt:receipt(row)};
     if(row.state==='expired'||row.age>=row.maxSeconds){
       if(row.state==='active')await t.query("UPDATE regal_courier_jobs SET state='expired' WHERE job_id=$1",[input.jobId]);
@@ -85,10 +87,23 @@ async function finishDelivery(c,input,current){
     }
     if(!at(current,row.destination))return {code:'position'};
     if(row.age<row.minSeconds)return {code:'tooSoon'};
-    const paid=await applyInTransaction(t,{owner:input.owner,characterId:input.characterId,operationKey:'courier:'+input.jobId,source:'job:courier',delta:row.reward});
+    function check(){if(!at(current,row.destination))throw revoked;}
+    const guarded={query:async(...args)=>{
+      check();const result=await t.query(...args);check();return result;
+    }};
+    check();
+    const paid=await applyInTransaction(guarded,{owner:input.owner,characterId:input.characterId,operationKey:'courier:'+input.jobId,source:'job:courier',delta:row.reward});
+    check();
     if(paid.code!=='applied')return {code:paid.code==='overflow'?'overflow':'conflict'};
-    await t.query("UPDATE regal_courier_jobs SET state='paid',balance_after=$2::bigint WHERE job_id=$1",[input.jobId,paid.receipt.balanceAfter]);
+    await guarded.query("UPDATE regal_courier_jobs SET state='paid',balance_after=$2::bigint WHERE job_id=$1",[input.jobId,paid.receipt.balanceAfter]);
+    check(); // Last synchronous guard at transaction callback / COMMIT boundary.
     return {code:'paid',receipt:receipt({...row,balanceAfter:paid.receipt.balanceAfter})};
-  });
+  });}catch(err){
+    if(err===revoked)return {code:'position'};
+    // Unknown commit/transport outcome is not a definitive refusal; the
+    // existing exact paid receipt may be recovered by the trusted session.
+    throw err;
+  }
 }
+
 module.exports={prepareCourier,activeDelivery,startDelivery,finishDelivery,validRoute};

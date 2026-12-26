@@ -22,6 +22,16 @@ with sync_playwright() as pw:
   assert all(b and b['x']>=0 and b['y']>=0 and b['x']+b['width']<=width+1 and b['y']+b['height']<=height+1 for b in boxes), boxes
   assert boxes[0]['x']==boxes[1]['x'] and boxes[0]['y']+boxes[0]['height']<boxes[1]['y']
   assert boxes[2]['x']-(boxes[0]['x']+boxes[0]['width'])>width*.25
+  def close_gap():
+   personal=p.locator('.inventory').bounding_box()
+   close=p.locator('.close').bounding_box()
+   gap=close['y']-personal['y']-personal['height']
+   assert gap>=8*min(1,height/1080,width/960),(width,height,personal,close,gap)
+   assert close['y']+close['height']<=height+1,close
+  close_gap()
+  p.locator('#slots .slot').first.click()
+  close_gap()
+  p.evaluate("state=>handlers['regal:inventoryUI:state'](JSON.stringify(state))",snapshot)
   assert p.locator('#ground-slots .slot').count()==30
   if width==1920:
    p.evaluate('document.documentElement.style.background = "linear-gradient(to bottom,#565a61,#77756e 58%,#3e3a34)"')

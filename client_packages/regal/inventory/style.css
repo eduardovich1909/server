@@ -151,7 +151,8 @@ footer{justify-content:flex-start;gap:8px;align-items:baseline;border-top:1px so
 .has-ground .inventory-body{display:block}
 .has-ground .brand,.has-ground .capacity span,.has-ground .bag-heading .item-glyph,
 .has-ground .detail .portrait,.has-ground .detail .eyebrow,.has-ground .slot .index{display:none}
-.has-ground .masthead{position:fixed;right:var(--safe-edge);bottom:4.5vh;margin:0;pointer-events:auto;z-index:1}
+/* Keep ESC under the actual personal panel, including selected-item feedback. */
+.has-ground .masthead{position:absolute;right:0;top:calc(100% + 12 * var(--u));bottom:auto;margin:0;pointer-events:auto;z-index:1}
 .has-ground .close{background:#1011179e;border-color:#ffffff30}
 .has-ground :is(.heading,.bag-heading,.ground-heading){
   display:flex;align-items:center;justify-content:space-between;gap:4px;

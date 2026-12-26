@@ -27,10 +27,21 @@ function options(env,config){
     return normalizeRoute(JSON.parse(raw));
   }catch(_){return null;}
 }
-function install(mp,{route:configured,getStore,getContext,now=Date.now,prepare=prepareCourier}){
+function install(mp,{route:configured,getStore,getIdentity,now=Date.now,prepare=prepareCourier}){
   const route=normalizeRoute(configured);
-  if(!route)throw new TypeError('Invalid courier route');
-  const requests=new WeakMap();
+  if(!route||typeof getIdentity!=='function'||typeof mp?.players?.at!=='function'||typeof mp.players.exists!=='function')throw new TypeError('Invalid courier route or native identity');
+  const requests=new WeakMap(),retired=new WeakSet();
+  function selected(p,nativeId){
+    try{
+      if(!p||retired.has(p)||!Number.isSafeInteger(nativeId)||nativeId<0||p.id!==nativeId||
+        mp.players.at(nativeId)!==p||mp.players.exists(p)!==true||!Number.isFinite(p.health)||p.health<=0)return null;
+      const i=getIdentity(p);
+      return i&&typeof i.owner==='string'&&i.owner.length>=1&&i.owner.length<=128&&
+        typeof i.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(i.characterId)&&!/[\r\n]/.test(i.characterId)&&Number(i.characterId)<=2147483647&&
+        p.id===nativeId&&mp.players.at(nativeId)===p&&mp.players.exists(p)===true?i:null;
+    }catch(_){return null;}
+  }
+  function nativeId(p){try{return p?.id;}catch(_){return null;}}
   let initialization;
   function connection(){
     if(!initialization){
@@ -49,17 +60,18 @@ function install(mp,{route:configured,getStore,getContext,now=Date.now,prepare=p
     if(typeof requestId!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(requestId)||
       (action==='finish'&&(typeof jobId!=='string'||!/^[0-9a-f]{32}$/.test(jobId))))return;
     if(action==='start'&&!atPickup(p))return;
-    const ctx=getContext(p);
+    const id=nativeId(p),ctx=selected(p,id);
     if(!ctx)return;
     const time=now(),prev=requests.get(p);
     if(prev&&(prev.busy||time-prev.time<INTERVAL))return;
-    const session={busy:true,time};
+    const session={busy:true,time,revoked:false};
     const identity={owner:ctx.owner,characterId:ctx.characterId};
     requests.set(p,session);
     const current=()=>{
-      if(requests.get(p)!==session)return null;
-      const c=getContext(p);
-      return c&&c.owner===identity.owner&&c.characterId===identity.characterId?p:null;
+      if(session.revoked||requests.get(p)!==session)return null;
+      const c=selected(p,id);
+      if(!c||c!==ctx||c.owner!==identity.owner||c.characterId!==identity.characterId){session.revoked=true;return null;}
+      return p;
     };
     let result={code:'unavailable'};
     try{
@@ -92,11 +104,12 @@ function install(mp,{route:configured,getStore,getContext,now=Date.now,prepare=p
   function announce(p){
     // Called only by the authenticated character spawn path. The client asks
     // for sync after character selection; no database read before that.
-    try{p.call(NS+'available',[]);}catch(_){}
+    if(selected(p,nativeId(p)))try{p.call(NS+'available',[]);}catch(_){}
   }
   for(const action of ['sync','start','finish'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
-  mp.events.add('playerQuit',p=>requests.delete(p));
-  function directory(p){try{return getContext(p)&&Number.isFinite(p.health)&&p.health>0&&p.dimension===route.pickup.dimension?{id:'trial-courier',pickup:point(route.pickup)}:null;}catch(_){return null;}}
+  mp.events.add('playerQuit',p=>{retired.add(p);requests.delete(p);});
+  for(const event of ['playerDeath','playerSpawn','playerStartEnterVehicle','playerStartExitVehicle','playerEnterVehicle','playerExitVehicle'])mp.events.add(event,p=>requests.delete(p));
+  function directory(p){try{return selected(p,nativeId(p))&&p.dimension===route.pickup.dimension?{id:'trial-courier',pickup:point(route.pickup)}:null;}catch(_){return null;}}
   return {announce,directory};
 }
 module.exports={options,install};

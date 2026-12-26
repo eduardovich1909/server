@@ -14,7 +14,7 @@ function ordinaryEnabled(env,config){
  try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return true;}catch(_){return false;}
 }
 function enabled(env,config){return ordinaryEnabled(env,config)||!!qaOptions(env,config,'phone');}
-function install(mp,{env,config,getStore,getIdentity,now=Date.now}){
+function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,now=Date.now}){
  const qa=qaOptions(env,config,'phone');
  if(!qa&&!ordinaryEnabled(env,config))return null;
  if(typeof getStore!=='function'||typeof getIdentity!=='function')throw TypeError('Invalid phone preview contract');
@@ -54,7 +54,7 @@ function install(mp,{env,config,getStore,getIdentity,now=Date.now}){
   lastOpen.set(p,t);
   const {scope,reason}=selected(p);if(!scope){if(!qa)reply(p,'opened',[args[0],'',reason]);return;}
   try{const s={scope,readScope:qa?Object.freeze({owner:scope.owner,characterId:scope.characterId}):scope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
-   sessions.set(p,s);reply(p,'opened',[args[0],s.token]);
+   sessions.set(p,s);reply(p,'opened',[args[0],s.token,...(qa&&settingsQaAccepted===true?['qa-settings-v1']:[])]);
   }catch(_){reply(p,'opened',[args[0],'','unavailable']);}
  }
  async function read(p,...args){
