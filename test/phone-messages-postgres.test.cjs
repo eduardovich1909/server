@@ -125,13 +125,20 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
     const reconnect=connect(url,conf);
     try{const f=(await reconnect.store()).connection;await durable.prepareMessageIntents(f);
       const restored=durable.createMessageIntents(f),scope={...a,recipientPhoneId:id(2),source:'thread'};
+      await Promise.all([durable.prepareMessageDiscovery(f),durable.prepareMessageDiscovery(e)]);
+      const observed=await restored.discover(a,eligible);assert.equal(observed.code,'discovered');assert.equal(observed.pending,false);assert.equal(observed.nickname,'Борис Денисов');
+      assert.deepEqual(await restored.recoverDiscovered(alt,observed.row,eligible),{code:'denied'});
       const exact=await restored.recover(scope,eligible);assert.equal(exact.code,'settled');assert.equal(exact.text,winning.text);assert.equal(exact.historical,true);
       assert.deepEqual(exact.receipt,await m.readMessageReceipt(f,winning));
       assert.equal((await m.listHistory(f,b,id(1))).messages.filter(m=>m.text===winning.text).length,1);
       assert.equal((await restored.recover({...scope,owner:'bob'},eligible)).code,'unavailable');
       const lostReservation={query:(...args)=>f.query(...args),tx:async fn=>{await f.tx(fn);throw Error('lost reservation COMMIT');}};
       assert.deepEqual(await durable.createMessageIntents(lostReservation).reserve(terms(152,'Unsent'),eligible),{code:'unknown'});
-      assert.deepEqual(await restored.recover(scope,eligible),{code:'unknown',text:'Unsent'});
+      assert.deepEqual(await restored.recover(scope,eligible),{code:'unknown',text:'Unsent'});      const pending=await restored.discover(a,eligible);assert.equal(pending.code,'discovered');assert.equal(pending.pending,true);
+      assert.deepEqual(await restored.recoverDiscovered(a,pending.row,eligible),{code:'unknown',text:'Unsent'});
+      const exactObserved=await restored.recoverDiscovered(a,observed.row,eligible);assert.equal(exactObserved.code,'settled');assert.equal(exactObserved.text,winning.text);assert.deepEqual(exactObserved.receipt,exact.receipt);
+      assert.deepEqual(await durable.createMessageIntents(e).recoverDiscovered(a,pending.row,eligible),{code:'denied'});
+
       assert.equal((await restored.reserve(terms(153,'Blocked'),eligible)).code,'recoveryRequired');
       assert.equal(await m.readMessageReceipt(f,terms(152,'Unsent')),null);
       await assert.rejects(f.query("UPDATE regal_phone_message_intents SET body='changed' WHERE operation_key=$1",[key(152)]));

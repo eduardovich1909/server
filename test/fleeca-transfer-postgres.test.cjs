@@ -126,6 +126,35 @@ test('real PostgreSQL Fleeca transfers: opposite locks, duplicate and disjoint g
           b.transfer(fresh.connection,q(sender,recipient,'renewed-duplicate','2','1'),renewed)]);
         assert.deepEqual(trackedNew.map(v=>v.code).sort(),['applied','replayed']);
         assert.equal((await b.readManagedTransferUsage(fresh.connection,sender,renewed)).trackedPrincipal,'2');
+        const request={...q(sender,recipient,'guarded-transfer','3','1'),senderAccountNumber:sender.number};
+        const beforeSender=(await b.readAccount(fresh.connection,sender)).balance,
+          beforeRecipient=(await b.readAccount(fresh.connection,recipient)).balance;
+        let live=true,mode='rollback';
+        const guardedDb={tx:async fn=>{
+          const result=await fresh.connection.tx(t=>fn({query:async(sql,args)=>{
+            const row=await t.query(sql,args);
+            if(mode==='rollback'&&sql.startsWith('INSERT INTO regal_bank_transfer_usage_marks'))live=false;
+            return row;
+          }}));
+          if(mode==='commit')throw Error('fixture lost COMMIT response');
+          return result;
+        }};
+        assert.deepEqual(await b.transferAt(guardedDb,request,()=>live,renewed),{code:'denied'});
+        assert.equal(await b.readTransferReceipt(z.connection,request,renewed),null);
+        assert.equal((await b.readAccount(z.connection,sender)).balance,beforeSender);
+        assert.equal((await b.readAccount(z.connection,recipient)).balance,beforeRecipient);
+        assert.equal((await b.readManagedTransferUsage(z.connection,sender,renewed)).trackedPrincipal,'2');
+        mode='commit';live=true;
+        assert.deepEqual(await b.transferAt(guardedDb,request,()=>live,renewed),{code:'unknown'});
+        const recovered=await b.readTransferReceiptAt(z.connection,request,()=>true,renewed);
+        assert.equal(recovered.code,'settled');assert.equal(recovered.receipt.debited,'4');
+        assert.equal(await b.readTransferReceipt(z.connection,{...request,owner:recipient.owner},renewed),null);
+        assert.equal(await b.readTransferReceipt(z.connection,request,{...renewed,observedTick:'51'}),null);
+        assert.deepEqual(await b.transferAt(z.connection,request,()=>true,renewed),{code:'replayed',receipt:recovered.receipt});
+        assert.equal((await b.readAccount(z.connection,sender)).balance,(BigInt(beforeSender)-4n).toString());
+        assert.equal((await b.readAccount(z.connection,recipient)).balance,(BigInt(beforeRecipient)+3n).toString());
+        assert.equal((await b.readManagedTransferUsage(z.connection,sender,renewed)).trackedPrincipal,'5');
+
         assert.deepEqual(await b.readManagedTransferUsage(fresh.connection,sender,managed),final);
         assert.equal((await b.closeManagedTransferUsage(z.connection,sender,{...renewed,observedTick:'60'})).code,'closed');
 

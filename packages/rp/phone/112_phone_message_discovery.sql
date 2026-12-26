@@ -1,0 +1,1 @@
+CREATE INDEX regal_phone_message_intent_sender_latest ON regal_phone_message_intents(sender_phone_id,owner_id,character_id,id DESC);

@@ -1,5 +1,14 @@
 # Regal RP: точка продолжения
 
+## 26.12 07:00: семнадцатая параллельная интеграция
+
+- **Fleeca**: закрытый `transferAt` поверх существующего двухстороннего ledger и managed usage, точный sender account/recipient/amount/explicit fee/tracking, проверка доверенного current вокруг каждого SQL и финального callback. Отзыв откатывает обе суммы/usage/receipt; неизвестный COMMIT проверяется точной исторической квитанцией отправителя, без повторного платежа. Долговременное pending intent и фактические тарифы/права/время не подключены. Далее durable original transfer intent, только с точной авторизацией.
+- **Транспорт**: приватный `withOwnedNativeLocation` и `createOwnedVehicleRoute` для одноразовой принятой серверной строки гаража, проверка владельца/модели/генерации/позиции/lease, ограничение 8s и max4. Незагруженный client-local waypoint confirmer использует фактические документированные RAGE getter APIs, проверяет точный x/y и измерение, не считает void setter подтверждением. Неизвестный результат не повторяется; сам GPS/доставка не активированы. Далее фактическая связка доверенного garage row/focus и принятого native transport, без сырого client ACK.
+- **Телефон**: migration 112 additive sender index, fresh selected-owner discovery prioritizes immutable pending row, revalidates original related source, exact recover/read-only positive receipt then actual history; opaque row and bounded lifecycle. Opt-in `durableMessages` + `messageRecoveryDiscovery`; existing presenter reuses approved unknown/check state, no replay/release/ACK, no new CEF source. Далее доверенный native focus и политика permanently unresolved; не выдумывать доставку/прочтение.
+- **Дизайн**: новых макетов не требовалось; Fleeca ожидает выбор. Предыдущая браузерная визуальная приёмка сохранена, presenter regression проверена профильными тестами; нативная GTA-приёмка не выполнена.
+
+Migration 112 only (110–111 unused). 766 local passed, 24 disposable PostgreSQL opt-in skips, 0 failures; exact syntax, bundle and diff checks green. Exact-head PostgreSQL/Node14 CI required before merge. No production activation, boot/flags/bundle change, public widget, live data or native GTA.
+
 ## 26.12 06:00: шестнадцатая параллельная интеграция
 
 - **Fleeca**: private owner paid-account one-statement portfolio, linked exact historical placement/return receipts, 25 immutable account/key rows, one-use scoped cursor. Held maturity only trusted stable explicit clock basis/source and monotonic sample after actual stored start; unknown if unverifiable, returned principal remains interest-unsettled, no payouts/card authority. Next actual bank terms/funding or verified independent bank mechanics.
