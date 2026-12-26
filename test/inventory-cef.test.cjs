@@ -152,3 +152,61 @@ test('a confirmed parcel route is temporarily disabled during refresh and remain
  p.refresh();ready(p,[],{version:'4'});assert.equal(p.nodes['parcel-overlay'].hidden,true);
  p.nodes['parcel-route'].events.click();assert.equal(p.sent.at(-1)[0],'regal:inventoryUI:parcelCancel');
 });
+
+test('actual personal drag denied by server uses move feedback, not water; next valid move saves',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),{Store,migrate}=require('../packages/rp/characters/store');
+ const backend=require('../packages/rp/inventory'),movement=require('../packages/rp/inventory/move');
+ const pg=new PGlite();t.after(()=>pg.close());const c={query:(...a)=>pg.query(...a),tx:fn=>pg.transaction(fn)};
+ await migrate(c);const store=new Store(c),owner='fixture-ui',character=await store.create(owner,'move-ui','Анна','Север');
+ await backend.migrateInventory(c);await movement.migrateMovement(c);
+ const water=require('../packages/rp/inventory/water');await water.migrateWater(c);await water.advanceThirst(c,owner,character.id);
+ await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES($1,1,'water',2)",[character.id]);
+ const pageUi=page(),events=new Map(),server=new Map(),requests=[];
+ let time=1000,uiOffset=0,remoteOffset=0,stateFrames=0;
+ const actor={id:1,health:100,call:(name,args)=>{if(name==='regal:inventory:state')stateFrames++;events.get(name)?.(...args);}};
+ const identity=Object.freeze({owner,characterId:character.id});
+ backend.install({players:{at:id=>id===actor.id?actor:null,exists:p=>p===actor},events:{add:(name,fn)=>server.set(name,fn)}},{
+   getContext:()=>identity,getIdentity:()=>identity,getStore:async()=>store,allowMove:true,allowDrink:true,now:()=>time
+ });
+ require('../client_packages/regal/inventory-client')({
+   events:{add:(name,fn)=>events.set(name,fn),callRemote:(...args)=>requests.push(args)},
+   gui:{cursor:{visible:false,show(){}}},browsers:{new:()=>({call(name,raw){
+     if(name==='regal:inventoryUI:state')pageUi.state(JSON.parse(raw));
+     else if(name==='regal:inventoryUI:refreshing')pageUi.refresh();
+   },destroy(){}})}
+ },()=>{},()=>false,()=>time);
+ t.after(()=>events.get('regal:inventoryUI:close')?.());
+ async function drain(){
+   while(uiOffset<pageUi.sent.length){const [name,...args]=pageUi.sent[uiOffset++];events.get(name)?.(...args);}
+   while(remoteOffset<requests.length){const [name,...args]=requests[remoteOffset++];await server.get(name)(actor,...args);}
+ }
+ server.get('regal:inventory:requestOpen')(actor);await drain();
+ assert.match(pageUi.nodes.slots.children[0].attrs['aria-label'],/Вода/);
+ const before=await movement.snapshot(c,owner,character.id);
+ // Client still has its last authoritative snapshot; the server observes
+ // loss of liveness and denies the otherwise valid drag request.
+ actor.health=0;time+=1000;action(pageUi,1,'dragstart');action(pageUi,2,'drop');await drain();
+ assert.deepEqual(await movement.snapshot(c,owner,character.id),before);
+ assert.equal(pageUi.nodes.status.textContent,'Перемещение недоступно.');
+ assert.match(pageUi.nodes.slots.children[0].attrs['aria-label'],/Вода/);
+ for(const health of [undefined,false]){
+  actor.health=health;time+=1000;action(pageUi,1,'dragstart');action(pageUi,2,'drop');await drain();
+  assert.equal(pageUi.nodes.status.textContent,'Перемещение недоступно.');
+  assert.deepEqual(await movement.snapshot(c,owner,character.id),before);
+ }
+ actor.health=0;time+=1000;action(pageUi,1,'click');pageUi.nodes.drink.events.click();await drain();
+ assert.equal(pageUi.nodes.status.textContent,'Сейчас нельзя выпить воду.');
+ assert.deepEqual(await movement.snapshot(c,owner,character.id),before);
+ assert.equal((await water.readThirst(c,owner,character.id)).thirst,99);
+ actor.health=100;time+=1000;action(pageUi,1,'dragstart');action(pageUi,2,'drop');await drain();
+ assert.equal((await movement.snapshot(c,owner,character.id)).items[0].slot,2);
+ assert.equal(pageUi.nodes.status.textContent,'');
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_inventory_moves')).rows[0].n,1);
+ const saved=await movement.snapshot(c,owner,character.id),sentBefore=stateFrames;
+ Object.defineProperty(actor,'health',{get(){server.get('playerQuit')(actor);return 0;}});
+ time+=1000;action(pageUi,2,'dragstart');action(pageUi,3,'drop');await drain();
+ assert.equal(stateFrames,sentBefore,'scope loss during health callback must not produce stale response');
+ assert.deepEqual(await movement.snapshot(c,owner,character.id),saved);
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_inventory_moves')).rows[0].n,1);
+ events.get('regal:inventoryUI:close')();
+});

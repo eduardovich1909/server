@@ -239,7 +239,14 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
             }catch(_) { /* Ground failures must not hide the rest of inventory. */ }
           }
         }
-        else if(moving)op=active()?await service.move(s.owner,s.characterId,...args,active):{code:'unavailable'};
+        else if(moving){
+          // A known pre-mutation liveness refusal is not an ambiguous move.
+          // Reply only while the exact window/selected scope still holds;
+          // the transaction path keeps its irreversible revocation latch.
+          let living=false;try{const health=player.health;living=Number.isFinite(health)&&health>0;}catch(_){}
+          if(!current())return;
+          op=living&&active()?await service.move(s.owner,s.characterId,...args,active):{code:'unavailable'};
+        }
         else if(drinking||bagging||claim){
           if(!active())op={code:'unavailable'};
           else if(drinking)op=await service.drink(s.owner,s.characterId,...args,active);

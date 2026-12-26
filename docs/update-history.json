@@ -4,6 +4,57 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 170,
+      "mainSha": "56f458c97ec516e8216a537e177eb3f38183c750",
+      "prSha": "adfc57ac7c86e43ff42c92046953db6e1fda17a9",
+      "mergedAt": "2026-12-26T20:48:54Z",
+      "title": "Ремень безопасности и восстановление квитанции доставки",
+      "changes": [
+        "Нативный ремень привязан к точному жизненному циклу водителя и машины, устаревшие callbacks не стирают новое состояние, исходный флаг восстанавливается только у подтверждённого локального персонажа.",
+        "При потерянном ответе о сохранённой выплате пробной доставки запрос известной исходной квитанции только на чтение; строгий владелец, подтверждённое начисление и исходный актёр. Повторного начисления, изменения ставки и маршрута нет."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "adfc57ac7c86e43ff42c92046953db6e1fda17a9",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "52005748977",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "56f458c97ec516e8216a537e177eb3f38183c750",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "52006640517",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1275,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "56f458c97e",
+          "observedAt": "2026-12-26T20:58:19Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 169,
       "mainSha": "9b67db6be79e04f6dd057448a88651baddecdc5e",
       "prSha": "19145b87df0558d29ba38562a1b72fe8cdeef167",
