@@ -121,3 +121,65 @@ test('negative target-only readback without parent evidence cannot authorize a n
   assert.ok(f.logs.includes('prop-attach-readback-timeout'));
  }
 });
+
+function attachedFixture(){
+ const f=fixture(),v=f.make();v.authorize(true);const o=[...f.objects.values()][0];o.handle=330;
+ v.pulse();f.advance(225);v.pulse();assert.equal(o.alpha,255);return {f,v,o};
+}
+test('stow quarantines contradiction when exists false but original pool ID still names the attached object',()=>{
+ const {f,v,o}=attachedFixture(),exists=f.mp.objects.exists;
+ f.mp.objects.exists=()=>false;
+ v.authorize(false);
+ assert.equal(v.isIdle(),false);
+ assert.equal(o.alpha,255);assert.equal(f.objects.size,1);
+ v.authorize(true);assert.equal(f.history.filter(x=>x[0]==='new').length,1);
+ v.authorize(false);
+ f.mp.objects.exists=exists;f.advance(250);v.pulse();
+ assert.equal(v.isIdle(),true);assert.equal(f.objects.size,0);assert.equal(o.alpha,0);
+});
+test('contradictory object ownership cannot destroy a recycled ID and releases only on confirmed absence',()=>{
+ const {f,v,o}=attachedFixture(),exists=f.mp.objects.exists,id=o.id;
+ const foreign={id,handle:999,setAlpha(){assert.fail('foreign hide');},destroy(){assert.fail('foreign destroy');}};
+ f.objects.set(id,foreign);f.mp.objects.exists=()=>true;
+ v.authorize(false);assert.equal(v.isIdle(),false);
+ f.advance(250);v.pulse();assert.equal(v.isIdle(),false);
+ f.mp.objects.exists=exists;f.advance(250);v.pulse();assert.equal(v.isIdle(),true);
+ assert.equal(f.objects.get(id),foreign);assert.equal(f.history.filter(x=>x[0]==='destroy').length,0);
+});
+test('owned prop rekey or changed known handle is quarantined until exact original ownership returns',()=>{
+ for(const field of ['id','handle']){
+  const {f,v,o}=attachedFixture(),original=o[field],id=o.id;
+  o[field]=999;v.authorize(false);
+  assert.equal(v.isIdle(),false);assert.equal(f.objects.get(id),o);
+  assert.equal(o.alpha,255);assert.equal(f.history.filter(x=>x[0]==='destroy').length,0);
+  o[field]=original;f.advance(250);v.pulse();
+  assert.equal(v.isIdle(),true);assert.equal(f.objects.size,0);
+ }
+});
+test('cleanup rechecks original pool and handle after hide before any destroy',()=>{
+ const {f,v,o}=attachedFixture(),id=o.id,realAlpha=o.setAlpha.bind(o);
+ const foreign={id,handle:999,alpha:255};
+ o.setAlpha=n=>{realAlpha(n);f.objects.set(id,foreign);};
+ v.authorize(false);
+ assert.equal(f.objects.get(id),foreign);assert.equal(f.history.filter(x=>x[0]==='destroy').length,0);
+ assert.equal(v.isIdle(),true); // Both independent pool observations confirm absence.
+});
+
+test('uncertain cleanup native writes are throttled while a proven absent object can retire immediately',()=>{
+ const {f,v,o}=attachedFixture(),destroy=o.destroy.bind(o);
+ let attempts=0;o.destroy=()=>{attempts++;};
+ v.authorize(false);assert.equal(attempts,1);assert.equal(v.isIdle(),false);
+ for(let i=0;i<10;i++){v.authorize(false);v.pulse();}
+ f.advance(249);v.pulse();assert.equal(attempts,1);
+ f.advance(1);v.pulse();assert.equal(attempts,2);
+ destroy();v.pulse();assert.equal(v.isIdle(),true);assert.equal(attempts,2);
+});
+
+test('cleanup quarantines a changed known native handle observed immediately after hide',()=>{
+ const {f,v,o}=attachedFixture(),handle=o.handle,realAlpha=o.setAlpha.bind(o);
+ o.setAlpha=n=>{realAlpha(n);o.handle=999;};
+ v.authorize(false);assert.equal(v.isIdle(),false);
+ assert.equal(f.history.filter(x=>x[0]==='destroy').length,0);
+ o.handle=handle;o.setAlpha=realAlpha;f.advance(250);v.pulse();
+ assert.equal(v.isIdle(),true);assert.equal(f.objects.size,0);
+});

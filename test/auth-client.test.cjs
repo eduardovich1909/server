@@ -19,3 +19,14 @@ test('confirmed auth closes own browser without releasing another cursor; timeou
  const a=mount(true);a.fire(A+'open');a.fire(A+'state','{"status":"authenticated"}');assert.deepEqual(a.cursor,[]);assert.equal(a.dead(),1);
  const b=mount();b.fire(A+'open');b.expire();assert.equal(b.dead(),1);assert.deepEqual(b.cursor,[[true,true],[false,false]]);
 });
+
+test('failed delivery of ready or error retires only the exact auth browser and releases acquired cursor',()=>{
+ for(const mode of ['ready','error']){
+  const a=mount();a.fire(A+'open');
+  if(mode==='error'){a.fire(U+'ready');a.fire(U+'submit','login','name','test-only-password');}
+  a.b.call=()=>{throw Error('native browser gone');};
+  assert.doesNotThrow(()=>mode==='ready'?a.fire(U+'ready'):a.fire(A+'state','{"status":"error","code":"RATE"}'));
+  assert.equal(a.dead(),1);assert.deepEqual(a.cursor,[[true,true],[false,false]]);assert.equal(a.msg.length,1);
+  a.fire(U+'submit','login','name','test-only-password');assert.equal(a.remote.length,mode==='ready'?0:1);
+ }
+});

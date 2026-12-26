@@ -178,7 +178,7 @@ footer{justify-content:flex-start;gap:8px;align-items:baseline;border-top:1px so
 .has-ground .slot{aspect-ratio:auto;height:var(--cell);border-radius:calc(6 * var(--u));background:#0d0e14a6;border-color:#ffffff2e}
 .has-ground .slot.used{background:#2b1d28bf;border-color:#ad4059;color:#f6e8ed}
 .has-ground .slot[aria-pressed=true],.has-ground .slot.drop-target{border-color:#d6293e;background:#492831;box-shadow:inset 0 0 0 1px #d6293e}
-.has-ground .slot .item-glyph{width:37%;height:37%}
+.has-ground .slot .item-glyph{width:calc(32 * var(--u));height:calc(32 * var(--u))}
 .has-ground .slot .qty{font-size:max(8px,calc(12 * var(--u)));bottom:3px;right:4px}
 .has-ground .ground-actions,.has-ground .detail{
   display:flex;align-items:center;gap:5px 8px;justify-content:space-between;

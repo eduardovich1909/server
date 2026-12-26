@@ -134,7 +134,7 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
  });
  mp.events.add(NS+'open',open);mp.events.add(NS+'read',read);
  mp.events.add('playerQuit',p=>{retired.add(p);sessions.delete(p);lastOpen.delete(p);lastProbe.delete(p);});
- mp.events.add('playerDeath',p=>sessions.delete(p));
+ for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>sessions.delete(p));
  return true;
 }
 module.exports={enabled,install};

@@ -150,12 +150,18 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     browser=null; ready=false; creating=null; recommended=null;
     if (loadTimer!==null) clearTimeout(loadTimer);
     loadTimer=null;
-    try { if (b) b.destroy(); }
+    try { if (b) b.destroy(); } catch (_) { /* Browser may already be gone. */ }
     finally { focusMenu('characters',false); if (ownsCursor) mp.gui.cursor.show(false,false); ownsCursor=false; }
   }
   function failed() {
     close();
     mp.gui.chat.push('Regal: экран персонажей не загрузился. Переподключитесь к тестовому серверу.');
+  }
+  function deliverState(raw){
+    const active=browser;
+    if(!active||!ready)return;
+    try{active.call(U+'state',raw);}
+    catch(_){if(browser===active)failed();}
   }
   // The server also opens the modal on its own playerReady. This one-shot handshake covers reversed event order.
   let greeted=false;
@@ -203,8 +209,8 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     if(state.status==='ready' && !state.requestId && recommended!==null){
       const id=recommended;recommended=null;
       if(Array.isArray(state.characters)&&state.characters.some(row=>row?.id===id))
-        return browser.call(U+'state',JSON.stringify({...state,recommendedCharacterId:id}));
+        return deliverState(JSON.stringify({...state,recommendedCharacterId:id}));
     }
-    browser.call(U+'state',raw);
+    deliverState(raw);
   });
 }());

@@ -97,7 +97,7 @@ test('new account drafts appearance before persistence and chooses a spawn after
   await action('render'); // Client releases the character modal lock on the next frame.
   keys.get(0x49)();await flush();
   assert.match(views.at(-1).url,/inventory\/index/);
-  const inventoryBrowser=views.at(-1);
+  let inventoryBrowser=views.at(-1);
   player.health=100;
   const invState=()=>inventoryBrowser.calls.filter(([k])=>k==='regal:inventoryUI:state').at(-1)?.[1];
   await action('regal:inventoryUI:ready');
@@ -109,16 +109,30 @@ test('new account drafts appearance before persistence and chooses a spawn after
   assert.equal(clothes.has(5),false);
   attached();
   emit(client,'playerDeath');assert.equal(objects.size,0);
+  assert.equal(inventoryBrowser.destroyed,true);assert.equal(cursor,false);
+  const retiredInventory=inventoryBrowser,staleVersion=invState().version;
   local.handle++;emit(server,'playerSpawn',player);
   for(let i=0;i<60&&!objects.size;i++)await new Promise(r=>setTimeout(r,25));
   attached();assert.equal(clothes.has(5),false);
+  // The retired browser cannot stow; a new I authorization must read the
+  // durable equipped item. Allow the real server's 700ms admission limiter.
+  await action('regal:inventoryUI:stow',staleVersion,bagSlot);
+  assert.equal(objects.size,1);
+  for(let i=0;i<4&&views.at(-1)===retiredInventory;i++){
+    now+=750;await action('render');keys.get(0x49)();await flush();
+    if(views.at(-1)===retiredInventory)await new Promise(r=>setTimeout(r,250));
+  }
+  inventoryBrowser=views.at(-1);
+  assert.notEqual(inventoryBrowser,retiredInventory);
+  assert.match(inventoryBrowser.url,/inventory\/index/);
+  await action('regal:inventoryUI:ready');assert.equal(invState().backpack.equipped,true);
   await action('regal:inventoryUI:stow',invState().version,bagSlot);
   assert.equal(invState().backpack.equipped,false);
   assert.equal(objects.size,0);assert.equal(clothes.has(5),false);
   assert.equal(invState().items.some(item=>item.item==='field_backpack'),true);
   assert.equal(commands.has('style'),false);
   assert.equal(commands.has('inv'),false);
-  const inventory=views.find(v=>/inventory\/index/.test(v.url));
+  const inventory=inventoryBrowser;
   await action('browserLoadingFailed',inventory);
   assert.equal(views.some(v=>v!==studio&&/appearance\/index/.test(v.url)),false);
   // Old standalone event cannot reopen the creation-only editor.

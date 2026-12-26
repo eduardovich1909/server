@@ -241,3 +241,34 @@ test('ordinary profile true or missing native confirmation adapter cannot enable
   assert.deepEqual(JSON.parse(frames.filter(x=>x[0]===UI+'state').at(-1)[2]),{kind:'home',weatherEnabled:true,calendarEnabled:true,seq:2});assert.equal(frames.some(x=>x[0]===UI+'settingsFrame'),false);
  }
 });
+test('active handset server token revokes on same selected actor respawn',async()=>{
+ const se=new Map(),replies=[];
+ let now=1000,reads=0,delay=null;
+ const scope=Object.freeze({owner:'alice',characterId:'1'}),p={id:1,health:100,call:(n,args)=>replies.push([n,...args])};
+ const server={events:{add:(n,f)=>se.set(n,f)},players:{at:id=>id===1?p:null,exists:v=>v===p}};
+ require('../packages/rp/phone/preview-session').install(server,{env,config,getIdentity:()=>scope,getStore:()=>{reads++;if(delay)return delay;throw Error('fixture must not access SQL');},now:()=>now});
+ se.get(NS+'open')(p,'first');const old=replies.at(-1)[2];
+ // Same selected object and alive native player after a spawn is a new lifetime.
+ se.get('playerSpawn')?.(p);
+ await se.get(NS+'read')(p,old,1,'garage');assert.equal(reads,0);assert.equal(replies.length,1);
+ now+=500;se.get(NS+'open')(p,'fresh');const fresh=replies.at(-1)[2];assert.notEqual(fresh,old);
+ let resolve,sql=0;delay=new Promise(r=>resolve=r);
+ const pending=se.get(NS+'read')(p,fresh,1,'garage');assert.equal(reads,1);
+ se.get('playerSpawn')(p);resolve({connection:{query(){sql++;throw Error('stale SQL');},tx(){sql++;throw Error('stale SQL');}}});await pending;
+ assert.equal(sql,0);assert.equal(replies.length,2);
+});
+test('active handset client closes only local death/spawn and invalidates pending open',()=>{
+ const ce=new Map(),keys=new Map(),modals=new Set(),browsers=[],frames=[],remotes=[];let now=1000;
+ const local={getHealth:()=>200,isDead:()=>false},other={getHealth:()=>200,isDead:()=>false};
+ const cursor={visible:false,show:v=>{cursor.visible=v;}};
+ const mp={events:{add:(n,f)=>ce.set(n,f),callRemote:(...a)=>remotes.push(a)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor},browsers:{new:()=>{const b={inputEnabled:false,mouseInputEnabled:false,call:(...a)=>frames.push(a),destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
+ require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,on)=>on?modals.add(n):modals.delete(n),isMenuOpen:()=>modals.size>0,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ const open=()=>{keys.get(0x26)();ce.get(NS+'opened')(remotes.at(-1)[1],'a'.repeat(32));const b=browsers.at(-1);ce.get('browserDomReady')(b);return b;};
+ const first=open();assert.equal(cursor.visible,true);
+ ce.get('playerDeath')(other);ce.get('playerSpawn')?.(other);assert.equal(first.destroyed,undefined);assert.ok(modals.has('phone'));
+ ce.get('playerSpawn')?.(local);assert.equal(first.destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);
+ now+=500;keys.get(0x26)();const req=remotes.at(-1)[1];ce.get('playerSpawn')?.(local);ce.get(NS+'opened')(req,'b'.repeat(32));assert.equal(browsers.length,1);
+ now+=500;const second=open();ce.get('playerDeath')(local);assert.equal(second.destroyed,true);assert.equal(cursor.visible,false);
+ now+=500;const third=open();ce.get('regal:characters:state')?.(JSON.stringify({status:'selected',characterId:'2'}));assert.equal(third.destroyed,true);
+ now+=500;const fourth=open();ce.get('regal:appearance:open')?.();assert.equal(fourth.destroyed,true);
+});

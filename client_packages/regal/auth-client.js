@@ -7,14 +7,17 @@ module.exports = function installAuth(mp,focusMenu=()=>{}) {
     const active = browser;
     browser = null; ready = false; pending = false;
     clearTimeout(loadTimer); loadTimer = null;
-    try { if (active) active.destroy(); }
+    try { if (active) active.destroy(); } catch (_) { /* Browser may already be gone. */ }
     finally { focusMenu('auth',false);  if (ownCursor) mp.gui.cursor.show(false, false); ownCursor = false; }
   }
   function failed() {
     close(); mp.gui.chat.push('Regal: экран входа не загрузился. Переподключитесь к серверу.');
   }
   function notify(state) {
-    if (browser && ready) browser.call(U + 'state', JSON.stringify(state));
+    const active=browser;
+    if(!active||!ready)return;
+    try{active.call(U+'state',JSON.stringify(state));}
+    catch(_){if(browser===active)failed();}
   }
   mp.events.add('playerReady', () => { if (!greeted) { greeted = true; mp.events.callRemote(A + 'hello'); } });
   mp.events.add(A + 'open', () => {

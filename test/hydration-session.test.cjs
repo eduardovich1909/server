@@ -325,3 +325,30 @@ test('committed passive result remains authoritative but unknown health at compl
   now=180000;p.health=100;await state.pulse();assert.equal(ticks,1);
   now=240000;await state.pulse();assert.equal(ticks,2);
 });
+
+test('ambiguous passive error with unknown health at completion requires a fresh living minute',async()=>{
+  const p={health:100},ctx={owner:'owner',characterId:'1'};
+  let now=0,ticks=0;
+  const state=tracker({readThirst:async()=>({thirst:90,revision:'1'}),advanceThirst:async(_o,_i,current)=>{
+    assert.equal(current(),true);ticks++;
+    if(ticks===1){p.health=undefined;throw Error('ack lost');}
+    return {thirst:89,revision:'2'};
+  }},()=>ctx,p,'owner','1',()=>now);
+  await state.pulse();now=60000;await state.pulse();
+  assert.equal(state.value,90);
+  now=180000;p.health=100;await state.pulse();assert.equal(ticks,1);
+  now=239999;await state.pulse();assert.equal(ticks,1);
+  now=240000;await state.pulse();assert.equal(ticks,2);
+});
+
+test('ambiguous passive error observes scope loss at its completion and cannot revive the old minute',async()=>{
+  const p={health:100},original={owner:'owner',characterId:'1'};
+  let ctx=original,now=0,ticks=0;
+  const state=tracker({readThirst:async()=>({thirst:90,revision:'1'}),advanceThirst:async(_o,_i,current)=>{
+    assert.equal(current(),true);ticks++;
+    ctx=null;throw Error('ack lost');
+  }},()=>ctx,p,'owner','1',()=>now);
+  await state.pulse();now=60000;await state.pulse();
+  assert.equal(state.value,undefined);
+  ctx=original;now=180000;await state.pulse();assert.equal(ticks,1);
+});

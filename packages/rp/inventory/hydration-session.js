@@ -92,6 +92,11 @@ function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{},sele
     } catch (_) {
       // A transport failure can also mean the debit committed. Never retry
       // that minute early; only the initial read may be freely retried.
+      // An error is still an observed native completion boundary, not
+      // permission to preserve an invalid scope or an unobserved live minute.
+      if(!active()||span!==epoch)return;
+      resumeOnLiving=!living();
+      if(!active()||span!==epoch)return;
       due=now()+(first?RETRY_DELAY:MINUTE);
     }
     finally { pending=false; }
