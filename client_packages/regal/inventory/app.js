@@ -36,7 +36,7 @@
   const personal='personal',bag='backpack',bagKey='field_backpack',bagSize=30;
   const namespace='http://www.w3.org/2000/svg', icons=new Set(['water','bandage','toolkit',bagKey]);
   const size=100, columns=5;
-  let current=null, pending=false, source=null, drag=null, cells=[], focusSlot=1, drinkSlot=null, drinkFocus=false, drinkRequested=false;
+  let current=null, pending=false, source=null, drag=null, cells=[], focusSlot=1, drinkSlot=null, drinkFocus=false, drinkRequested=false,moveRequested=false;
   let bagCells=[],bagFocus=1,wearSlot=null,bagAction=null;
   let groundCells=[],groundFocus=1,selectedDrop=null,explicitGround=false,dropSlot=null,groundAction=null;
   const cellsIn=c=>c===bag?bagCells:c===ground?groundCells:cells;
@@ -120,9 +120,10 @@
   function report(text=''){
     status.textContent=text;
     feedback.hidden=!text;
+    document.body?.classList?.toggle('inventory-has-feedback',!!text);
   }
   function message(text,retryable){
-    hideParcel();current=null;pending=false;source=null;drag=null;cells=[];drinkFocus=false;drinkRequested=false;
+    hideParcel();current=null;pending=false;source=null;drag=null;cells=[];drinkFocus=false;drinkRequested=false;moveRequested=false;
     bagCells=[];wearSlot=null;bagAction=null;bagGrid.replaceChildren();bagGrid.setAttribute('aria-busy','false');
     groundCells=previewLatched?Array.from({length:groundSize},()=>previewCell(null,false)):[];selectedDrop=null;dropSlot=null;groundAction=null;groundGrid.replaceChildren(...groundCells);
     grid.replaceChildren();grid.hidden=true;grid.setAttribute('aria-busy','false');
@@ -362,7 +363,7 @@
     groundCells=updateGrid(groundGrid,groundCells,ground,groundRows||groundPreview?groundSize:0);
     bagGrid.setAttribute('aria-busy','false');
     grid.hidden=false;grid.setAttribute('aria-busy','false');retry.hidden=true;count.textContent=slots.size+' / '+size;
-    const notes={stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':'Сейчас нельзя выпить воду.',
+    const notes={stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':moveRequested?'Перемещение недоступно.':'Сейчас нельзя выпить воду.',
       not_backpack:'В этой ячейке нет рюкзака.',already_equipped:'Рюкзак уже надет.',
       not_equipped:'Рюкзак не надет.',not_empty:'Сначала освободите рюкзак.',
       no_slot:'Нужна свободная ячейка в инвентаре.',nested:'Нельзя положить рюкзак в рюкзак.',protected:'Посылку нельзя передать, открыть или выбросить.'};
@@ -372,7 +373,7 @@
       m.outcome==='full' && previousBagAction?'Нужна свободная ячейка в инвентаре.':
       m.outcome==='empty' && drinkRequested?'В этой ячейке больше нет воды.':
       Object.prototype.hasOwnProperty.call(notes,m.outcome)?notes[m.outcome]:'');
-    drinkRequested=false;
+    drinkRequested=false;moveRequested=false;
     detail(restoreDrink && previousDrinkSlot!==null?previousDrinkSlot:
       slots.has(focusSlot)?focusSlot:slots.keys().next().value);
     if(restoreGround){if(groundRows)groundCells[groundFocus-1]?.focus();else close.focus();}
@@ -404,6 +405,7 @@
   function submit(action,args,button=null,slot=null){
     if(!bridge || !current || pending)return;
     if(['bagMove','wear','stow','claimBag'].includes(action))bagAction={button,slot};
+    moveRequested=action==='move';
     clearSource();pending=true;parcelButton.disabled=true;suspendPreview();renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
     if(current.equipped)bagGrid.setAttribute('aria-busy','true');
     report();

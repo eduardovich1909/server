@@ -77,6 +77,55 @@ with sync_playwright() as pw:
   p.evaluate("state=>handlers['regal:inventoryUI:state'](JSON.stringify(state))",{**snapshot,'version':'4','ground':{'status':'unavailable'}})
   assert not p.locator('#ground-panel').is_visible()
   assert p.locator('#slots').is_visible()
+  # Layout reserve is unnecessary in normal inventory, but action
+  # notices plus water controls must not push the real Escape control outside.
+  fixture={**snapshot,'canDrink':True,'thirst':99,'version':'5'}
+  def apply(value):
+   p.evaluate("s=>handlers['regal:inventoryUI:state'](JSON.stringify(s))",value)
+  def check_feedback(name,expected):
+   status=p.locator('#status')
+   assert status.inner_text()==expected and status.is_visible()==bool(expected)
+   close_gap()
+   personal=p.locator('.inventory').bounding_box()
+   assert personal['y']+personal['height']<=height+1,(width,height,name,personal)
+   if expected:
+    b=status.bounding_box()
+    assert b and b['y']>=personal['y'] and b['y']+b['height']<=personal['y']+personal['height']
+    assert status.evaluate('e=>e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1')
+   expected_rows=7 if expected and height<=820 else 8
+   grid=p.locator('#slots')
+   geometry=grid.evaluate('e=>({h:e.getBoundingClientRect().height,cell:e.firstElementChild.getBoundingClientRect().height,gap:parseFloat(getComputedStyle(e).rowGap)})')
+   assert abs(geometry['h']-(expected_rows*geometry['cell']+(expected_rows-1)*geometry['gap']+2))<=1,geometry
+   if name.endswith('-move'):
+    close=p.locator('.close').bounding_box()
+    print(width,height,name,'Esc bottom',round(close['y']+close['height'],2),'rows',expected_rows)
+   assert p.locator('#slots .slot').count()==100
+   assert p.locator('#slots').evaluate('e=>e.scrollHeight>e.clientHeight')
+   p.locator('#slots .slot').last.scroll_into_view_if_needed()
+   assert p.locator('#slots').evaluate('e=>e.scrollTop>0')
+   p.locator('#slots').evaluate('e=>e.scrollTop=0')
+   artwork_bounds()
+   p.screenshot(path=str(out/f'inventory-feedback-{name}-{width}x{height}.png'))
+  for equipped in [True,False]:
+   img={**fixture,'backpack':fixture['backpack'] if equipped else {'equipped':False,'items':[]}}
+   name='equipped' if equipped else 'stowed'
+   apply(img)
+   assert p.locator('#backpack-panel').is_visible()==equipped
+   p.locator('#slots .slot').first.drag_to(p.locator('#slots .slot').nth(3))
+   assert p.evaluate('sent.at(-1)')==['regal:inventoryUI:move','5',1,4]
+   apply({**img,'outcome':'unavailable'});check_feedback(name+'-move','Перемещение недоступно.')
+   p.locator('#slots .slot').first.click();assert p.locator('#drink').is_enabled()
+   p.locator('#drink').click();assert p.evaluate('sent.at(-1)')==['regal:inventoryUI:drink','5',1]
+   apply({**img,'outcome':'unavailable'});check_feedback(name+'-water','Сейчас нельзя выпить воду.')
+   apply({**img,'outcome':'stale'});check_feedback(name+'-stale','Инвентарь изменился. Выберите ячейку заново.')
+   p.locator('#slots .slot').first.click();p.locator('#drop-ground').click()
+   assert p.evaluate('sent.at(-1)')==['regal:inventoryUI:groundDrop','5',1]
+   apply({**img,'outcome':'unavailable'});check_feedback(name+'-ground','Сейчас нельзя взаимодействовать с предметами на земле.')
+   p.locator('#slots .slot').first.drag_to(p.locator('#slots .slot').nth(3))
+   assert p.evaluate('sent.at(-1)')==['regal:inventoryUI:move','5',1,4]
+   apply({**img,'version':'6','items':[row(4,'water','Вода',2),*img['items'][1:]],'outcome':'moved'})
+   assert 'Вода' in p.locator('#slots .slot').nth(3).get_attribute('aria-label')
+   check_feedback(name+'-recovered','')
   p.keyboard.press('Escape')
   assert p.evaluate('sent.at(-1)')==['regal:inventoryUI:close']
   assert not errors,errors

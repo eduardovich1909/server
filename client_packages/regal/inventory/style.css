@@ -172,6 +172,12 @@ footer{justify-content:flex-start;gap:8px;align-items:baseline;border-top:1px so
   gap:var(--gap);height:calc(var(--cell)*8 + var(--gap)*7 + 2px);padding-right:calc(5 * var(--u));
   scrollbar-color:#a62d45 transparent;
 }
+/* On short screens reserve one full scrollable personal row for action
+   feedback and ESC, not smaller cells or hidden controls. All 100 slots
+   remain reachable in the existing grid; clear feedback restores eight rows. */
+@media(max-height:820px){
+  .has-ground.inventory-has-feedback #slots{height:calc(var(--cell)*7 + var(--gap)*6 + 2px)}
+}
 .has-ground #ground-slots{height:calc(var(--cell)*2 + var(--gap) + 2px)}
 .has-ground #bag-slots{height:calc(var(--cell)*6 + var(--gap)*5 + 2px);overflow:auto}
 .has-ground .slots::-webkit-scrollbar-thumb{background:#a62d45}
