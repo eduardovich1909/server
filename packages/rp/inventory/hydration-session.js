@@ -1,16 +1,45 @@
 'use strict';
 const {MINUTE}=require('./water');
 const RETRY_DELAY=10000;
-function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{}) {
-  let value, revision=-1n, due=now(), pending=false, closed=false;
+// Native scope uses the same server-selected identity reference and original
+// numeric pool ID throughout a session; a contradictory observation retires it.
+function selectedScope(mp,p,nativeId,getIdentity,owner,id){
+  let selected,retired=false;
+  return ()=>{
+    if(retired)return false;
+    try{
+      const native=()=>Number.isSafeInteger(nativeId)&&nativeId>=0&&p.id===nativeId&&mp.players.at(nativeId)===p&&mp.players.exists(p)===true;
+      if(native()){
+        const current=getIdentity(p);
+        if(current&&current.owner===owner&&current.characterId===id&&(!selected||selected===current)&&native()){
+          selected=current;return true;
+        }
+      }
+    }catch(_){}
+    retired=true;return false;
+  };
+}
+function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{},selected=()=>true) {
+  let value, revision=-1n, due=now(), pending=false, closed=false, bound=false, epoch=0, resumeOnLiving=false;
   const active=()=>{
     if(closed)return false;
-    const c=getContext(p);
-    return c && c.owner===owner && c.characterId===id;
+    try{
+      const c=getContext(p);
+      // Spawn can construct the tracker before character selection commits.
+      // Only this initial unbound absence may be retried.
+      if(!bound&&c==null)return false;
+      if(c&&c.owner===owner&&c.characterId===id&&selected()){
+        bound=true;return true;
+      }
+    }catch(_){}
+    // A bound minute cannot survive observed scope loss or contradicting
+    // identity, even if the same wrapper/identity returns on the next pulse.
+    // Do not publish the old character's hydration value to a changed scope.
+    closed=true;epoch++;value=undefined;return false;
   };
   const living=()=>{
     if(!active())return false;
-    try {const health=p.health;return Number.isFinite(health) && health>0;}
+    try {const health=p.health;return Number.isFinite(health) && health>0 && active();}
     catch (_) {return false;}
   };
   function accept(next) {
@@ -26,15 +55,40 @@ function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{}) {
   async function pulse() {
     if(!active())return;
     const first=value===undefined;
-    if(!first && !living()){due=now()+MINUTE;return;}
-    if(pending || now()<due || value===0)return;
-    pending=true;
-    try {
-      const next=first ? await service.readThirst(owner,id) : await service.advanceThirst(owner,id,living);
+    if(!living()){
       if(!active())return;
+      resumeOnLiving=true;
+      if(!first){
+        // An idle observation also revokes any pending decrement, even if
+        // native health recovers before the transaction's next guard.
+        if(pending)epoch++;
+        due=now()+MINUTE;return;
+      }
+    }
+    if(pending)return;
+    if(!first&&resumeOnLiving){
+      // No completed living interval can be inferred after unknown health.
+      // Begin it at the first renewed living observation.
+      resumeOnLiving=false;due=now()+MINUTE;return;
+    }
+    if(now()<due || value===0)return;
+    pending=true;
+    const span=epoch;let lost=false;
+    const current=()=>{
+      if(lost||span!==epoch){lost=true;return false;}
+      if(!living()){resumeOnLiving=true;lost=true;return false;}
+      return true;
+    };
+    try {
+      const next=first ? await service.readThirst(owner,id) : await service.advanceThirst(owner,id,current);
+      if(!active()||span!==epoch)return;
+      // A rollback after losing health starts a new full minute only when
+      // living state is observed again. A definite null passive result is
+      // also never eligible for the short initial-read retry interval.
+      resumeOnLiving=!living();
+      if(!active()||span!==epoch)return;
       accept(next);
-      // One tick per complete live minute. No catch-up after disconnect or stall.
-      due=now()+(next?MINUTE:RETRY_DELAY);
+      due=now()+(first&&!next?RETRY_DELAY:MINUTE);
     } catch (_) {
       // A transport failure can also mean the debit committed. Never retry
       // that minute early; only the initial read may be freely retried.
@@ -51,8 +105,9 @@ function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{}) {
         /^[0-9]{1,19}$/.test(next.revision) && BigInt(next.revision)>revision)due=now()+MINUTE;
       accept(next);
     },
+    interrupt(){epoch++;resumeOnLiving=true;due=now()+MINUTE;},
     close(){closed=true;},
     get value(){return value;}
   };
 }
-module.exports={tracker};
+module.exports={tracker,selectedScope};

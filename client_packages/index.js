@@ -2593,6 +2593,7 @@ module.exports=function installSeatbelt(mp,isMenuOpen,findDriver,now=Date.now) {
 'use strict';
 
 // Display-only GTA natives. No events leave the client for these values.
+const {readWorldDate}=require('./world-date');
 const safely = f => { try { return f(); } catch (_) { return undefined; } };
 const asBool = v => v === true || v === 1 ? true : v === false || v === 0 ? false : undefined;
 function label(v) {
@@ -2652,7 +2653,8 @@ function readWorld(game) {
   const next=hash32(safely(()=>game.gameplay.getNextWeatherTypeHashName()));
   const current=weatherByHash.get(previous), target=weatherByHash.get(next);
   const weather=current && target && current!==target?'changing':current;
-  return {...(clock?{clock}:{}),...(weather?{weather}:{})};
+  const date=readWorldDate(game);
+  return {...(clock?{clock}:{}),...(weather?{weather}:{}),...(date?{date}:{})};
 }
 module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
   let context={}, nextContext=-Infinity;
@@ -2675,6 +2677,35 @@ module.exports.driverVehicle=driverVehicle;
 
 // Shared display-only world observation, also usable by the focused phone.
 module.exports.readWorld=readWorld;
+  };
+  factories["./regal/world-date.js"]=function(module,exports,require){
+'use strict';
+// Shared display-only GTA date for native HUD, phone Calendar and CEF wire.
+// No wall-clock date, timezone, locale coercion or network request.
+(function(){
+ function daysInMonth(year,month){
+  if(!Number.isInteger(year)||year<1||year>9999||!Number.isInteger(month)||month<1||month>12)return 0;
+  const leap=year%4===0&&(year%100!==0||year%400===0);
+  return [31,leap?29:28,31,30,31,30,31,31,30,31,30,31][month-1];
+ }
+ function validWorldDate(v){
+  if(typeof v!=='string'||v.length!==10||!/^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}$/.test(v))return false;
+  return Number(v.slice(0,2))<=daysInMonth(Number(v.slice(6)),Number(v.slice(3,5)));
+ }
+ function readWorldDate(game){
+  // GTA native clock month is zero-based. Identical getters to Calendar.
+  try{
+   const c=game.clock,d=c.getDayOfMonth(),m=c.getMonth(),y=c.getYear();
+   if(Number.isInteger(d)&&d>=1&&d<=31&&Number.isInteger(m)&&m>=0&&m<=11&&Number.isInteger(y)&&y>=1&&y<=9999){
+    const date=String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+String(y).padStart(4,'0');
+    if(validWorldDate(date))return date;
+   }
+  }catch(_){}
+ }
+ const api=Object.freeze({daysInMonth,validWorldDate,readWorldDate});
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else window.regalWorldDate=api;
+})();
   };
   factories["./regal/cash-hud-client.js"]=function(module,exports,require){
 'use strict';
@@ -2787,17 +2818,10 @@ module.exports=function createIdleCameraGuard(mp,{active,now=Date.now}={}){
 // Never pass it to the provenance-requiring native owner's command() or to
 // the trusted phone mutation/presentation lifecycle.
 const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
-const {parse,token,validWorldDate}=require('./state-wire');
+const {parse,token}=require('./state-wire');
 const {readWorld}=require('../hud-telemetry');
 const {createSettingsBinding}=require('./settings-binding');
 const {createQaSettingsInput}=require('./settings-qa-input');
-function world(game){
- const sample=readWorld(game);
- // GTA in-game month is zero-based; never fall back to PC/system date.
- try{const c=game.clock,d=c.getDayOfMonth(),m=c.getMonth(),y=c.getYear();
-  if(Number.isInteger(d)&&d>=1&&d<=31&&Number.isInteger(m)&&m>=0&&m<=11&&Number.isInteger(y)&&y>=1&&y<=9999){const date=String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+String(y).padStart(4,'0');if(validWorldDate(date))sample.date=date;}
- }catch(_){}return sample;
-}
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAccepted=false,nativeConfirm,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
@@ -2819,7 +2843,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  };
  function refreshWorld(a){
   const t=clock();if(!valid(a)||!a.opened||t===null||t<a.nextWorld||!a.state)return;
-  a.nextWorld=t+1000;const sample=world(mp.game),raw=JSON.stringify(sample);
+  a.nextWorld=t+1000;const sample=readWorld(mp.game),raw=JSON.stringify(sample);
   if(raw==='{}'&&!a.worldSent)return;
   if(owner.deliver(a.opened.lease,a.opened.endpoint,UI+'world',a.g,raw))a.worldSent=raw!=='{}';
  }
@@ -3143,15 +3167,7 @@ function validDraft(v){
    return s;
  }catch(_){return null;}}
  const weatherKinds=Object.freeze(['clear','cloudy','overcast','rain','clearing','storm','haze','fog','snow','blizzard','changing']);
- function daysInMonth(year,month){
-  if(!Number.isInteger(year)||year<1||year>9999||!Number.isInteger(month)||month<1||month>12)return 0;
-  const leap=year%4===0&&(year%100!==0||year%400===0);
-  return [31,leap?29:28,31,30,31,30,31,31,30,31,30,31][month-1];
- }
- function validWorldDate(v){
-  if(typeof v!=='string'||v.length!==10||!/^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}$/.test(v))return false;
-  return Number(v.slice(0,2))<=daysInMonth(Number(v.slice(6)),Number(v.slice(3,5)));
- }
+ const {daysInMonth,validWorldDate}=typeof module==='object'&&module.exports?require('../world-date'):window.regalWorldDate;
  function parseWorld(raw){
   if(typeof raw!=='string'||raw.length>128)return null;
   try{const s=JSON.parse(raw);if(!s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).some(k=>!['clock','date','weather'].includes(k)))return null;
@@ -3392,6 +3408,7 @@ module.exports={FIELD_BACKPACK};
     if(id==='./native-client'||id==='./state-wire'||id==='./settings-view'||id==='./settings-contract'||id==='./settings-binding'||id==='./settings-qa-input')id='./regal/phone/'+id.slice(2)+'.js';
     if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';
     if(id==='../hud-telemetry')id='./regal/hud-telemetry.js';
+    if(id==='./world-date'||id==='../world-date')id='./regal/world-date.js';
     if(id==='./inventory/ground-preview-wire')id='./regal/inventory/ground-preview-wire.js';
     if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';
     if(id==='./backpack-prop-client')id='./regal/backpack-prop-client.js';

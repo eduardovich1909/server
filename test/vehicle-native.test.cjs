@@ -152,3 +152,52 @@ test('route cannot borrow generic location proof from an adapter without stopped
  assert.deepEqual(await garage.readOwnedNativeLocation(actor,identity,'1'),{position:{x:8,y:0,z:30},dimension:3});
  let applied=0;assert.equal(await garage.withOwnedNativeLocation(actor,identity,'1','blista',()=>{applied++;return true;}),null);assert.equal(applied,0);
 });
+
+test('refuel driver rejects a late engine or movement transition despite unchanged coordinates',()=>{
+  for(const change of [car=>{car.engine=true;},car=>{car.velocity={x:0,y:0,z:1};}]){
+    const {adapter,actor,p,vehicles,data}=fixture();
+    const handle=adapter.spawn(data,p),car=vehicles.get(1);
+    actor.vehicle=car;actor.seat=0;actor.position={...car.position};
+    car.engine=false;car.velocity={x:0,y:0,z:0};
+    car.getOccupant=()=>actor;
+    assert.deepEqual(adapter.readRefuelDriver(handle,p,actor),{position:{x:8,y:0,z:30},dimension:3});
+    let reads=0;
+    car.getOccupant=()=>{if(++reads===6)change(car);return actor;};
+    assert.equal(adapter.readRefuelDriver(handle,p,actor),null);
+  }
+});
+
+test('refuel driver rejects late position/dimension changes and contradictory stop getters',()=>{
+  for(const change of [car=>{car.position={...car.position,x:9};},car=>{car.dimension=4;}]){
+    const {adapter,actor,p,vehicles,data}=fixture();
+    const handle=adapter.spawn(data,p),car=vehicles.get(1);
+    actor.vehicle=car;actor.seat=0;actor.position={...car.position};
+    car.engine=false;car.velocity={x:0,y:0,z:0};
+    let reads=0;
+    car.getOccupant=()=>{if(++reads===6)change(car);return actor;};
+    assert.equal(adapter.readRefuelDriver(handle,p,actor),null);
+  }
+  const {adapter,actor,p,vehicles,data}=fixture();
+  const handle=adapter.spawn(data,p),car=vehicles.get(1);
+  actor.vehicle=car;actor.seat=0;actor.position={...car.position};car.getOccupant=()=>actor;
+  car.velocity={x:0,y:0,z:0};
+  Object.defineProperty(car,'engine',{get(){car.velocity={x:0,y:0,z:1};return false;}});
+  assert.equal(adapter.readRefuelDriver(handle,p,actor),null);
+});
+
+test('refuel driver rechecks exact ownership observations following a stop getter',()=>{
+  for(const change of [
+    (_car,actor)=>{actor.vehicle=null;},
+    (_car,actor)=>{actor.seat=1;},
+    (car)=>{car.model=456;},
+    (car,_actor,vehicles)=>{vehicles.set(car.id,{...car});}
+  ]){
+    const {adapter,actor,p,vehicles,data}=fixture();
+    const handle=adapter.spawn(data,p),car=vehicles.get(1);
+    actor.vehicle=car;actor.seat=0;actor.position={...car.position};car.getOccupant=()=>actor;
+    car.velocity={x:0,y:0,z:0};
+    let reads=0;
+    Object.defineProperty(car,'engine',{get(){if(++reads===3)change(car,actor,vehicles);return false;}});
+    assert.equal(adapter.readRefuelDriver(handle,p,actor),null);
+  }
+});

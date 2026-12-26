@@ -6,7 +6,7 @@
   const cashRow=node('cash-row'),cashValue=node('cash-value');
   const label=node('character-name'), online=node('online'), onlineValue=node('online-value');
   const vitals=node('hud-vitals'), location=node('location'), street=node('street'), district=node('district');
-  const pin=node('location-pin'), world=node('world-info'), clock=node('game-clock');
+  const pin=node('location-pin'), world=node('world-info'), clock=node('game-clock'), date=node('game-date'), worldCurrent=node('world-current');
   const weatherBadge=node('game-weather'), weatherLabel=node('game-weather-label'), weatherIcon=node('game-weather-icon');
   const weather=new Map([
     ['clear',['Ясно','sun']],['cloudy',['Облачно','cloud']],['overcast',['Пасмурно','cloud']],
@@ -91,10 +91,17 @@
     signals.hidden=engine.hidden&&lights.hidden&&lock.hidden&&belt.hidden;
   }
   const shortLabel=v=>typeof v==='string'&&v.length<=72?v:undefined;
+  function syncWorldVisibility(){
+    worldCurrent.hidden=clock.hidden&&weatherBadge.hidden;
+    world.hidden=date.hidden&&worldCurrent.hidden;
+    pin.hidden=street.hidden&&district.hidden;
+    location.hidden=pin.hidden&&world.hidden;
+  }
   function renderLocation(value) {
     text(street,shortLabel(value.street));text(district,shortLabel(value.district));
     const time=typeof value.clock==='string' && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value.clock)?value.clock:undefined;
     text(clock,time);
+    text(date,hasIdentity&&!paused&&typeof window!=='undefined'&&window.regalWorldDate?.validWorldDate(value.date)?value.date:undefined);
     const kind=weather.get(value.weather);
     text(weatherLabel,kind?.[0]);
     weatherBadge.hidden=!kind;
@@ -103,9 +110,7 @@
       const shape=kind[1]==='sun' && hour!==null && (hour<6 || hour>=20)?'moon':kind[1];
       weatherIcon.setAttribute('href','#weather-'+shape);
     }
-    world.hidden=clock.hidden&&weatherBadge.hidden;
-    pin.hidden=street.hidden&&district.hidden;
-    location.hidden=pin.hidden&&world.hidden;
+    syncWorldVisibility();
   }
   function renderCourier(value,otherPrompt){
     if(!courierTask||!courierAction)return;
@@ -235,7 +240,7 @@
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
       renderCash();renderVitals({});renderCar();renderLocation({});renderCourier();renderProfession();renderConstruction();groundVisibility();show();return;
     }
-    if(!hasIdentity||id.textContent!==String(value.sessionId))renderCash();
+    if(!hasIdentity||id.textContent!==String(value.sessionId)){renderCash();text(date);syncWorldVisibility();}
     id.textContent=String(value.sessionId);
     text(label,value.name);
     const count=Number.isSafeInteger(value.online)&&value.online>=0;

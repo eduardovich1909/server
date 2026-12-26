@@ -278,3 +278,7 @@ test/inventory-drink-ui.test.cjs`. Отдельный fixture harness без и�
 в явный список сборщика; генерируемый client bundle должен быть обновлён
 координатором в следующей интеграции. Никакого подключения boot/manifest,
 нативной игровой приёмки или разрешения реальных ground transfers.
+
+### Hydration transaction scope
+
+Passive hydration and water consumption retain the existing -1 per complete living online minute and +25 per bottle (cap 100), no catch-up or damage at zero. Runtime guards bind the exact selected identity reference and original native player ID/pool; a contradictory scope is retired, and death/spawn interrupts any in-flight debit even if the actor becomes alive again. Every SQL await and the transaction callback boundary recheck authorization. A known pre-commit revocation rolls back hydration, stock, revision and drink receipt together. A COMMIT/transport failure is not a definitive refusal; existing exact receipt replay and next-minute passive policy remain unchanged. Tests are isolated PGlite and native doubles, not GTA acceptance.

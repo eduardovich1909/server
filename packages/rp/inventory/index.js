@@ -87,7 +87,11 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
     if(prev && prev.owner===c.owner && prev.characterId===c.characterId&&prev.identity===identity && (prev.busy || now()-prev.opened < 700)) return;
     const groundOpen=groundPermitted(player,c),previewOpen=!groundOpen&&previewPermitted(player,c);
     if(allowGroundPreview===true){const latest=valid(player);if(!latest||latest.owner!==owner||latest.characterId!==id||identityFor(player,latest)!==identity||!exactPreviewPlayer(player,nativeId))return;}
-    sessions.set(player,{owner:allowGroundPreview===true?owner:c.owner, characterId:allowGroundPreview===true?id:c.characterId,identity,nativeId,groundOpen,groundRevoked:false,previewOpen,previewRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
+    let drinkScope=null;
+    if(allowDrink)try{drinkScope=require('./hydration-session').selectedScope(mp,player,player.id,getIdentity,owner,id);}catch(_){}
+    // Bind immediately at inventory admission, not on the first later drink.
+    const canDrink=drinkScope?.()===true;
+    sessions.set(player,{drinkScope:canDrink?drinkScope:null,drinkEpoch:0,owner:allowGroundPreview===true?owner:c.owner, characterId:allowGroundPreview===true?id:c.characterId,identity,nativeId,groundOpen,groundRevoked:false,previewOpen,previewRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
     player.call(NS+'open',groundOpen?[true]:previewOpen?['preview']:[]);
   }
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
@@ -108,10 +112,11 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
     if(drinking && (!allowDrink || !water.validDrink(args[0],args[1],args[2])))return;
     if(moving && (!allowMove || !movement.validMove(args[0],args[1],args[2],args[3])))return;
     const requestId=args[0], s=sessions.get(player);
+    const drinkEpoch=s?.drinkEpoch;let drinkLost=false;
     const current=() => {
       const c=valid(player);
       return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId&&
-        (typeof getIdentity!=='function'||identityFor(player,c)===s.identity)&&(!s.previewOpen||exactPreviewPlayer(player,s.nativeId));
+        (typeof getIdentity!=='function'||identityFor(player,c)===s.identity)&&(!s.previewOpen||exactPreviewPlayer(player,s.nativeId))&&(!drinking||s.drinkScope?.()===true);
     };
     function groundCurrent(){
       if(!s?.groundOpen||s.groundRevoked)return false;
@@ -166,6 +171,13 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
       const service=await getInventory(); if (!current()) return;
       if (allowMove || allowDrink || allowBackpack || allowGround) {
         const active=()=>{
+          if(drinking){
+            if(drinkLost)return false;
+            try{
+              if(s.drinkScope?.()===true&&current()&&s.drinkEpoch===drinkEpoch&&Number.isFinite(player.health)&&player.health>0&&s.drinkScope()&&current()&&s.drinkEpoch===drinkEpoch)return true;
+            }catch(_){}
+            drinkLost=true;return false;
+          }
           if(!current())return false;
           const health=player.health;
           return Number.isFinite(health) && health>0;
@@ -205,7 +217,7 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
           } catch (_) {}
         }
         if(allowDrink){
-          extra.canDrink=true;
+          if(s.drinkScope?.()===true)extra.canDrink=true;
           extra.thirst=onThirst(player,s.characterId,{thirst:view.thirst,revision:view.thirstRevision}) ?? view.thirst;
         }
         if(s.groundOpen){
@@ -243,6 +255,7 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
     const retirePreview=p=>{if(sessions.get(p)?.previewOpen)sessions.delete(p);};
     mp.events.add('playerDeath',retirePreview);mp.events.add('playerSpawn',retirePreview);
   }
+  if(allowDrink)for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{const s=sessions.get(p);if(s)s.drinkEpoch++;});
   mp.events.add('playerQuit',player=>sessions.delete(player));
   return {
     async readBackpack(owner,id) { return allowBackpack ? (await getInventory()).backpackEquipped(owner,id) : null; },

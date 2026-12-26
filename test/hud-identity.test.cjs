@@ -204,3 +204,20 @@ test('hydration is authoritative in CEF and remains separate from native radar v
   assert.equal(nodes['thirst-row'].hidden,true);
   assert.equal(nodes.ground.hidden,true);
 });
+
+test('HUD date is independently validated and clears on unknown, pause and identity reset',()=>{
+ const handlers={},nodes={},document={getElementById(id){return nodes[id]??={hidden:true,textContent:'',value:0,setAttribute(){}};}};
+ const sandbox={document,mp:{events:{add:(k,f)=>handlers[k]=f}}};sandbox.window=sandbox;
+ vm.createContext(sandbox);
+ const html=src('client_packages/regal/hud/index.html');
+ for(const [,file] of html.matchAll(/<script[^>]+src=["']([^"']+)["']/g))vm.runInContext(src('client_packages/regal/hud/'+file),sandbox);
+ const context=value=>handlers['regal:hud:context'](JSON.stringify(value));
+ context({date:'29.02.2000'});assert.equal(nodes['game-date'].hidden,true);
+ handlers[FRAME](snap);context({date:'29.02.2000',clock:'12:45',weather:'clear'});
+ assert.equal(nodes['game-date'].textContent,'29.02.2000');assert.equal(nodes['game-clock'].textContent,'12:45');assert.equal(nodes['game-weather-label'].textContent,'Ясно');
+ context({date:'29.02.1900',clock:'12:45',weather:'rain'});assert.equal(nodes['game-date'].hidden,true);assert.equal(nodes['game-date'].textContent,'');assert.equal(nodes['game-clock'].textContent,'12:45');
+ context({date:'01.03.2000'});assert.equal(nodes['game-date'].textContent,'01.03.2000');assert.equal(nodes['world-info'].hidden,false);assert.equal(nodes['world-current'].hidden,true);assert.equal(nodes.ground.hidden,false);
+ context({date:'01.03.2000',paused:true});assert.equal(nodes['game-date'].hidden,true);assert.equal(nodes.hud.hidden,true);
+ context({date:'01.03.2000'});handlers[FRAME]('{"v":1,"sessionId":43}');assert.equal(nodes['game-date'].hidden,true);
+ context({date:'01.03.2000'});handlers[FRAME]('bad');assert.equal(nodes['game-date'].hidden,true);assert.equal(nodes.hud.hidden,true);
+});

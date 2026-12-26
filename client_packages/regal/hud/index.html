@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Regal RP · Игровой интерфейс</title>
-<link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="./style.css"><script defer src="./app.js"></script>
+<link rel="stylesheet" href="../characters/fonts.css"><link rel="stylesheet" href="../theme-cinematic.css"><link rel="stylesheet" href="./style.css"><script defer src="../world-date.js"></script><script defer src="./app.js"></script>
 </head><body>
 <svg class="symbol-bank" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <symbol viewBox="0 0 24 24" id="heart"><path d="M12 20s-7-4.3-7-9a4 4 0 0 1 7-2.7A4 4 0 0 1 19 11c0 4.7-7 9-7 9Z"/></symbol>
@@ -54,8 +54,9 @@
       </div>
       <div class="location" id="location" hidden><span id="location-pin" aria-hidden="true"><svg class="icon" focusable="false"><use href="#pin"/></svg></span><div class="location-copy">
         <div class="world-info" id="world-info" hidden>
-          <time id="game-clock" title="Игровое время" hidden></time>
-          <span class="game-weather" id="game-weather" hidden><svg class="weather-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use id="game-weather-icon"/></svg><span id="game-weather-label"></span></span>
+          <time id="game-date" title="Игровая дата" hidden></time>
+          <div class="world-current" id="world-current" hidden><time id="game-clock" title="Игровое время" hidden></time>
+          <span class="game-weather" id="game-weather" hidden><svg class="weather-glyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use id="game-weather-icon"/></svg><span id="game-weather-label"></span></span></div>
         </div>
         <strong id="street" hidden></strong><span id="district" hidden></span>
       </div></div>

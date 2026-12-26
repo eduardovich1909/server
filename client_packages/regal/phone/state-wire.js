@@ -35,15 +35,7 @@ function validDraft(v){
    return s;
  }catch(_){return null;}}
  const weatherKinds=Object.freeze(['clear','cloudy','overcast','rain','clearing','storm','haze','fog','snow','blizzard','changing']);
- function daysInMonth(year,month){
-  if(!Number.isInteger(year)||year<1||year>9999||!Number.isInteger(month)||month<1||month>12)return 0;
-  const leap=year%4===0&&(year%100!==0||year%400===0);
-  return [31,leap?29:28,31,30,31,30,31,31,30,31,30,31][month-1];
- }
- function validWorldDate(v){
-  if(typeof v!=='string'||v.length!==10||!/^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}$/.test(v))return false;
-  return Number(v.slice(0,2))<=daysInMonth(Number(v.slice(6)),Number(v.slice(3,5)));
- }
+ const {daysInMonth,validWorldDate}=typeof module==='object'&&module.exports?require('../world-date'):window.regalWorldDate;
  function parseWorld(raw){
   if(typeof raw!=='string'||raw.length>128)return null;
   try{const s=JSON.parse(raw);if(!s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).some(k=>!['clock','date','weather'].includes(k)))return null;

@@ -31,12 +31,34 @@ async function readThirst(c,owner,id) {
 async function setThirst(t,id,thirst) {
   return (await t.query('INSERT INTO regal_character_hydration(character_id,thirst,revision) VALUES($1,$2,1) ON CONFLICT(character_id) DO UPDATE SET thirst=EXCLUDED.thirst,revision=regal_character_hydration.revision+1 RETURNING thirst::int,revision::text',[id,thirst])).rows[0];
 }
+// A lost scope before the transaction callback returns must roll back all
+// SQL writes, including inventory revision and receipt. Only this private
+// sentinel is a definitive refusal; transport/COMMIT errors stay ambiguous.
+async function guardedTransaction(c,active,refusal,fn){
+  const revoked={};
+  let lost=false;
+  const guard=()=>{
+    if(lost)throw revoked;
+    try{if(active())return;}catch(_){}
+    lost=true;throw revoked;
+  };
+  try{
+    guard();
+    return await c.tx(async t=>{
+      guard();
+      const guarded={query:async(...args)=>{
+        guard();const result=await t.query(...args);guard();return result;
+      }};
+      const result=await fn(guarded);
+      guard();return result;
+    });
+  }catch(error){if(error===revoked)return refusal;throw error;}
+}
 async function advanceThirst(c,owner,id,active=()=>true) {
-  return c.tx(async t=>{
+  return guardedTransaction(c,active,null,async t=>{
     const row=(await t.query('SELECT id FROM regal_characters WHERE id=$1 AND owner_id=$2 FOR UPDATE',[id,owner])).rows[0];
-    if(!row || !active())return null;
+    if(!row)return null;
     const state=await readThirst(t,owner,id);
-    if(!active())return null;
     return state.thirst===0 ? state : setThirst(t,id,state.thirst-1);
   });
 }
@@ -48,10 +70,9 @@ function validDrink(key,version,slot) {
 }
 async function drink(c,owner,id,key,version,slot,active=()=>true) {
   if(!validDrink(key,version,slot))return {code:'invalid'};
-  return c.tx(async t=>{
+  return guardedTransaction(c,active,{code:'unavailable'},async t=>{
     const current=await lockInventory(t,owner,id);
     if(current===null)return {code:'denied'};
-    if(!active())return {code:'unavailable'};
     const prev=(await t.query('SELECT expected_version::text AS version,slot FROM regal_inventory_drinks WHERE character_id=$1 AND drink_key=$2',[id,key])).rows[0];
     if(prev)return {code:prev.version===version && prev.slot===slot?'replayed':'invalid'};
     if(current!==version)return {code:'stale'};
@@ -59,7 +80,6 @@ async function drink(c,owner,id,key,version,slot,active=()=>true) {
     if(!item)return {code:'empty'};
     if(item.item_key!=='water')return {code:'not_water'};
     const state=await readThirst(t,owner,id);
-    if(!active())return {code:'unavailable'};
     if(state.thirst===MAX_THIRST)return {code:'full'};
     if(item.quantity===1)await t.query('DELETE FROM regal_inventory_slots WHERE character_id=$1 AND slot=$2',[id,slot]);
     else await t.query('UPDATE regal_inventory_slots SET quantity=quantity-1 WHERE character_id=$1 AND slot=$2',[id,slot]);
