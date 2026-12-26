@@ -62,19 +62,31 @@ async function prepareElectro(c){
     await t.query('INSERT INTO regal_migrations(version) VALUES(120)');
   });
 }
+async function prepareElectroUsage(c){
+  await prepareElectro(c);
+  const sql=fs.readFileSync(path.join(__dirname,'123_vehicle_electro_usage.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=123')).rows.length)return;
+    for(const stmt of sql.split('-- statement').map(x=>x.trim()).filter(Boolean))await t.query(stmt);
+    await t.query('INSERT INTO regal_migrations(version) VALUES(123)');
+  });
+}
+const revision=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,9})$/.test(v)&&!/\s/.test(v)&&Number(v)<=2147483647;
 const cols='policy_version AS "policyVersion",policy_digest AS "policyDigest",model_key AS model,unit,tariff_unit AS "tariffUnit",units_per_tariff_unit AS "unitsPerTariffUnit",capacity_units AS "capacityUnits",initial_units AS "initialUnits",native_revision AS "nativeRevision"';
 const clock=()=>Number(process.hrtime.bigint()/1000000n);
-function createElectroHost({policy:raw,approvedDigest,nativeReadAccepted,garage,getIdentity,canCharge,observeEnergy,verifyEnergy,db,now=clock}={}){
+function createElectroHost({policy:raw,approvedDigest,nativeReadAccepted,garage,getIdentity,canCharge,observeEnergy,verifyEnergy,db,now=clock,usageObservations=false,verifyConsumption}={}){
   const policy=createElectroPolicy(raw,approvedDigest);
   if(!policy||nativeReadAccepted!==true||!garage||typeof garage.observeDriver!=='function'||[getIdentity,canCharge,observeEnergy,verifyEnergy,now].some(x=>typeof x!=='function')||
     !db||typeof db.query!=='function'||typeof db.tx!=='function')throw new TypeError('Missing accepted energy proof or operator policy');
+  if(usageObservations===true&&typeof verifyConsumption!=='function')throw new TypeError('Missing accepted consumption verifier');
   const config=policies.get(policy),pending=new Set(),players=new WeakSet();
   const observe=createStationObserver(policy.locations,p=>{
     const i=getIdentity(p),d=garage.observeDriver(p);
     return i&&d&&d.identity===i&&canCharge(p,d)===true&&getIdentity(p)===i?d:null;
   });
   function time(){try{const n=now();return Number.isSafeInteger(n)&&n>=0&&n<=Number.MAX_SAFE_INTEGER-8000?n:null;}catch(_e){return null;}}
-  async function run(p,quantity,initialize){
+  async function run(p,quantity,initialize,usageAction=null,expectedRevision=null){
     const original=observe(p),start=time();if(!original||start===null)return {code:'denied'};
     const actor=JSON.stringify([original.owner,original.characterId]);
     if(players.has(p)||pending.has(actor)||pending.size>=4)return {code:'busy'};
@@ -106,13 +118,41 @@ function createElectroHost({policy:raw,approvedDigest,nativeReadAccepted,garage,
       finalVerify=verify;
       const kind=(await q('SELECT kind FROM regal_vehicle_storage_kinds WHERE vehicle_id=$1::bigint',[original.vehicleId])).rows[0];
       if(kind&&kind.kind!=='energy')return {code:'conflict'};
-      const before=(await q('SELECT '+cols+' FROM regal_vehicle_energy_storage WHERE vehicle_id=$1::bigint',[original.vehicleId])).rows[0];
+      const before=(await q('SELECT '+cols+' FROM regal_vehicle_energy_storage WHERE vehicle_id=$1::bigint FOR UPDATE',[original.vehicleId])).rows[0];
       const matched=before&&before.policyVersion===policy.version&&before.policyDigest===policy.digest&&before.model===owned.model&&
         ['unit','tariffUnit','unitsPerTariffUnit','capacityUnits'].every(k=>before[k]===terms[k]);
       const state={kind:'energy',policyVersion:policy.version,unit:terms.unit,tariffUnit:terms.tariffUnit,unitsPerTariffUnit:terms.unitsPerTariffUnit,
         capacityUnits:terms.capacityUnits,remainingUnits:accepted.remainingUnits,current:false};
       if(before&&!matched)return {code:'conflict'};
-      if(before&&(before.initialUnits!==accepted.remainingUnits||before.nativeRevision!==accepted.revision))return {code:'stale'};
+      const prepared=(await q('SELECT version FROM regal_migrations WHERE version=123')).rows.length!==0;
+      if(usageObservations===true&&!prepared)return {code:'unavailable'};
+      const latest=before&&prepared?(await q('SELECT revision::text AS revision,native_revision AS "nativeRevision",remaining_units AS "remainingUnits" FROM regal_vehicle_energy_usage WHERE vehicle_id=$1::bigint ORDER BY revision DESC LIMIT 1',[original.vehicleId])).rows[0]:null;
+      const prior=before&&(latest||{revision:'0',nativeRevision:before.nativeRevision,remainingUnits:before.initialUnits});
+      if(latest&&usageObservations!==true)return {code:'stale'};
+      if(usageAction){
+        if(!before)return {code:'uninitialized'};
+        if(usageAction==='read'){
+          if(prior.nativeRevision!==accepted.revision||prior.remainingUnits!==accepted.remainingUnits)return {code:'stale'};
+          verify();return {code:'observed',state:{...state,revision:prior.revision}};
+        }
+        if(expectedRevision!==prior.revision)return {code:'stale'};
+        if(accepted.revision===prior.nativeRevision)return accepted.remainingUnits===prior.remainingUnits?
+          {code:'unchanged',state:{...state,revision:prior.revision}}:{code:'conflict'};
+        if(accepted.remainingUnits>prior.remainingUnits)return {code:'increase'};
+        if(accepted.revision===before.nativeRevision||(await q('SELECT 1 FROM regal_vehicle_energy_usage WHERE vehicle_id=$1::bigint AND native_revision=$2',[original.vehicleId,accepted.revision])).rows.length)return {code:'conflict'};
+        const next=Number(prior.revision)+1;if(!int(next,1))return {code:'conflict'};
+        // Separate trusted proof that the exact transition is consumption, not an unverified charge/measurement.
+        const scope=Object.freeze({identity:original.identity,generation:original.generation,vehicleId:original.vehicleId,model:owned.model,
+          policyVersion:policy.version,policyDigest:policy.digest,unit:terms.unit,tariffUnit:terms.tariffUnit,unitsPerTariffUnit:terms.unitsPerTariffUnit,capacityUnits:terms.capacityUnits});
+        const transition=Object.freeze({previousRevision:prior.revision,previousNativeRevision:prior.nativeRevision,previousUnits:prior.remainingUnits,
+          nativeRevision:accepted.revision,remainingUnits:accepted.remainingUnits,consumedUnits:prior.remainingUnits-accepted.remainingUnits});
+        const confirm=()=>{verify();if(verifyConsumption(p,scope,transition)!==true)throw new Error('Consumption evidence unaccepted');check();};
+        confirm();finalVerify=confirm;written=true;
+        await q('INSERT INTO regal_vehicle_energy_usage(vehicle_id,revision,previous_revision,native_revision,previous_units,remaining_units,consumed_units) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [original.vehicleId,next,Number(prior.revision),accepted.revision,prior.remainingUnits,accepted.remainingUnits,transition.consumedUnits]);
+        confirm();return {code:'recorded',state:{...state,revision:String(next)}};
+      }
+      if(before&&(initialize?(before.initialUnits!==accepted.remainingUnits||before.nativeRevision!==accepted.revision):(prior.remainingUnits!==accepted.remainingUnits||prior.nativeRevision!==accepted.revision)))return {code:'stale'};
       if(!initialize){
         if(!before)return {code:'uninitialized'};
         const balance=await readCash({query:q},original.owner,original.characterId);verify();
@@ -132,10 +172,12 @@ function createElectroHost({policy:raw,approvedDigest,nativeReadAccepted,garage,
       await q('INSERT INTO regal_vehicle_energy_storage(vehicle_id,character_id,model_key,policy_version,policy_digest,unit,tariff_unit,units_per_tariff_unit,capacity_units,initial_units,native_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
         [original.vehicleId,original.characterId,owned.model,policy.version,policy.digest,terms.unit,terms.tariffUnit,terms.unitsPerTariffUnit,terms.capacityUnits,accepted.remainingUnits,accepted.revision]);
       verify();check();return {code:'initialized',state};
-    });check();if(['initialized','replayed','estimated'].includes(result.code))finalVerify();return result;}catch(e){return {code:initialize&&written?'unknown':revoked?'denied':'unavailable'};}
+    });check();if(['initialized','replayed','estimated','observed','recorded','unchanged'].includes(result.code))finalVerify();return result;}catch(e){return {code:written?'unknown':revoked?'denied':'unavailable'};}
     finally{players.delete(p);pending.delete(actor);}
   }
   return Object.freeze({initialize:(p,...extra)=>extra.length?Promise.resolve({code:'invalid'}):run(p,null,true),
-    estimate:(p,quantity,...extra)=>extra.length||!int(quantity,1)?Promise.resolve({code:'invalid'}):run(p,quantity,false)});
+    estimate:(p,quantity,...extra)=>extra.length||!int(quantity,1)?Promise.resolve({code:'invalid'}):run(p,quantity,false),
+    ...(usageObservations===true?{readUsage:(p,...extra)=>extra.length?Promise.resolve({code:'invalid'}):run(p,null,false,'read'),
+      observeUsage:(p,expected,...extra)=>extra.length||!revision(expected)?Promise.resolve({code:'invalid'}):run(p,null,false,'append',expected)}:{})});
 }
-module.exports={electroPolicyDigest,createElectroPolicy,energyCost,energyBounds,prepareElectro,createElectroHost};
+module.exports={electroPolicyDigest,createElectroPolicy,energyCost,energyBounds,prepareElectro,prepareElectroUsage,createElectroHost};

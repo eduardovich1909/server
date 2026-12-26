@@ -504,3 +504,65 @@ endpoint/sequence/action shapes, default opt-in/readiness, failed frame,
 duplicate binding, bounded ingress, death during pending open, focus
 revoked during SQL, stale close vs fresh endpoint, host disposal/reuse
 and exact hide. All 148 previous Chrome fixtures remain unchanged.
+
+### Uninstalled exact local phone browser owner (11:00)
+`client_packages/regal/phone/native-client.js` is the private local
+owner of the existing approved phone CEF. It is **not included in the
+client entry/bundle**, registers no key/native/global CEF/public event,
+creates no browser on import, and defaults closed. The owning shared
+client can explicitly instantiate `createPhoneClientOwner(mp,
+{clientUiAccepted:true,focusMenu,isMenuOpen,ownsFocus,
+getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire})`.
+This uses the actual existing `client_src/index.js` named modal lock
+contract (`focusMenu('phone',true/false)`, `isMenuOpen:()=>locked`,
+`ownsFocus:()=>modals.size===1&&modals.has('phone')`), rather than
+duplicating chat/HUD/control toggles. The trusted owning transport must
+supply the actual current selected-generation reference and explicit
+phone eligibility; this is local UI context, not server character
+authority. Actual local player object, positive health, pause status,
+exclusive modal lock, input/mouse and cursor are checked. No invented
+vehicle restrictions or presumed SIM/number. One owner per native
+client, one exact opaque local lease per browser; uses existing
+`mp.browsers.new('http://package/regal/phone/index.html')`,
+`inputEnabled`/`mouseInputEnabled`, and actual
+`mp.gui.cursor.visible/show`. Named modal release preserves the shared
+manager's deferred unlock; competing modal focus never has its cursor
+hidden by this owner. Failed create/call/forward, lost focus/selection,
+bad clock, native loading failure, disposal and 15s initial ready/bind
+deadline retire only the exact old browser/lease. No automatic retry.
+
+Actual owning native dispatcher must forward exact
+`browserDomReady(browser)` / `browserLoadingFailed(browser)` event
+objects and call `pulse()` on its existing lifecycle/render loop.
+`onReady(lease,browser)` follows exact local DOM readiness; it is
+**not** actual whole-page presentation or acknowledgement proof.
+`deliver(lease,browser,event,...args)` accepts only the existing
+trusted bind/state/hide wire, exact browser/lease, one generation and
+contiguous sequence; `command(lease,actualSourceBrowser,generation,
+seq,name,...args)` accepts only existing bounded CEF actions from
+the actual observed browser reference, one dispatch per state (close
+still available), canonical bounded text, no route/ACK/related-peer
+authority, no raw target/number. Existing RAGE global `mp.trigger`
+action payload **does not supply trusted browser-origin evidence**;
+do not register that event and reconstruct the source from its args.
+The external accepted transport must establish real endpoint
+provenance and server-side selected identity/focus separately. Lease/
+browser references on client and server are distinct; transport must
+correlate them privately. Existing 10:00 `createPhoneUiBinding` and
+`createPhoneUiTransport` consume that trusted server endpoint proxy;
+`onRetire` must revoke the matching actual server lease, not a new one.
+No server-to-client network provider, actual native presentation
+provider, shared entry/boot/flags or GTA acceptance installed.
+
+Tests: `node --test test/phone-native-client.test.cjs` native API
+and actual shared focus-contract doubles plus isolated PGlite loopback
+through real native server host, private server binding, accepted
+endpoint proxy, local client browser owner, exact approved CEF actions,
+owned Garage, actual Messages persistence and endpoint close. This is
+not live GTA/native transport proof. Also actual browser create/
+loading/dispatch failure, pause/selection/competing focus, stale
+browser/lease, malformed/gapped frame, revoked input and owner
+disposal. No CEF markup/style/commands or harness changes, all 148
+previous captures retained. Future integration requires explicit
+shared client entry/bundle registration and accepted transport/source/
+focus authority before any activation.

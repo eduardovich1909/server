@@ -36,8 +36,17 @@ const pageSql='WITH owned AS (SELECT ch.id,a.account_number,a.balance AS bank_ba
   'p.operation_key AS "receiptKey",p.kind,p.amount,p.fee,p.bank_after AS "bankAfter",p.counterparty_account AS "counterpartyAccountNumber",'+
   "p.counterparty_name AS \"counterpartyName\",to_char(p.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS \"recordedAt\" "+
   'FROM owned o LEFT JOIN page p ON TRUE ORDER BY p.recorded_at DESC,p.operation_key COLLATE "C" DESC';
-async function readPage(db,owner,characterId,cursor){
-  const rows=(await db.query(pageSql,[owner,characterId,cursor?cursor.recordedAt:null,cursor?cursor.receiptKey:null])).rows;
+// The original cash ledger proves principal only. Expose an explicit fee
+// solely for an exact linked settled intent from migration 119; never infer
+// free service for legacy moves. Schema detection keeps legacy installs read-only.
+const intentPageSql=pageSql.replace('b.amount::text AS amount,NULL::text AS fee',
+  "b.amount::text AS amount,CASE WHEN i.settled_key=b.operation_key AND i.terms->>'owner'=$1 AND i.terms->>'fee'='0' THEN i.terms->>'fee' ELSE NULL END AS fee")
+  .replace("AND l.delta=CASE WHEN b.kind='deposit' THEN -b.amount ELSE b.amount END WHERE o.tariff IS NOT NULL",
+    "AND l.delta=CASE WHEN b.kind='deposit' THEN -b.amount ELSE b.amount END LEFT JOIN regal_bank_cash_move_intents i ON i.operation_key=b.operation_key AND i.account_number=b.account_number AND i.character_id=b.character_id AND i.kind=b.kind AND i.amount=b.amount WHERE o.tariff IS NOT NULL");
+async function readPage(db,owner,characterId,cursor,current){
+  const prepared=await db.query('SELECT version FROM regal_migrations WHERE version=119');
+  if(!current())return {code:'denied'};
+  const rows=(await db.query(prepared.rows.length?intentPageSql:pageSql,[owner,characterId,cursor?cursor.recordedAt:null,cursor?cursor.receiptKey:null])).rows;
   const h=rows[0];
   if(!h)return {code:'denied'};
   if(h.accountNumber===null)return {code:'unopened'};
@@ -65,7 +74,7 @@ function createBankReadSession(config){
     try{
       if(!current(player,s))return {code:'denied'};
       const {owner,characterId,siteId,kind}=s.bound.terms;
-      const result=await readPage(db,owner,characterId,cursor);
+      const result=await readPage(db,owner,characterId,cursor,()=>current(player,s));
       if(!current(player,s))return {code:'unknown'};
       if(result.code==='denied')return {code:'denied'};
       if(result.code!=='ready'){

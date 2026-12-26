@@ -4,7 +4,7 @@
 const {createFleecaAccess}=require('./fleeca-access');
 const {createBankReadSession}=require('./fleeca-bank-read');
 const {createOpeningQuotes}=require('./fleeca-opening-quotes');
-const {readAccount,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent,readPendingTransferIntent,recoverTransferIntent}=require('./fleeca');
+const {readAccount,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent,readPendingTransferIntent,recoverTransferIntent,readPendingCashMoveIntent,recoverCashMoveIntent}=require('./fleeca');
 const installed=new WeakSet();
 // Bounded per native event bus, retained across host disposal/reinstall in
 // the same process. Never evict unresolved payments or infer failure by time.
@@ -244,6 +244,19 @@ function createNativeFleecaHost(mp,config={}){
         return {code:'pending',recover};
       }catch(_){return {code:'unknown'};}
     }
+    async function pendingCashMove(accountNumber){
+      if(!isCurrent())return {code:'unknown'};
+      try{
+        const prepared=await db.query('SELECT version FROM regal_migrations WHERE version=119');
+        if(!isCurrent())return {code:'unknown'};
+        if(!prepared.rows.length)return {code:'none'};
+        const original=await readPendingCashMoveIntent(db,{owner:a.owner,characterId:a.characterId});
+        if(!isCurrent())return {code:'unknown'};
+        if(!original)return {code:'none'};
+        if(original.accountNumber!==accountNumber||!['deposit','withdraw'].includes(original.kind))return {code:'unknown'};
+        return {code:'pending',operation:original.kind,recover:()=>recoverCashMoveIntent(db,original,isCurrent)};
+      }catch(_){return {code:'unknown'};}
+    }
     function revoke(lease){
       if(presentationLeases.get(p)!==handle||lease!==undefined&&lease!==a.lease)return;
       presentationLeases.delete(p);activePresentations.delete(handle);gate.invalidate(p);
@@ -255,7 +268,7 @@ function createNativeFleecaHost(mp,config={}){
       const now=observe(p);
       if(now&&now.lease===a.lease&&now.identity===a.identity)invalidate(p);
     }
-    handle=Object.freeze({current:isCurrent,pendingTransfer,close,revoke});
+    handle=Object.freeze({current:isCurrent,pendingTransfer,pendingCashMove,close,revoke});
     presentationLeases.set(p,handle);activePresentations.add(handle);
     return handle;
   }

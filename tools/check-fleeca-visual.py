@@ -53,13 +53,15 @@ with sync_playwright() as pw:
             bounds("#logo",484,265,144.9,40.572);bounds("#icon",488,361,46.464,46.464)
             bounds("#back",488,756,245,54);bounds("#primary",745,756,687,54)
             p.evaluate("document.fonts.ready")
+            p.locator("#icon").evaluate("e=>e.decode()")
             assert p.evaluate("document.fonts.check('700 32px RegalInter')")
             for sel in ["#logo","#icon"]:
                 assert p.locator(sel).evaluate("e=>e.complete&&e.naturalWidth>0")
             for sel in ["#recipient","#total","#amount","#status"]:
                 assert p.locator(sel).evaluate("e=>e.scrollWidth<=e.clientWidth+1"),(label,sel)
-        def unknown_shot(recoverable):
+        def unknown_shot(recoverable,operation=None):
             label="runtime-unknown-recoverable" if recoverable else "runtime-unknown-nonrecoverable"
+            if operation: label=f"runtime-{operation}-pending"
             geometry(label)
             assert p.locator("#title").inner_text()=="Результат неизвестен"
             assert p.locator("#balance").inner_text().endswith("—")
@@ -78,9 +80,36 @@ with sync_playwright() as pw:
         draw(dict(revision=6,kind="unknown",payable=False,canRecover=False))
         assert p.locator("#primary").is_disabled()
         unknown_shot(False)
+        revision=6
+        for operation,icon,title,recipient in [
+            ("deposit","deposit","Пополнение выполнено","Банковский счёт"),
+            ("withdraw","withdraw","Снятие выполнено","Наличные")]:
+            revision+=1
+            draw(dict(revision=revision,kind="unknown",operation=operation,payable=False,canRecover=True))
+            assert p.locator("#icon").get_attribute("src")==f"assets/{icon}.svg"
+            unknown_shot(True,operation)
+            p.locator("#primary").click()
+            assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"recover",revision]
+            revision+=1
+            draw(dict(revision=revision,kind="receipt",operation=operation,payable=False,
+                      amount="20",fee="0",total="20",account="1",balance="999"))
+            label=f"runtime-{operation}-historical"
+            geometry(label)
+            assert p.locator("#title").inner_text()==title
+            assert p.locator("#recipient").inner_text()==recipient
+            assert p.locator("#icon").get_attribute("src")==f"assets/{icon}.svg"
+            assert p.locator("#balance").inner_text().endswith("—")
+            assert p.locator("#fee").inner_text()=="$0" and p.locator("#total").inner_text()=="$20"
+            assert p.locator("#primary").inner_text()=="Обновить данные" and p.locator("#primary").is_enabled()
+            p.screenshot(path=str(OUT/f"{label}-{w}x{h}.png"))
+            p.locator("#primary").click()
+            assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"refresh",revision]
+        revision+=1
+        draw(dict(revision=revision,kind="receipt",operation="deposit",payable=False,amount="20",fee="1",total="21",account="1"))
+        assert p.locator("#primary").is_disabled() and p.locator("#total").inner_text()=="—"
         p.keyboard.press("Escape")
         assert p.locator("#stage").is_hidden()
-        draw(dict(revision=7,kind="receipt",payable=False))
+        draw(dict(revision=revision+1,kind="receipt",payable=False))
         assert p.locator("#stage").is_hidden()
         # Design fixture labels only, independently injected into DOM; no runtime
         # fixture mode, balance source, payable quote or synthetic receipt API.
@@ -106,4 +135,4 @@ with sync_playwright() as pw:
         assert not errors,errors
         p.close()
     br.close()
-print("52 Fleeca A2 browser frames (44 design fixtures + 8 actual renderer unknown states); no live authority")
+print("68 Fleeca A2 browser frames (44 design fixtures + 24 actual renderer read states); no live authority")
