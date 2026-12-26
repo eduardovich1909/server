@@ -8,7 +8,7 @@ function fixture() {
   const local={handle:9,vehicle:car,isTypingInTextChat:false,
     getConfigFlag(n){assert.equal(n,32);return flag;},
     setConfigFlag(n,v){assert.equal(n,32);writes.push(v);if(permit)flag=v;}};
-  const mp={players:{local},game:{vehicle:{getVehicleModelNumberOfSeats:()=>2},ui:{isPauseMenuActive:()=>pause}},
+  const mp={players:{local},game:{vehicle:{getModelNumberOfSeats:()=>2},ui:{isPauseMenuActive:()=>pause}},
     gui:{cursor:{get visible(){return cursor;}},chat:{}},keys:{bind(n,down,f){assert.equal(n,0x42);assert.equal(down,false);key=f;}},
     events:{add:(name,f)=>events[name]=f}};
   const make=require('../client_packages/regal/hud-telemetry');

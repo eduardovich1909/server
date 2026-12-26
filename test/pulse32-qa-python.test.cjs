@@ -15,7 +15,7 @@ function verify(args,cwd){
   assert.match(output,/\bOK\b/,output);
 }
 test('Pulse 3.2 exact report and queue offline Python contracts run in ordinary CI',()=>{
-  verify(['-v','test_pulse_summary','test_pulse_queue','test_pulse_local_report'],root);
+  verify(['-v','test_pulse_summary','test_pulse_queue','test_pulse_local_report','test_pulse_cloud_receipt'],root);
 });
 test('historical isolated QA Python evidence and scenarios remain compatible',()=>{
   verify(['discover','-v','-s','windows'],root);
