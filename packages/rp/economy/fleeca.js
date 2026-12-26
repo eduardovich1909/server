@@ -401,7 +401,7 @@ async function managedTransferGuard(t,sender,w){
 // Internal trusted quotation only: the native adapter must bind the resolved
 // recipient, exact amount and explicit current tariff/fee to the selected
 // session and consent. No guessed zero fee, remote invocation or free credit.
-async function transfer(c,input,tracking){
+async function executeTransfer(c,input,tracking,expectedSenderAccount){
   if(!validTransfer(input)||tracking!==undefined&&!validUsageWindow(tracking))return {code:'invalid'};
   const w=tracking===undefined?null:Object.fromEntries([...usageFields,'observedTick'].map(k=>[k,tracking[k]]));
   const p={...scope(input),operationKey:input.operationKey,recipientCharacterId:input.recipientCharacterId,
@@ -422,6 +422,7 @@ async function transfer(c,input,tracking){
     for(const id of ids)accounts.set(id,await lockedAccount(t,{characterId:id}));
     const sender=accounts.get(p.characterId),recipient=accounts.get(p.recipientCharacterId);
     if(!sender)return {code:'unopened'};
+    if(expectedSenderAccount!==undefined&&sender.accountNumber!==expectedSenderAccount)return {code:'conflict'};
     const prev=await previousTransfer(t,p.operationKey);if(prev)return replayTrackedTransfer(t,prev,p,sender,w);
     if(p.characterId===p.recipientCharacterId||!recipient||recipient.accountNumber!==p.recipientAccountNumber||
       !chars.has(p.recipientCharacterId))return {code:'unavailable'};
@@ -449,6 +450,62 @@ async function transfer(c,input,tracking){
     if(w)await markTransferUsage(t,p,sender,w,period);
     return {code:'applied',receipt:transferReceipt(row)};
   });
+}
+async function transfer(c,input,tracking){return executeTransfer(c,input,tracking);}
+const validGuardedTransfer=p=>validTransfer(p)&&accountId(p.senderAccountNumber);
+const guardedTransferTerms=p=>({...scope(p),senderAccountNumber:p.senderAccountNumber,operationKey:p.operationKey,
+  recipientCharacterId:p.recipientCharacterId,recipientAccountNumber:p.recipientAccountNumber,amount:p.amount,fee:p.fee});
+const guardedTracking=w=>w===undefined?undefined:{usageBasis:'principal',...Object.fromEntries([...usageFields,'observedTick'].map(k=>[k,w[k]]))};
+// Closed primitive only: a future caller must prove actual current card/site,
+// recipient consent, fee/limits and authoritative quota policy if applicable.
+// The explicit supplied fee is not a default or an estimate's authority.
+async function transferAt(c,input,current,tracking){
+  if(typeof current!=='function'||!validGuardedTransfer(input)||tracking!==undefined&&!validUsageWindow(tracking))return {code:'invalid'};
+  const p=guardedTransferTerms(input),w=guardedTracking(tracking),revoked=new Error('Transfer authorization revoked');
+  function check(){if(!liveGuard(current))throw revoked;}
+  try{
+    check();
+    const result=await executeTransfer({tx:fn=>c.tx(async t=>{
+      check();
+      const result=await fn({query:async(...args)=>{
+        check();const row=await t.query(...args);check();return row;
+      }});
+      check();return result;
+    })},p,w,p.senderAccountNumber);
+    return liveGuard(current)?result:{code:'unknown'};
+  }catch(err){return err===revoked?{code:'denied'}:{code:'unknown'};}
+}
+// Exact sender-scoped monetary receipt. A supplied tracking claim must match
+// an actual linked usage mark; omission reads monetary history only, never
+// purports to prove quota coverage. No recipient balance or owner disclosure.
+async function readTransferReceipt(c,input,tracking){
+  if(!validGuardedTransfer(input)||tracking!==undefined&&!validUsageWindow(tracking))return null;
+  const p=guardedTransferTerms(input),w=guardedTracking(tracking);
+  const params=[p.owner,p.characterId,p.senderAccountNumber,p.operationKey,p.recipientCharacterId,p.recipientAccountNumber,p.amount,p.fee];
+  let sql='SELECT r.recipient_account::text AS "recipientAccount",r.recipient_character::text AS "recipientCharacter",r.recipient_name AS name,'+
+    'r.amount::text AS amount,r.fee::text AS fee,r.sender_after::text AS "bankAfter" FROM regal_bank_transfers r '+
+    'JOIN regal_bank_accounts a ON a.account_number=r.sender_account AND a.character_id=r.sender_character '+
+    'JOIN regal_characters ch ON ch.id=r.sender_character WHERE ch.owner_id=$1 AND ch.id=$2 AND r.sender_account=$3 AND r.operation_key=$4 '+
+    'AND r.recipient_character=$5 AND r.recipient_account=$6 AND r.amount=$7 AND r.fee=$8';
+  if(w){
+    sql+=' AND EXISTS(SELECT 1 FROM regal_bank_transfer_usage_marks m JOIN regal_bank_transfer_usage_periods p '+
+      'USING(account_number,usage_scope,period_id,start_tick,end_tick) WHERE m.operation_key=r.operation_key AND m.account_number=r.sender_account '+
+      'AND p.usage_scope=$9 AND p.period_id=$10 AND p.policy_version=$11 AND p.time_basis=$12 AND p.start_tick=$13 AND p.end_tick=$14 AND m.observed_tick=$15)';
+    params.push(w.usageScope,w.periodId,w.policyVersion,w.timeBasis,w.startTick,w.endTick,w.observedTick);
+  }
+  const row=(await c.query(sql,params)).rows[0];
+  return row?transferReceipt(row):null;
+}
+// Recovery may occur away from the original branch/ATM, but this guard must
+// prove the current selected sender identity. No payment retry is performed.
+async function readTransferReceiptAt(c,input,current,tracking){
+  if(typeof current!=='function'||!validGuardedTransfer(input)||tracking!==undefined&&!validUsageWindow(tracking))return {code:'invalid'};
+  const p=guardedTransferTerms(input),w=guardedTracking(tracking);
+  if(!liveGuard(current))return {code:'denied'};
+  try{
+    const receipt=await readTransferReceipt(c,p,w);
+    return liveGuard(current)&&receipt?{code:'settled',receipt}:{code:'unknown'};
+  }catch(_){return {code:'unknown'};}
 }
 const tariffs=['standard','premium','luxury'];
 const policyVersion=v=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,47}$/.test(v)&&!/\s/.test(v);
@@ -733,5 +790,5 @@ async function recordCardPeriod(c,policy,input){
     return {code:'recorded',state:{kind:'quoted',accountNumber:card.accountNumber,...quote}};
   });
 }
-module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
+module.exports={prepareFleeca,readAccount,openAccount,openInTransaction,moveCash,moveCashAt,readCashMoveReceipt,readCashMoveReceiptAt,prepareTransfers,resolveRecipient,transfer,transferAt,readTransferReceipt,readTransferReceiptAt,prepareTransferUsage,readTrackedTransferUsage,prepareManagedTransferUsage,enrollManagedTransferUsage,readManagedTransferUsage,closeManagedTransferUsage,prepareRenewableManagedTransferUsage,renewManagedTransferUsage,
   prepareCardOpening,prepareOpeningIntents,readPendingOpeningIntent,reserveOpeningIntent,reconcileOpeningIntent,releaseOpeningIntent,createOpeningPolicy,quoteOpening,readInitialCard,openWithCard,openWithCardAt,readCardOpeningReceipt,readCashMoveAccount,prepareCardBilling,createBillingPolicy,quoteBillingPeriod,readCardBillingState,recordCardPeriod};

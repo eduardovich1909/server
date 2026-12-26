@@ -181,7 +181,7 @@ test('closed native station host: actual garage observation, start-exit invalida
 });
 test('private native location is opt-in, never initializes or exposes registry-only/stored position',async t=>{
   const closed=await fixture(t),id=closed.getIdentity(closed.p),before=closed.queries;
-  assert.equal(await closed.garage.readOwnedNativeLocation(closed.p,id,closed.car.id),null);assert.equal(closed.queries,before);
+  assert.equal(await closed.garage.readOwnedNativeLocation(closed.p,id,closed.car.id),null);assert.equal(await closed.garage.withOwnedNativeLocation(closed.p,id,closed.car.id,'sultan',()=>{throw Error('not accepted');}),null);assert.equal(closed.queries,before);
   const f=await fixture(t,{nativeLocationAccepted:true,spawnInitially:false}),identity=f.getIdentity(f.p);
   assert.equal(await f.garage.readOwnedNativeLocation(f.p,identity,f.car.id),null);assert.equal(f.storeReads,0);assert.equal(f.queries,0);
   await f.call('spawn');f.outputs.length=0;
@@ -239,4 +239,37 @@ test('native location is bounded, rejects pending/expired/backwards reads, retur
   f.onRead(()=>{f.onRead(null);f.advance(-1);});assert.equal(await read(),null);
   f.onRead(()=>{f.onRead(null);v.position={x:12,y:3,z:40};});
   assert.deepEqual(await read(),{position:{x:12,y:3,z:40},dimension:0});
+});
+test('private owned route uses actual garage location proof and exact local native waypoint acknowledgement; no stale completion',async t=>{
+  const {createOwnedVehicleRoute}=require('../packages/rp/vehicles/owned-route');
+  const {createWaypointConfirmer}=require('../client_packages/regal/garage/waypoint');
+  const f=await fixture(t,{nativeLocationAccepted:true}),{p,garage,car,vehicles}=f,identity=f.getIdentity(p),v=vehicles.get(1);
+  const lease={},observed=new WeakMap();let allow=true,sets=0,waypoint=null,afterSet=null,retainedGuard=null;
+  const newRow=()=>{const r=Object.freeze({});observed.set(r,{vehicleId:car.id,model:'sultan',lease});return r;};
+  const ui={setNewWaypoint(x,y){sets++;waypoint={x,y,z:0};},isWaypointActive:()=>!!waypoint,getWaypointBlipEnumId:()=>77,getFirstBlipInfoId:()=>12,getBlipInfoIdCoord:()=>waypoint};
+  const place=createWaypointConfirmer({ui,nativeWaypointAccepted:true,getDimension:()=>p.dimension});
+  const host=createOwnedVehicleRoute({garage,getIdentity:f.getIdentity,canUseRoute:()=>allow,nativeWaypointAccepted:true,now:f.now,
+    resolveObservedRow:(player,i,row)=>player===p&&i===identity?observed.get(row):null,
+    placeWaypoint:async(player,attempt,point,guard)=>{assert.equal(player,p);assert.deepEqual(point.position,{...v.position});retainedGuard=guard;
+      const proof=place(attempt,point,guard);if(afterSet)await afterSet();return proof;}});
+  v.position={x:200.5,y:35.25,z:42};assert.equal(await host.request(p,{}).then(r=>r.code),'denied');assert.equal(sets,0);
+  const row=newRow();assert.deepEqual(await host.request(p,row),{code:'routed'});assert.deepEqual(waypoint,{x:200.5,y:35.25,z:0});
+  assert.equal(retainedGuard(),false);assert.equal((await host.request(p,row)).code,'denied');assert.equal(sets,1);
+  // Host must not authorize a stale model even when vehicle ID is real.
+  const wrong=newRow();observed.set(wrong,{vehicleId:car.id,model:'futo',lease});assert.equal((await host.request(p,wrong)).code,'unavailable');assert.equal(sets,1);
+  // Point changes while actual ownership SQL awaits: latest same-generation point is used.
+  f.onRead(()=>{f.onRead(null);v.position={x:202,y:36,z:42};});
+  assert.equal((await host.request(p,newRow())).code,'routed');assert.deepEqual(waypoint,{x:202,y:36,z:0});assert.equal(sets,2);
+  // A positive local acknowledgment is not enough if target moved after setter.
+  afterSet=async()=>{v.position.x+=1;assert.equal(retainedGuard(),false);v.position.x-=1;assert.equal(retainedGuard(),false);};
+  const stale=newRow();assert.equal((await host.request(p,stale)).code,'unknown');assert.equal(sets,3);
+  assert.equal((await host.request(p,stale)).code,'denied');assert.equal(sets,3);
+  // No positive completion on lost focus/actual selected lease after setter.
+  afterSet=async()=>{allow=false;};
+  assert.equal((await host.request(p,newRow())).code,'unknown');assert.equal(sets,4);allow=true;afterSet=null;
+  // Native generation recycled during SQL never reaches callback.
+  v.position={x:8,y:0,z:30};f.walk();
+  f.onRead(async()=>{f.onRead(null);f.advance(1001);await f.call('return');f.advance(1001);await f.call('spawn');});
+  assert.equal((await host.request(p,newRow())).code,'unavailable');assert.equal(sets,4);
+  assert.equal([...f.events.keys()].some(e=>/route|waypoint/i.test(e)),false);
 });

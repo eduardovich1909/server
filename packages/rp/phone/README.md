@@ -283,3 +283,55 @@ one-shot attempt, immutable history and proven original refusal. Extend
 existing `REGAL_DISPOSABLE_MESSAGES_PG_URL node --test test/phone-messages-postgres.test.cjs`
 disposable PostgreSQL suite with concurrent reservation/process reconnect,
 lost COMMIT and immutable original terms; no new CI workflow.
+
+### Fresh owner pending peer discovery and exact recovery (07:00)
+Explicit `prepareMessageDiscovery(c)` adds migration 112 (indexed own
+sender/owner/character latest intent lookup) after 109; the existing
+partial unique pending index handles at most one unresolved row. The
+fresh selected owner requests discovery with no peer, number, key, text
+or target argument. Actual issued sender is scoped by owner/character;
+pending takes precedence, else the latest *historical* own durable
+intent. Original exact stored thread/contact source must still be
+related, otherwise no target/name/text is disclosed. An inaccessible
+pending intent remains unknown/unavailable and blocks new sends; an
+inaccessible historical row is not a pending claim. No lookup outside
+own stored relation, no first contact or directory.
+
+`createPhoneLifecycle({...,durableMessages:true,messageRecoveryDiscovery:true})`
+(and explicit private native-host config) adds a mutually exclusive
+`openMessageRecovery(player,phoneHandle)` mode. Its opaque row and
+discovery handle are bound to the exact original immutable intent,
+selected owner and generation, bounded 8s reads/30s observed scope,
+shared rate and pending budget. Switch/close/revoke/expiry invalidates
+them. `recoverMessageRow(player,discovery,row)` only re-reads this
+original row even if a newer intent now exists, rechecks exact original
+source and immutable receipt fields; pending returns only its original
+unknown text, never a receipt. Positive exact linked receipt returns
+historical text/receipt without peer/key, and only that permits
+`resumeMessageRecovery` into actual freshly related conversation
+history. No new mutation, resend, release, fake ACK/read/delivery or
+optimistic result. A permanently unresolved pending row still needs
+separately approved policy.
+
+Existing private presenter automatically discovers pending on Messages
+open only under this explicit accepted host capability, reuses existing
+approved neutral unknown/check visual and exact current saved draft.
+When another attempted send is blocked by a durable pending intent,
+discovery replaces the unsubmitted draft with the real original pending
+row, not a fake new attempt. Positive receipt resumes actual server
+history. Historical settled intents do not interrupt ordinary opening;
+the owning trusted host can explicitly request `showMessageRecovery(g,s)`
+on current home/list, not routed from browser actions. No visible new
+screen, CEF markup/style, image, public remote, native activation or
+boot changes. Existing 140 Chrome states remain unchanged.
+
+Tests: PGlite `test/phone-message-intents.test.cjs` covers fresh exact
+row, newer intent vs older observed receipt, foreign/stale/mismatched
+row, actual selected lifecycle discovery and resume, pending original
+text through fresh presenter, positive historical lost-COMMIT receipt
+via trusted host, no duplicate or automatic ACK. Existing disposable
+PostgreSQL suite `REGAL_DISPOSABLE_MESSAGES_PG_URL node --test
+test/phone-messages-postgres.test.cjs` extends real independent
+connections with pending priority, exact historical row recovery after
+a new reservation, and foreign/other-closure refusal. No production
+preparation. Native focus/display/actual GTA acceptance still absent.

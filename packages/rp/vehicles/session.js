@@ -129,8 +129,8 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
   // Separate accepted native-location read, not the registry status above.
   // No default acceptance, no lazy DB preparation, no player/client position
   // claim, no route/remotes. Only an exact current existing owned entity.
-  async function readOwnedNativeLocation(player,identity,id,...extra){
-    if(nativeLocationAccepted!==true||typeof adapter.readOwnedLocation!=='function'||typeof locationNow!=='function'||extra.length||
+  async function ownedLocationRead(player,identity,id,expectedModel,apply){
+    if(nativeLocationAccepted!==true||typeof adapter.readOwnedLocation!=='function'||typeof locationNow!=='function'||
       !player||typeof player!=='object'||!identity||typeof identity!=='object'||!vehicleId(id)||/\s/.test(id))return null;
     let owner,characterId,ready;
     try{owner=identity.owner;characterId=identity.characterId;ready=initialization;}catch(_err){return null;}
@@ -152,17 +152,42 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
     locationPending.add(player);locationActors.add(k);
     try{
       if(!current())return null;
-      const before=lifecycle.observeOwnedLocation(player,identity,id);if(!before||before.dimension!==dimension||!current())return null;
+      const before=lifecycle.observeOwnedLocation(player,identity,id);if(!before||before.dimension!==dimension||expectedModel!==null&&before.model!==expectedModel||!current())return null;
       const db=await ready;if(!current())return null;
       const record=await readOwned(db,owner,characterId,id);if(!record||record.id!==id||record.model!==before.model||!current())return null;
       const after=lifecycle.observeOwnedLocation(player,identity,id);
       if(!after||after.generation!==before.generation||after.model!==record.model||after.dimension!==dimension||!current())return null;
       // Only the latest stable native sample in the same entity generation,
       // with no opaque handle, owner, vehicle ID or historical location.
-      return Object.freeze({position:after.position,dimension:after.dimension});
+      const point=Object.freeze({position:after.position,dimension:after.dimension});
+      if(!apply)return point;
+      // Retain exact native generation/position only within the trusted
+      // callback lifetime. A moving target or retired owner cannot attest
+      // an old waypoint. Never expose the handle or permit later use.
+      let proofLive=true;
+      function guard(){
+        if(!proofLive||!current()){proofLive=false;return false;}
+        const sample=lifecycle.observeOwnedLocation(player,identity,id);
+        proofLive=!!sample&&sample.generation===after.generation&&sample.model===record.model&&sample.dimension===dimension&&
+          ['x','y','z'].every(k=>sample.position[k]===point.position[k])&&current();
+        return proofLive;
+      }
+      try{
+        if(!guard())return null;const result=await apply(point,guard);
+        return guard()?result:null;
+      }finally{proofLive=false;}
     }catch(_err){return null;}finally{locationPending.delete(player);locationActors.delete(k);}
   }
-  return {showPoint,observeDriver,observeRefuelDriver,readOwnedRegistryState,readOwnedNativeLocation};
+  function readOwnedNativeLocation(player,identity,id,...extra){
+    return extra.length?Promise.resolve(null):ownedLocationRead(player,identity,id,null,null);
+  }
+  // PRIVATE server-only closure; caller must resolve a current observed row,
+  // obtain explicit accepted waypoint authority, and never expose it remotely.
+  function withOwnedNativeLocation(player,identity,id,model,apply,...extra){
+    if(extra.length||typeof model!=='string'||!/^[a-z][a-z0-9_]{0,31}$/.test(model)||/\s/.test(model)||typeof apply!=='function')return Promise.resolve(null);
+    return ownedLocationRead(player,identity,id,model,apply);
+  }
+  return {showPoint,observeDriver,observeRefuelDriver,readOwnedRegistryState,readOwnedNativeLocation,withOwnedNativeLocation};
 }
 
 module.exports={options,install};

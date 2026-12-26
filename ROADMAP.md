@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 07:00: семнадцатая параллельная интеграция
+
+Fleeca — closed guarded two-party transfer, actual sender receipt recovery; next durable intent and verified tariff/service rights. Garage — closed exact native waypoint request and local confirmation helper, next actual trusted row/focus/native transport before route activation. Messages — fresh selected owner discovery and exact recovery in existing approved presenter; next native focus/presentation and unresolved policy. No real GTA acceptance. Fleeca choice pending.
+
 ## 26.12 06:00: шестнадцатая параллельная интеграция
 
 Fleeca — closed portfolio with exact receipts and trusted maturity status, actual rate/funding/card terms pending. Garage — exact accepted-only native location observation, next safe route contract with actual selected owner and verified native callback, no guessed data. Messages — durable pending intent and fresh related host recovery, next private recovery of original pending relation without arbitrary client IDs and actual focus binding. No CEF/native activation.

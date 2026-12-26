@@ -16,12 +16,13 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
   if(!object(player)||[current,emit,now].some(f=>typeof f!=='function')||!host||['open','close','openGarage','refreshGarage','leaveGarage','nextGaragePage','inspectGarageRow'].some(k=>typeof host[k]!=='function'))throw TypeError('Invalid phone presenter');
   const messagesEnabled=['openMessageThreads','olderThreads','leaveThreads','targetFromThread','select','read','older','leave'].every(k=>typeof host[k]==='function');let threads=null,threadPage=null,conversation=null,ticket=null,nickname=null,hasOlder=false;
   const senderEnabled=messagesEnabled&&['issueMessage','sendMessage','recoverMessage'].every(k=>typeof host[k]==='function');let dialogueRows=[],latestDialogue=false,sendAttempt=null,refreshDialogue=false,sendRejected=false;
+  const durableDiscovery=messagesEnabled&&host.messageRecoveryDiscoveryEnabled===true&&['openMessageRecovery','leaveMessageRecovery','recoverMessageRow','resumeMessageRecovery'].every(k=>typeof host[k]==='function');let discovery=null;
   const contactsEnabled=['openContacts','leaveContacts','refreshContacts','offerRemove','offerAdd','applyContact'].every(k=>typeof host[k]==='function');let book=null,bookPage=null,contactIntent=null;
   const contactKinds=['contacts','contactsLoading','contactsError','contactConfirm','contactPending','contactRecovery','contactUnavailable','contactNoTarget'];
   const generation=randomBytes(16).toString('hex');let active=true,started=false,handle=null,garage=null,page=null,state=null,seq=0,busy=false,last=0,expires=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-TTL)return null;last=t;return t;}catch(_){return null;}}
   function live(){try{return active&&current()===true&&time()!==null;}catch(_){return false;}}
-  function invalidate(){if(!active)return;active=false;page=null;state=null;dialogueRows=[];sendAttempt=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
+  function invalidate(){if(!active)return;active=false;page=null;state=null;dialogueRows=[];sendAttempt=null;discovery=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
   function publish(kind,fields={}){if(!live()){invalidate();return false;}state=Object.freeze({kind,seq:++seq,...fields});try{emit('state',generation,state);return true;}catch(_){invalidate();return false;}}
   async function start(){if(started||!live())return false;started=true;let result;try{result=await host.open(player);}catch(_){invalidate();return false;}
     if(!result||result.code!=='opened'){invalidate();return false;}if(!live()){try{host.close(player,result.handle);}catch(_){}invalidate();return false;}
@@ -31,7 +32,7 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     garage=result.garage;page={snapshot:result.snapshot,rows:result.vehicles.map(r=>Object.freeze({row:r.row,model:r.model,label:r.label,registryState:r.registryState})),hasMore:result.hasMore};
     expires=time()+TTL;return publish('list',{vehicles:Object.freeze(page.rows.map(dto)),hasMore:page.hasMore,remainingMs:TTL});}
   function home(){return publish('home',{...(messagesEnabled?{messagesEnabled:true}:{}),...(contactsEnabled?{contactsEnabled:true}:{})});}
-  function clearMessages(){if(conversation)host.leave(player,conversation);else if(threads)host.leaveThreads(player,threads);threads=null;threadPage=null;conversation=null;ticket=null;nickname=null;hasOlder=false;dialogueRows=[];latestDialogue=false;sendAttempt=null;refreshDialogue=false;sendRejected=false;}
+  function clearMessages(){if(discovery)host.leaveMessageRecovery(player,discovery.handle);discovery=null;if(conversation)host.leave(player,conversation);else if(threads)host.leaveThreads(player,threads);threads=null;threadPage=null;conversation=null;ticket=null;nickname=null;hasOlder=false;dialogueRows=[];latestDialogue=false;sendAttempt=null;refreshDialogue=false;sendRejected=false;}
   function messageError(){clearMessages();expires=0;return publish('messagesError');}
   function acceptThreads(r){if(!live()){invalidate();return false;}if(r?.code!=='threads'||!object(r.list)||!object(r.snapshot)||!Array.isArray(r.conversations)||r.conversations.length>25||typeof r.hasOlder!=='boolean'||!r.conversations.every(c=>object(c.row)&&validNickname(c.nickname)&&validMessage(c.message)&&[true,false,null].includes(c.unread)))return messageError();
     threads=r.list;threadPage={snapshot:r.snapshot,rows:r.conversations.map(c=>({row:c.row,nickname:c.nickname})),hasOlder:r.hasOlder};expires=time()+TTL;return publish('threads',{threads:Object.freeze(r.conversations.map(c=>Object.freeze({nickname:c.nickname,...messageDto(c.message),unread:c.unread}))),hasOlder:r.hasOlder,remainingMs:TTL,...(senderEnabled?{composeEnabled:true}:{})});}
@@ -50,18 +51,70 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     // latest list. A separate read refresh replaces the bounded projection.
     sendAttempt=null;ticket=null;hasOlder=false;latestDialogue=true;refreshDialogue=true;sendRejected=false;expires=time()+TTL;return publishDialogue();
   }
+  // Same approved existing recovery UI: exact server-owned discovered row,
+  // never a raw key/text from the browser. No resend or artificial ACK.
+  async function resumeDiscovered(){
+    if(!discovery?.proved)return false;
+    const selected=await host.resumeMessageRecovery(player,discovery.handle,discovery.row);
+    if(!live()){invalidate();return false;}
+    if(selected?.code!=='selected'||!object(selected.conversation)||!validNickname(selected.contact?.nickname))return messageError();
+    discovery=null;conversation=selected.conversation;nickname=selected.contact.nickname;
+    return acceptDialogue(await host.read(player,conversation));
+  }
+  async function checkDiscovered(){
+    if(!discovery||!live())return false;
+    if(sendAttempt&&!attemptState('dialoguePending',true))return false;
+    const result=await host.recoverMessageRow(player,discovery.handle,discovery.row);
+    if(!live()){invalidate();return false;}
+    if(['rate','busy'].includes(result?.code)&&sendAttempt)return attemptState('dialogueUnknown');
+    if(result?.code==='unknown'&&isMessageText(result.text)){
+      sendAttempt=Object.freeze({text:result.text});dialogueRows=[];latestDialogue=false;refreshDialogue=false;expires=time()+TTL;
+      return attemptState('dialogueUnknown');
+    }
+    if(result?.code==='settled'&&result.historical===true&&isMessageText(result.text)&&validMessage({text:result.text,timestamp:result.receipt?.timestamp,direction:'outgoing'})){
+      discovery.proved=true;sendAttempt=null;
+      // Resume and read actual full current related history, never fabricate
+      // a conversation or claim an old historical receipt is the latest.
+      return resumeDiscovered();
+    }
+    // Missing proof or original relation invalidation is not an empty
+    // conversation. Drop stale displayed draft instead of claiming current.
+    return messageError();
+  }
+  // Explicitly opt-in host only. Automatically checks pending on Messages
+  // open; older settled history never replaces the normal list unsolicited.
+  async function openMessages(discoverHistory=false){
+    clearMessages();
+    if(durableDiscovery){
+      const found=await host.openMessageRecovery(player,handle);if(!live()){invalidate();return false;}
+      if(found?.code==='discovered'){
+        if(!object(found.discovery)||!object(found.row)||!validNickname(found.nickname)||typeof found.pending!=='boolean')return messageError();
+        discovery={handle:found.discovery,row:found.row,proved:false,expiresAt:time()+30000};nickname=found.nickname;
+        if(found.pending||discoverHistory)return checkDiscovered();
+        clearMessages();
+      }else if(found?.code!=='none'&&(found?.code!=='historicalUnavailable'||discoverHistory))return messageError();
+    }
+    return acceptThreads(await host.openMessageThreads(player,handle));
+  }
+  async function showMessageRecovery(g,s){if(!live()){invalidate();return false;}
+    if(!durableDiscovery||!handle||busy||g!==generation||state?.seq!==s||!['home','threads'].includes(state.kind)||state.kind==='threads'&&time()>=expires)return false;
+    busy=true;if(!publish('messagesLoading')){busy=false;return false;}
+    try{return await openMessages(true);}catch(_){return active?messageError():false;}finally{busy=false;}
+  }
   async function sendAction(text){if(!senderEnabled||!conversation||!latestDialogue||sendAttempt||!isMessageText(text)||time()>=expires)return false;
     busy=true;try{const issued=host.issueMessage(player,conversation,text);if(!live()){invalidate();return false;}if(issued?.code!=='issued'||!isMessageKey(issued.operationKey)){refreshDialogue=true;latestDialogue=false;sendRejected=true;return publishDialogue();}
       sendAttempt=Object.freeze({key:issued.operationKey,text});
       if(!attemptState('dialoguePending')||!live())return false;
       const result=await host.sendMessage(player,conversation,sendAttempt.key);if(!live()){invalidate();return false;}
+      if(result?.code==='recoveryRequired'&&durableDiscovery)return await openMessages(true);
       if(['persisted','replayed'].includes(result?.code)){if(acceptReceipt(result,['persisted','replayed']))return true;return active?attemptState('dialogueUnknown'):false;}
       if(!['denied','invalid','unavailable','conflict','rate','busy'].includes(result?.code))return attemptState('dialogueUnknown');
       // Definite refusal is not an invitation to replay; read again before a
       // new explicitly entered text. Do not present a green unconfirmed bubble.
       sendAttempt=null;latestDialogue=false;refreshDialogue=true;sendRejected=true;return publishDialogue();
     }catch(_){return active?(sendAttempt?attemptState('dialogueUnknown'):messageError()):false;}finally{busy=false;}}
-  async function recoverAction(){if(!sendAttempt||!conversation)return false;busy=true;
+  async function recoverAction(){if(!sendAttempt||!conversation&&!discovery)return false;busy=true;
+    if(discovery){try{return await checkDiscovered();}catch(_){return active?messageError():false;}finally{busy=false;}}
     try{if(!attemptState('dialoguePending',true)||!live())return false;
       const result=await host.recoverMessage(player,conversation,sendAttempt.key,sendAttempt.text);if(!live()){invalidate();return false;}
       if(result?.code==='settled'&&acceptReceipt(result,['settled']))return true;
@@ -80,7 +133,7 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     const refresh=name==='dialogueRefresh'&&kind==='dialogue'&&!args.length&&conversation&&refreshDialogue;
     if(!open&&!next&&!select&&!older&&!refresh)return false;
     busy=true;if(!publish('messagesLoading')){busy=false;return false;}
-    try{if(open){clearMessages();return acceptThreads(await host.openMessageThreads(player,handle));}
+    try{if(open)return await openMessages();
       if(next)return acceptThreads(await host.olderThreads(player,threads,threadPage.snapshot));
       if(older)return acceptDialogue(await host.older(player,conversation,ticket),false);
       if(refresh)return acceptDialogue(await host.read(player,conversation));
@@ -136,7 +189,7 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
       if(!publish('contactsLoading'))return false;if(!acceptBook(await host.refreshContacts(player,book)))return false;return publishBook();
     }catch(_){if(!active)return false;return apply?recovery('unknown',Object.freeze([])):contactError();}finally{busy=false;}
   }
-  function pulse(){if(!live()){invalidate();return false;}if(state&&['list','detail'].includes(state.kind)&&time()>=expires)error();if(state&&['threads','dialogue','compose'].includes(state.kind)&&time()>=expires)messageError();if(state?.kind==='dialogueUnknown'&&dialogueRows.length&&time()>=expires){dialogueRows=[];attemptState('dialogueUnknown');}if(state&&['contacts','contactConfirm'].includes(state.kind)&&time()>=expires)contactError('contactUnavailable');if(state?.kind==='contactRecovery'&&state.contacts.length&&time()>=expires)recovery(state.reason,Object.freeze([]));return true;}
+  function pulse(){if(!live()){invalidate();return false;}if(discovery&&time()>=discovery.expiresAt)messageError();if(state&&['list','detail'].includes(state.kind)&&time()>=expires)error();if(state&&['threads','dialogue','compose'].includes(state.kind)&&time()>=expires)messageError();if(state?.kind==='dialogueUnknown'&&dialogueRows.length&&time()>=expires){dialogueRows=[];attemptState('dialogueUnknown');}if(state&&['contacts','contactConfirm'].includes(state.kind)&&time()>=expires)contactError('contactUnavailable');if(state?.kind==='contactRecovery'&&state.contacts.length&&time()>=expires)recovery(state.reason,Object.freeze([]));return true;}
   async function action(g,s,name,...args){if(!live()){invalidate();return false;}if(!handle||g!==generation||!state||s!==state.seq||typeof name!=='string')return false;
     if(name==='close'&&!args.length){invalidate();return true;}
     if(busy)return false;
@@ -159,6 +212,6 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     const snapshot=page?.snapshot;busy=true;publish('loading');
     try{const result=await (open||!garage?host.openGarage(player,handle):next?host.nextGaragePage(player,garage,snapshot):host.refreshGarage(player,garage));return accept(result);}
     catch(_){return active?error():false;}finally{busy=false;}}
-  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread,composeFromThread});
+  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread,composeFromThread,showMessageRecovery});
 }
 module.exports={createGaragePresenter};

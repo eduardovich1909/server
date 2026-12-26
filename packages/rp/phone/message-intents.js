@@ -19,6 +19,16 @@ async function prepareMessageIntents(c){
     await t.query('INSERT INTO regal_migrations(version) VALUES(109)');
   });
 }
+// Separate additive preparation keeps existing 109 workflows unchanged.
+async function prepareMessageDiscovery(c){
+  await prepareMessageIntents(c);
+  const sql=fs.readFileSync(path.join(__dirname,'112_phone_message_discovery.sql'),'utf8');
+  await c.tx(async t=>{
+    await t.query('SELECT pg_advisory_xact_lock(756721,1)');
+    if((await t.query('SELECT version FROM regal_migrations WHERE version=112')).rows.length)return;
+    await t.query(sql);await t.query('INSERT INTO regal_migrations(version) VALUES(112)');
+  });
+}
 // Use the same sorted character locks as sends and marker writes. Contact
 // removal also serializes on the caller row. No lock held across transactions.
 async function locked(t,p){
@@ -57,7 +67,7 @@ async function release(db,p,token,current){return guarded(db,current,async t=>{
 // attempted token is consumed before the first write, even on an exception.
 function createMessageIntents(db){
   if(!db||typeof db.tx!=='function'||typeof db.query!=='function')throw TypeError('Invalid message intents DB');
-  const attempts=new WeakMap();
+  const attempts=new WeakMap(),discoveries=new WeakMap();
   async function reserveIntent(input,current,...extra){
     if(extra.length||!valid(input)||typeof current!=='function')return {code:'invalid'};
     const p=Object.freeze(terms(input)),token=randomBytes(16).toString('hex');
@@ -96,6 +106,52 @@ function createMessageIntents(db){
       return receipt&&receipt.id===latest.messageId?{code:'settled',historical:true,text:latest.text,receipt}:{code:'unknown'};
     });
   }
-  return Object.freeze({reserve:reserveIntent,send,recover});
+  // No caller peer/key. Pending (at most one per sender) takes precedence;
+  // otherwise indexed latest own intent is historical, not an unresolved
+  // attempt claim. Never scan an arbitrary population or other character.
+  async function discover(input,current,...extra){
+    if(extra.length||!isScope(input)||typeof current!=='function')return {code:'invalid'};
+    const p={owner:input.owner,characterId:input.characterId};
+    const result=await guarded(db,current,async t=>{
+      if(!(await t.query('SELECT version FROM regal_migrations WHERE version=112')).rows.length)return {code:'unavailable'};
+      const own=await readIdentity(t,p);if(own?.kind!=='identity')return {code:'unavailable'};
+      const fields='operation_key AS "operationKey",recipient_phone_id AS "recipientPhoneId",body AS text,source,state';
+      const where=' FROM regal_phone_message_intents WHERE sender_phone_id=$1 AND owner_id=$2 AND character_id=$3';
+      const args=[own.phoneId,p.owner,p.characterId];
+      let original=(await t.query('SELECT '+fields+where+" AND state='pending' LIMIT 1",args)).rows[0];
+      if(!original)original=(await t.query('SELECT '+fields+where+' ORDER BY id DESC LIMIT 1',args)).rows[0];
+      if(!original)return {code:'none'};
+      const related=await readRelatedTarget(t,p,original.recipientPhoneId,original.source);
+      if(!related)return {code:original.state==='pending'?'unavailable':'historicalUnavailable'};
+      return {code:'observed',original,sender:own.phoneId,nickname:related.nickname};
+    });
+    if(result.code!=='observed')return result;
+    if(!allowed(current))return {code:'denied'};
+    const row=Object.freeze({}),original=Object.freeze({...p,...result.original,sender:result.sender});
+    discoveries.set(row,{original,current});
+    return {code:'discovered',row,nickname:result.nickname,pending:original.state==='pending'};
+  }
+  // Re-read the *observed immutable row*, not another later intent for the
+  // same peer. Current related source must still hold. Positive receipt is
+  // required for settlement; this is a read-only check, no replay/release.
+  async function recoverDiscovered(input,row,current,...extra){
+    if(extra.length||!isScope(input)||!row||typeof row!=='object'||typeof current!=='function')return {code:'invalid'};
+    const cap=discoveries.get(row),p=cap?.original;
+    if(!p||input.owner!==p.owner||input.characterId!==p.characterId||!allowed(cap.current)||!allowed(current))return {code:'denied'};
+    return guarded(db,()=>allowed(current)&&allowed(cap.current),async t=>{
+      const sender=await locked(t,p);if(sender!==p.sender||!await readRelatedTarget(t,p,p.recipientPhoneId,p.source))return {code:'unavailable'};
+      const exact=(await t.query('SELECT state,settled_message_id::text AS "messageId" FROM regal_phone_message_intents WHERE operation_key=$1 AND owner_id=$2 AND character_id=$3 AND sender_phone_id=$4 AND recipient_phone_id=$5 AND body COLLATE "C"=$6 AND source=$7',
+        [p.operationKey,p.owner,p.characterId,sender,p.recipientPhoneId,p.text,p.source])).rows[0];
+      if(!exact)return {code:'unknown'};
+      if(exact.state==='released')return {code:'released'};
+      if(exact.state!=='settled')return {code:'unknown',text:p.text};
+      const receipt=await readMessageReceipt(t,p);
+      return receipt&&receipt.id===exact.messageId?{code:'settled',historical:true,text:p.text,receipt,
+        // Internal only: lifecycle strips these before returning the receipt
+        // and may reopen precisely this observed related conversation.
+        peer:Object.freeze({phoneId:p.recipientPhoneId,source:p.source})}:{code:'unknown'};
+    });
+  }
+  return Object.freeze({reserve:reserveIntent,send,recover,discover,recoverDiscovered});
 }
-module.exports={prepareMessageIntents,createMessageIntents};
+module.exports={prepareMessageIntents,prepareMessageDiscovery,createMessageIntents};

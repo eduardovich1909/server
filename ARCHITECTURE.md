@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Семнадцатая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): guarded exact two-party transfer and usage accounting with sender-scoped historical receipt, revocation rollback, ambiguous commit stays unknown. No actual tariff/card/clock or durable intent. [Vehicles](packages/rp/vehicles/README.md): latched fresh owned native location proof and private one-shot observed-row waypoint request/strict local getter confirmation, no public events/transport/native acceptance. [Phone](packages/rp/phone/README.md): additive migration 112 and selected-owner exact durable pending discovery, original related scope, positive receipt only resumes actual current conversation using existing approved recovery screen. No new UI source, boot, flags, live data or native GTA.
+
 ## Шестнадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): actual scoped term portfolio, single SQL + bounded immutable-key pagination and explicit stable trusted maturity evidence; no payout/card authority. [Vehicles](packages/rp/vehicles/README.md): accepted-only exact registry/native location read with own SQL and active generation/pool proof; no native route/activation, history RESTRICT unchanged. [Phone](packages/rp/phone/README.md): migration 109 immutable original related pending intent, one-shot reserved attempt, atomic persistence+threads+receipt settlement, fresh exact related host recovery, unknown never auto-replayed or released; opt-in private host only. No CEF, boot or flags change.
