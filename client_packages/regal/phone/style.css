@@ -45,3 +45,17 @@
 .settings-other>div:last-child{border-bottom:0}.settings-other>div span:last-child{font-size:13px;font-weight:400}
 
 #settings-range{position:absolute;left:0;top:-12px;width:320px;height:30px;margin:0;opacity:0;cursor:pointer;z-index:2}#settings-app:focus-within #settings-track:focus-within{outline:2px solid #f6f6f8;outline-offset:5px}
+
+/* Calendar original 35:2266; current-month read-only, no events/browsing. */
+#calendar-app{position:absolute;inset:0}
+.calendar-content{position:absolute;left:18px;top:104px;width:354px;display:flex;flex-direction:column;gap:10px}
+.calendar-month{height:29px;display:flex;align-items:center;justify-content:space-between}
+.calendar-month span{font-size:24px;color:#a3a4ae}
+.calendar-month h2{font-size:19px;font-weight:700;text-align:center}
+.calendar-weekdays,#calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:3px}
+.calendar-weekdays{height:13px;align-items:center;text-align:center;font-size:11px;color:#a3a4ae}
+#calendar-grid{row-gap:10px}
+.calendar-cell{height:37px;display:flex;align-items:center;justify-content:center;border-radius:9px;font-size:13px;color:#a3a4ae}
+.calendar-cell.current{background:#f43645;color:var(--text);font-weight:700}
+.calendar-today{width:354px;height:96px;padding:12px 13px;display:flex;flex-direction:column;gap:9px;border-radius:14px;border:1px solid #ffffff17;background:var(--panel)}
+.calendar-today h3{font-size:16px;font-weight:600}.calendar-today p{font-size:13px;color:#a3a4ae}

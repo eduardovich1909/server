@@ -60,3 +60,37 @@ RAGE документирует серверные свойства
 
 Локальные тесты: `node --test test/qa-site-measurement.test.cjs
 test/fleeca-qa-probe.test.cjs`.
+
+## Ручная маркировка кандидата точки
+
+`site-evidence.js::validateSiteEvidence({expectedWrapperBuildSha,observation,
+attestation})` — чистая проверка перед отдельным операторским обзором.
+`observation` — ровно DTO измерения выше, без дополнительных данных;
+точный SHA должен совпасть с отдельно ожидаемой wrapper-версией.
+`attestation` содержит явно заданные `label` (короткий ASCII slug
+назначения, без имён/аккаунтов), `purpose`, `model`, `radius` и
+шесть независимых ручных отметок:
+`observationConfirmed,labelConfirmed,purposeConfirmed,modelConfirmed,
+radiusConfirmed,clearanceConfirmed` — все явно true.
+Источник измерения должен быть отдельно проверен оператором; форма
+JSON и совпадение SHA сами по себе не аутентифицируют происхождение.
+Радиус не высчитывается из снимка, диапазон (0,100] — только предел
+существующих технических контрактов. Модель указывается явно
+(каноническое имя либо null при обоснованной неприменимости); для NPC
+отделения/офиса/киоска и учебного слота нужна модель, для ATM — null
+в данном контракте доступа. Не подставляются модели, названия и цены.
+
+Допустимые назначения: `fleeca-branch`, `fleeca-atm`, `fuel-point`,
+`school-kiosk`, `school-slot`, `school-checkpoint`, `dealer`,
+`delivery-office`, `delivery-warehouse`. Это категории ручной
+маркировки, не готовые игровые настройки. Возвращается неизменяемая
+запись `{version:1,kind:"operator-site-candidate",nativeAccepted:false,
+observation,attestation}`. Она намеренно несовместима с активным
+профилем точки. Отметка clearanceConfirmed — только свидетельство
+оператора, не доказательство коллизии/свободной дороги. Нет изменения
+координат/heading измерения, автоматической регистрации, экспорта
+активных настроек, DB, событий или включения флагов. После проверки
+кандидата отдельный доверенный процесс должен пройти профильные
+preflight/топологию, фактическую GTA-приёмку, подтверждение моделей и
+параметров. Тест: `node --test test/qa-site-evidence.test.cjs
+test/qa-site-measurement.test.cjs`.

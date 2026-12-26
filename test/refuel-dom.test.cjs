@@ -20,14 +20,14 @@ test('DOM: only bound generation reveals UI, quantity opens on valid click; no d
   e.fuels.children[0].click();assert.equal(e.quantity.hidden,false);assert.equal(e.range.max,4000);assert.equal(e.full.disabled,true);
   e.range.value=4000;e.range.listeners.input();e.primary.click();e.primary.click();
   assert.deepEqual(sent[1],[ns+'command',g,'quote','Regular',4000]);assert.equal(sent.length,2);
-  const q={revision:'1',type:'Regular',quantityMl:4000,pricePerLitre:'21',expectedCost:'84',remainingMs:24000};
+  const q={revision:'1',type:'Regular',policyVersion:'v1',quantityMl:4000,pricePerLitre:'21',expectedCost:'84',remainingMs:24000};
   draw({kind:'quoted',snapshot,quote:{...q,expectedCost:'85'}});assert.equal(e.primary.disabled,true);
   draw({kind:'quoted',snapshot,quote:q});assert.equal(e.total.textContent,'$84');e.primary.click();e.primary.click();assert.deepEqual(sent[2],[ns+'command',g,'pay','1']);assert.equal(sent.length,3);
   draw({kind:'unknown',snapshot,quote:q});e.primary.click();assert.deepEqual(sent[3],[ns+'command',g,'recover','1']);
 });
 test('fresh bound page displays retained unknown with no station snapshot, recovery only',()=>{
   const {elements:e,handlers:h,sent}=dom(),ns='regal:refuelUI:',g='a'.repeat(32);
-  h[ns+'bind'](g);h[ns+'state'](g,JSON.stringify({kind:'unknown',snapshot:null,quote:{revision:'1',type:'Regular',quantityMl:4000,pricePerLitre:'21',expectedCost:'84',remainingMs:0}}));
+  h[ns+'bind'](g);h[ns+'state'](g,JSON.stringify({kind:'unknown',snapshot:null,quote:{revision:'1',type:'Regular',policyVersion:'v1',quantityMl:4000,pricePerLitre:'21',expectedCost:'84',remainingMs:0}}));
   assert.equal(e.panel.hidden,false);assert.equal(e.quantity.hidden,false);assert.equal(e.range.disabled,true);assert.ok(e.fuels.children.every(b=>b.disabled));
   e.primary.click();assert.deepEqual(sent[1],[ns+'command',g,'recover','1']);
 });
@@ -48,7 +48,7 @@ test('range visual fraction follows exact discrete bounds and recommended label 
   draw({kind:'opening'});assert.equal(e.fuels.children[1].children[2].textContent,'Бензин');
 });
 test('expired/stale quote cannot show payable amount or pay; explicit refresh/quote only',()=>{
-  const {elements:e,handlers:h,sent}=dom(),ns='regal:refuelUI:',g='a'.repeat(32),q={revision:'1',type:'Regular',quantityMl:2000,pricePerLitre:'21',expectedCost:'42',remainingMs:0};
+  const {elements:e,handlers:h,sent}=dom(),ns='regal:refuelUI:',g='a'.repeat(32),q={revision:'1',type:'Regular',policyVersion:'v1',quantityMl:2000,pricePerLitre:'21',expectedCost:'42',remainingMs:0};
   h[ns+'bind'](g);h[ns+'state'](g,JSON.stringify({kind:'expired',snapshot,quote:q}));
   assert.equal(e.formula.textContent,'—');assert.equal(e.total.textContent,'—');assert.equal(e.primary.textContent,'Получить стоимость');
   e.primary.click();assert.deepEqual(sent[1],[ns+'command',g,'quote','Regular',2000]);
@@ -56,23 +56,34 @@ test('expired/stale quote cannot show payable amount or pay; explicit refresh/qu
   assert.equal(e.formula.textContent,'—');assert.equal(e.total.textContent,'—');e.primary.click();assert.deepEqual(sent[2],[ns+'command',g,'refresh']);
 });
 test('payment state labels and bounds do not imply a fresh payable quantity',()=>{
-  const {elements:e,handlers:h}=dom(),ns='regal:refuelUI:',g='a'.repeat(32),q={revision:'1',type:'Regular',quantityMl:2000,pricePerLitre:'21',expectedCost:'42',remainingMs:0};
+  const {elements:e,handlers:h}=dom(),ns='regal:refuelUI:',g='a'.repeat(32),q={revision:'1',type:'Regular',policyVersion:'v1',quantityMl:2000,pricePerLitre:'21',expectedCost:'42',remainingMs:0};
   h[ns+'bind'](g);const draw=(kind,extra={})=>h[ns+'state'](g,JSON.stringify({kind,snapshot,quote:q,...extra}));
   draw('insufficient');assert.equal(e['total-label'].textContent,'Сумма запроса');
   draw('paying');assert.equal(e['total-label'].textContent,'Сумма запроса');assert.equal(e.primary.textContent,'Проверяем оплату…');assert.equal(e.primary.disabled,true);
   draw('capacity');assert.equal(e.amount.textContent,'—');assert.equal(e.formula.textContent,'—');assert.equal(e.total.textContent,'—');assert.equal(e.min.textContent,'—');assert.equal(e.max.textContent,'—');assert.equal(e.range.disabled,true);
   draw('unknown');assert.equal(e['total-label'].textContent,'Сумма запроса');assert.equal(e.total.textContent,'$42');assert.equal(e.min.textContent,'—');assert.equal(e.max.textContent,'—');assert.equal(e.range.style.values['--range-fill'],'0%');
-  draw('settled',{receipt:{type:'Regular',quantityMl:2000,pricePerLitre:'21',cost:'42',capacityMl:5000,remainingMl:2500,balanceAfter:'58'}});assert.equal(e['amount-label'].textContent,'Заправлено');assert.equal(e.amount.textContent,'2 л');assert.equal(e['total-label'].textContent,'Списано наличными');assert.equal(e.min.textContent,'—');assert.equal(e.max.textContent,'—');
+  draw('settled',{receipt:{type:'Regular',policyVersion:'v1',quantityMl:2000,pricePerLitre:'21',cost:'42',capacityMl:5000,remainingMl:2500,balanceAfter:'58'}});assert.equal(e['amount-label'].textContent,'Заправлено');assert.equal(e.amount.textContent,'2 л');assert.equal(e['total-label'].textContent,'Списано наличными');assert.equal(e.min.textContent,'—');assert.equal(e.max.textContent,'—');
   const full={...snapshot,tank:{...snapshot.tank,remainingMl:5000},fuels:snapshot.fuels.map(f=>f.type==='Regular'?{...f,canQuote:false,bounds:{headroomMl:0,stepMl:1000,maxQuantityMl:0,maxCost:'0',full:false}}:f)};
   draw('ready',{snapshot:full,quote:null});e.fuels.children[0].click();assert.equal(e.primary.textContent,'Бак заполнен');assert.equal(e.primary.disabled,true);
 });
 test('historical reconnect receipt has no current tank or payable amount, explicit refresh only',()=>{
-  const {elements:e,handlers:h,sent}=dom(),ns='regal:refuelUI:',g='a'.repeat(32),quote={revision:'1',type:'Regular',quantityMl:2000,pricePerLitre:'21',expectedCost:'42',remainingMs:0};
+  const {elements:e,handlers:h,sent}=dom(),ns='regal:refuelUI:',g='a'.repeat(32),quote={revision:'1',type:'Regular',policyVersion:'v1',quantityMl:2000,pricePerLitre:'21',expectedCost:'42',remainingMs:0};
   h[ns+'bind'](g);const draw=(kind,extra={})=>h[ns+'state'](g,JSON.stringify({kind,snapshot:null,quote,...extra}));
   draw('unknown');assert.equal(e.total.textContent,'$42');assert.equal(e.capacity.textContent,'—');
   e.primary.click();assert.deepEqual(sent.at(-1),[ns+'command',g,'recover','1']);
-  draw('settled',{historical:true,receipt:{type:'Regular',quantityMl:2000,pricePerLitre:'21',cost:'42',capacityMl:5000,remainingMl:2500,balanceAfter:'58'}});
+  draw('settled',{historical:true,receipt:{type:'Regular',policyVersion:'v1',quantityMl:2000,pricePerLitre:'21',cost:'42',capacityMl:5000,remainingMl:2500,balanceAfter:'58'}});
   assert.equal(e.capacity.textContent,'—');assert.equal(e['fuel-level']['stroke-dasharray'],'0 100');assert.equal(e.message.textContent,'Историческая квитанция');assert.equal(e['total-label'].textContent,'Списано наличными');
   e.primary.click();assert.deepEqual(sent.at(-1),[ns+'command',g,'refresh']);
   draw('rejected',{historical:true});assert.equal(e.min.textContent,'—');assert.equal(e.max.textContent,'—');assert.equal(e['limit-label'].textContent,'—');assert.equal(e['total-label'].textContent,'Сумма запроса');assert.equal(e.message.textContent,'Оплата отклонена');assert.equal(e.primary.textContent,'Обновить данные');
+});
+test('old-policy tank keeps actual semicircle and capacity, rejects mismatched payable state and disables fuel choice',()=>{
+ const {elements:e,handlers:h,sent}=dom(),ns='regal:refuelUI:',g='a'.repeat(32);
+ h[ns+'bind'](g);
+ const old={...snapshot,quotePolicyVersion:'v2',fuels:snapshot.fuels.map(f=>({...f,canQuote:false,bounds:null}))};
+ const draw=d=>h[ns+'state'](g,JSON.stringify(d));
+ draw({kind:'ready',snapshot:old});assert.equal(e.panel.hidden,false);assert.equal(e.capacity.textContent,'5 л');
+ assert.equal(e['fuel-level']['stroke-dasharray'],'10 100');assert.ok(e.fuels.children.every(b=>b.disabled));
+ e.fuels.children[0].click();assert.equal(e.quantity.hidden,true);
+ draw({kind:'quoted',snapshot:old,quote:{revision:'1',type:'Regular',policyVersion:'v1',quantityMl:4000,pricePerLitre:'21',expectedCost:'84',remainingMs:24000}});
+ assert.equal(e.quantity.hidden,true);assert.deepEqual(sent,[[ns+'ready',g]]);
 });

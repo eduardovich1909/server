@@ -69,3 +69,15 @@ test('bounded concurrent reads, lost owner, failure, no stale or fabricated valu
   f.owned(null);assert.deepEqual(await f.snapshot.read(f.p),{code:'denied'});
   f.db.query=async()=>{throw Error('private storage detail');};assert.deepEqual(await f.snapshot.read(f.p),{code:'unavailable'});
 });
+test('typed old stored tank policy gives actual tank and explicit active quote policy with no bounds',async()=>{
+ const f=fixture(),cfg=config(),{createTypedFuelSnapshot}=require('../packages/rp/vehicles/fuel-snapshot');
+ f.fuel({liquidType:'Regular',policyVersion:'old-v1',capacityMl:5000,remainingMl:500});
+ const read=createTypedFuelSnapshot({...cfg,db:f.db,readDriver:()=>f.original,now:()=>100,
+ policy:{version:'current-v2',models:[{model:'sultan',storage:'typed-liquid-ml',eligibleTypes:['Regular']}],
+ stations:[{stationId:'fixture',offers:[{type:'Regular',pricePerLitre:'21'},{type:'Plus',pricePerLitre:'20'}]}]}});
+ const snapshot=await read.read(f.p);assert.equal(snapshot.code,'ready');assert.equal(snapshot.quotePolicyVersion,'current-v2');
+ assert.deepEqual(snapshot.tank,{kind:'typed',type:'Regular',policyVersion:'old-v1',capacityMl:5000,remainingMl:500});
+ assert.equal(snapshot.fuels[0].eligible,true);assert.equal(snapshot.fuels[0].bounds,null);assert.equal(snapshot.fuels[0].canQuote,false);
+ const normalized=require('../client_packages/regal/refuel/view').normalizeSnapshot(snapshot);assert.ok(normalized);
+ assert.deepEqual(normalized.tank,snapshot.tank);assert.equal(normalized.fuels[0].bounds,null);
+});

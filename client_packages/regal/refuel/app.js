@@ -2,12 +2,13 @@
   'use strict';
   const V=window.RegalRefuelView,$=id=>document.getElementById(id),panel=$('panel'),ns='regal:refuelUI:';
   if(!V||!window.mp||!mp.events||typeof mp.events.add!=='function'||typeof mp.trigger!=='function')return;
-  const validQuote=q=>q&&typeof q.revision==='string'&&/^[1-9][0-9]{0,15}$/.test(q.revision)&&V.types.includes(q.type)&&q.type!=='Electro'&&V.exactCost(q.quantityMl,q.pricePerLitre)===q.expectedCost&&q.expectedCost!==null&&Number.isInteger(q.remainingMs)&&q.remainingMs>=0&&q.remainingMs<=30000;
+  const validQuote=q=>q&&typeof q.revision==='string'&&/^[1-9][0-9]{0,15}$/.test(q.revision)&&V.types.includes(q.type)&&q.type!=='Electro'&&V.isPolicyVersion(q.policyVersion)&&V.exactCost(q.quantityMl,q.pricePerLitre)===q.expectedCost&&q.expectedCost!==null&&Number.isInteger(q.remainingMs)&&q.remainingMs>=0&&q.remainingMs<=30000;
   const token=s=>typeof s==='string'&&/^[0-9a-f]{32}$/.test(s);
   let gen=null,closing=false,kind='closed',snap=null,type=null,quantity=0,mode='litres',quote=null,receipt=null,deadline=0,awaiting=false,historical=false;
   const send=(...args)=>{if(gen)mp.trigger(ns+'command',gen,...args);};
   const L=n=>Number.isInteger(n)?String(n/1000)+' л':'—',money=n=>n===null||n===undefined?'—':'$'+n;
   const current=()=>snap&&snap.fuels.find(f=>f.type===type);
+  const payableQuote=()=>kind==='quoted'&&quote&&snap&&quote.policyVersion===snap.quotePolicyVersion&&V.select(snap,quote.type,quote.quantityMl)&&Date.now()<deadline;
   const frozen=()=>['quoting','paying','unknown','recovering','settled','stale','rejected','insufficient','capacity'].includes(kind)||awaiting;
   const messages={opening:'Проверяем доступность…',unavailable:'Недоступно',quoting:'Проверяем стоимость…',quoteError:'Не удалось получить стоимость',expired:'Предложение истекло',stale:'Условия изменились',insufficient:'Недостаточно наличных',capacity:'Недостаточно места в баке',rejected:'Оплата отклонена',paying:'Проверяем оплату…',unknown:'Результат оплаты неизвестен',recovering:'Проверяем результат…',settled:'Оплата подтверждена'};
   const buttons={};
@@ -33,20 +34,20 @@
     const confirmed=kind==='settled'&&receipt,shown=confirmed?receipt:['expired','stale','capacity'].includes(kind)?null:quote;
     $('formula').textContent=shown?L(shown.quantityMl)+' × '+money(shown.pricePerLitre):'—';$('total').textContent=shown?money(confirmed?receipt.cost:quote.expectedCost):'—';$('total-label').textContent=confirmed?'Списано наличными':(historical||['unknown','recovering','paying','insufficient'].includes(kind))?'Сумма запроса':'К оплате';$('message').textContent=historical&&confirmed?'Историческая квитанция':messages[kind]||(kind==='quoted'?'Действует ещё':'');$('timer').textContent=kind==='quoted'?Math.max(0,Math.ceil((deadline-Date.now())/1000))+' с':'';
     $('primary').textContent=kind==='paying'?'Проверяем оплату…':kind==='recovering'?'Проверяем результат…':kind==='quoting'?'Проверяем стоимость…':kind==='selected'&&bounds&&bounds.headroomMl===0?'Бак заполнен':kind==='quoted'?'Оплатить наличными':kind==='unknown'?'Проверить результат':['settled','stale','rejected','insufficient','capacity'].includes(kind)?'Обновить данные':'Получить стоимость';
-    $('primary').disabled=awaiting||!(kind==='quoted'&&Date.now()<deadline||kind==='unknown'||['settled','stale','rejected','insufficient','capacity'].includes(kind)||usable&&V.select(snap,type,quantity));
+    $('primary').disabled=awaiting||!(payableQuote()||kind==='unknown'||['settled','stale','rejected','insufficient','capacity'].includes(kind)||usable&&V.select(snap,type,quantity));
   }
   function change(){quote=null;kind='selected';render();}
   $('range').addEventListener('input',()=>{if(frozen())return;const n=Number($('range').value);if(V.select(snap,type,n)){quantity=n;change();}});
   $('litres').addEventListener('click',()=>{if(!frozen()){mode='litres';render();}});$('sum').addEventListener('click',()=>{if(!frozen()){mode='sum';render();}});
   $('full').addEventListener('click',()=>{const f=current();if(!frozen()&&f&&f.bounds&&f.bounds.full){quantity=f.bounds.maxQuantityMl;change();}});
-  $('primary').addEventListener('click',()=>{if($('primary').disabled||awaiting)return;let args;if(kind==='quoted'&&Date.now()<deadline)args=['pay',quote.revision];else if(kind==='unknown')args=['recover',quote.revision];else if(['settled','stale','rejected','insufficient','capacity'].includes(kind))args=['refresh'];else if(V.select(snap,type,quantity))args=['quote',type,quantity];if(args){awaiting=true;render();send(...args);}});
+  $('primary').addEventListener('click',()=>{if($('primary').disabled||awaiting)return;let args;if(payableQuote())args=['pay',quote.revision];else if(kind==='unknown')args=['recover',quote.revision];else if(['settled','stale','rejected','insufficient','capacity'].includes(kind))args=['refresh'];else if(V.select(snap,type,quantity))args=['quote',type,quantity];if(args){awaiting=true;render();send(...args);}});
   $('close').addEventListener('click',()=>{closing=true;send('close');kind='closed';render();});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){e.preventDefault();$('close').click();}});
   mp.events.add(ns+'bind',g=>{if(!gen&&token(g)){gen=g;mp.trigger(ns+'ready',g);}});
   mp.events.add(ns+'state',(g,json)=>{if(!gen||g!==gen||typeof json!=='string'||json.length>16000)return;let d;try{d=JSON.parse(json);}catch(_e){return;}if(closing&&d&&d.kind!=='closed')return;if(!d||!['closed','opening','ready','unavailable','quoting','quoteError','quoted','expired','stale','rejected','insufficient','capacity','paying','unknown','recovering','settled'].includes(d.kind))return;
     const s=d.snapshot?V.normalizeSnapshot(d.snapshot):null;if(d.snapshot&&!s)return;if(['ready','quoted','quoting','quoteError'].includes(d.kind)&&!s)return;
     if(['quoted','paying','unknown','recovering','settled','expired','stale','rejected','insufficient','capacity'].includes(d.kind)&&!validQuote(d.quote))return;
-    if(d.kind==='quoted'){const selected=V.select(s,d.quote.type,d.quote.quantityMl);if(!selected||selected.cost!==d.quote.expectedCost||!d.quote.remainingMs)return;}
-    if(d.kind==='settled'&&(!d.receipt||d.receipt.type!==d.quote.type||d.receipt.quantityMl!==d.quote.quantityMl||d.receipt.pricePerLitre!==d.quote.pricePerLitre||d.receipt.cost!==d.quote.expectedCost))return;
+    if(d.kind==='quoted'){const selected=V.select(s,d.quote.type,d.quote.quantityMl);if(!selected||d.quote.policyVersion!==s.quotePolicyVersion||selected.cost!==d.quote.expectedCost||!d.quote.remainingMs)return;}
+    if(d.kind==='settled'&&(!d.receipt||d.receipt.type!==d.quote.type||d.receipt.policyVersion!==d.quote.policyVersion||d.receipt.quantityMl!==d.quote.quantityMl||d.receipt.pricePerLitre!==d.quote.pricePerLitre||d.receipt.cost!==d.quote.expectedCost))return;
     if(d.historical===true&&(s||!['settled','rejected'].includes(d.kind)))return;
     awaiting=false;historical=d.historical===true;kind=d.kind;snap=s;quote=d.quote||null;receipt=d.receipt||null;
     if(['closed','ready','opening','unavailable'].includes(kind)){type=null;quantity=0;mode='litres';}

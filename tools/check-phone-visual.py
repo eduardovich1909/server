@@ -62,7 +62,20 @@ with sync_playwright() as pw:
         world(GEN,{'clock':'08:06'});assert p.locator('#weather-condition').inner_text()=='Погода недоступна' and p.locator('#weather-time').inner_text()=='08:06' and p.locator('#weather-date').inner_text()=='Дата неизвестна'
         world(GEN,{});assert p.locator('#weather-condition').inner_text()=='Погода недоступна' and p.locator('#weather-time').inner_text()=='—:—';shot('weather-unknown')
         p.locator('#weather-back').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']
-        draw('home',weatherEnabled=True);p.locator('#open-garage').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'garage']
+        draw('home',weatherEnabled=True,calendarEnabled=True);assert p.locator('.app:enabled').count()==3;p.locator('#calendar-preview').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'calendar']
+        draw('calendar');fit();assert p.locator('#calendar-app').is_visible() and p.locator('#garage').is_hidden() and p.locator('#weather-app').is_hidden()
+        bounds('#calendar-app',x+12*scale,y+12*scale,390*scale,844*scale)
+        world(GEN,{'clock':'08:06','date':'11.12.2026'});assert p.locator('#calendar-month-title').inner_text()=='Декабрь 2026'
+        assert p.locator('#calendar-grid .calendar-cell').count()==35 and p.locator('#calendar-grid .current').inner_text()=='11'
+        bounds('.calendar-month',x+30*scale,y+116*scale,354*scale,29*scale)
+        bounds('#calendar-grid .calendar-cell:first-child',x+30*scale,y+178*scale,48*scale,37*scale)
+        bounds('.calendar-today',x+30*scale,y+413*scale,354*scale,96*scale);assert p.locator('#calendar-grid .current').get_attribute('aria-current')=='date';shot('calendar-current')
+        world(GEN,{'date':'31.12.2013'});assert p.locator('#calendar-grid .calendar-cell').count()==42;bounds('.calendar-today',x+30*scale,y+460*scale,354*scale,96*scale)
+        world(GEN,{'date':'01.01.2014'});assert p.locator('#calendar-month-title').inner_text()=='Январь 2014' and p.locator('#calendar-grid .current').inner_text()=='1';shot('calendar-rollover')
+        world(GEN,{'date':'29.02.2000'});assert p.locator('#calendar-month-title').inner_text()=='Февраль 2000' and p.locator('#calendar-grid .current').inner_text()=='29';shot('calendar-leap')
+        world(GEN,{'date':'31.02.2000'});assert p.locator('#calendar-grid').is_hidden() and p.locator('#calendar-grid .calendar-cell').count()==0 and p.locator('#calendar-today-title').inner_text()=='Игровая дата недоступна';shot('calendar-unknown')
+        p.locator('#calendar-back').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']
+        draw('home',weatherEnabled=True,calendarEnabled=True);p.locator('#open-garage').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'garage']
         draw('loading');fit();bounds('.categories',x+30*scale,y+116*scale,354*scale,44*scale);shot('loading')
         draw('list',vehicles=[VEHICLE,{'model':'blista','label':'Blista','registryState':'unknown'}],hasMore=True,remainingMs=8000);fit();bounds('.card:first-child',x+30*scale,y+199*scale,354*scale,98*scale);assert p.locator('.car-name').all_inner_texts()==['Sultan','Blista'];shot('list');p.locator('.card').first.click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'inspect',0]
         draw('detail',vehicle=VEHICLE,remainingMs=8000);fit();bounds('.inline',x+30*scale,y+307*scale,354*scale,254*scale);assert p.locator('button:enabled').filter(has_text='Доставить').count()==0;shot('detail');p.locator('#close-detail').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'back']

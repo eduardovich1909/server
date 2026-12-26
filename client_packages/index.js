@@ -2787,7 +2787,7 @@ module.exports=function createIdleCameraGuard(mp,{active,now=Date.now}={}){
 // Never pass it to the provenance-requiring native owner's command() or to
 // the trusted phone mutation/presentation lifecycle.
 const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
-const {parse,token}=require('./state-wire');
+const {parse,token,validWorldDate}=require('./state-wire');
 const {readWorld}=require('../hud-telemetry');
 const {createSettingsBinding}=require('./settings-binding');
 const {createQaSettingsInput}=require('./settings-qa-input');
@@ -2795,7 +2795,7 @@ function world(game){
  const sample=readWorld(game);
  // GTA in-game month is zero-based; never fall back to PC/system date.
  try{const c=game.clock,d=c.getDayOfMonth(),m=c.getMonth(),y=c.getYear();
-  if(Number.isInteger(d)&&d>=1&&d<=31&&Number.isInteger(m)&&m>=0&&m<=11&&Number.isInteger(y)&&y>=1&&y<=9999)sample.date=String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+String(y).padStart(4,'0');
+  if(Number.isInteger(d)&&d>=1&&d<=31&&Number.isInteger(m)&&m>=0&&m<=11&&Number.isInteger(y)&&y>=1&&y<=9999){const date=String(d).padStart(2,'0')+'.'+String(m+1).padStart(2,'0')+'.'+String(y).padStart(4,'0');if(validWorldDate(date))sample.date=date;}
  }catch(_){}return sample;
 }
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
@@ -2901,8 +2901,9 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
   if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
   if(args.length!==0)return;
-  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather'].includes(k)||name==='back'&&['list','error','weather'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true,...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather','calendar'].includes(k)||name==='back'&&['list','error','weather','calendar'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true,calendarEnabled:true,...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
   if(name==='weather'&&k==='home'&&a.state.weatherEnabled===true){a.list=null;return show(a,{kind:'weather'});}
+  if(name==='calendar'&&k==='home'&&a.state.calendarEnabled===true){a.list=null;return show(a,{kind:'calendar'});}
   if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
   if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
   if(name==='back'&&k==='detail')return remaining>0?show(a,{kind:'list',vehicles:l.vehicles,hasMore:l.hasMore,remainingMs:remaining}):read(a,'garage');
@@ -3121,10 +3122,10 @@ function validDraft(v){
   if(typeof v!=='string'||v.length<1||v.length>2048||!v.trim()||/[\x00-\x09\x0b-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(v))return false;
   try{if(v!==v.normalize('NFC'))return false;let bytes=0;for(const c of v){const n=c.codePointAt(0);bytes+=n<=0x7f?1:n<=0x7ff?2:n<=0xffff?3:4;if(bytes>2048)return false;}return true;}catch(_){return false;}
 }
- function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','weather','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
+ function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','weather','calendar','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
    if(s.kind==='list'){if(Object.keys(s).sort().join(',')!=='hasMore,kind,remainingMs,seq,vehicles'||!Array.isArray(s.vehicles)||s.vehicles.length>25||!s.vehicles.every(validVehicle)||typeof s.hasMore!=='boolean')return null;}
    else if(s.kind==='detail'||['routePending','routeUnknown'].includes(s.kind)){if(Object.keys(s).sort().join(',')!=='kind,remainingMs,seq,vehicle'||!(validVehicle(s.vehicle)||s.kind!=='detail'&&s.vehicle===null))return null;}
-   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[]),...(s.settingsEnabled===true?['settingsEnabled']:[])].sort().join(',')))return null;}
+   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[]),...(s.calendarEnabled===true?['calendarEnabled']:[]),...(s.settingsEnabled===true?['settingsEnabled']:[])].sort().join(',')))return null;}
    else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
      if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
      if(s.kind==='contactConfirm'&&(!exact(s,'contacts,kind,nickname,operation,remainingMs,seq')||!validName(s.nickname)||!['add','remove'].includes(s.operation)))return null;
@@ -3142,15 +3143,24 @@ function validDraft(v){
    return s;
  }catch(_){return null;}}
  const weatherKinds=Object.freeze(['clear','cloudy','overcast','rain','clearing','storm','haze','fog','snow','blizzard','changing']);
+ function daysInMonth(year,month){
+  if(!Number.isInteger(year)||year<1||year>9999||!Number.isInteger(month)||month<1||month>12)return 0;
+  const leap=year%4===0&&(year%100!==0||year%400===0);
+  return [31,leap?29:28,31,30,31,30,31,31,30,31,30,31][month-1];
+ }
+ function validWorldDate(v){
+  if(typeof v!=='string'||v.length!==10||!/^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}$/.test(v))return false;
+  return Number(v.slice(0,2))<=daysInMonth(Number(v.slice(6)),Number(v.slice(3,5)));
+ }
  function parseWorld(raw){
   if(typeof raw!=='string'||raw.length>128)return null;
   try{const s=JSON.parse(raw);if(!s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).some(k=>!['clock','date','weather'].includes(k)))return null;
    if('clock' in s&&(typeof s.clock!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s.clock)||s.clock.length!==5))return null;
-   if('date' in s&&(typeof s.date!=='string'||! /^(0[1-9]|[12][0-9]|3[01])\.(0[1-9]|1[0-2])\.[0-9]{4}$/.test(s.date)||s.date.length!==10||s.date.endsWith('.0000')))return null;
+   if('date' in s&&!validWorldDate(s.date))return null;
    if('weather' in s&&!weatherKinds.includes(s.weather))return null;return s;
   }catch(_){return null;}
  }
- const api=Object.freeze({parse,parseWorld,token,validDraft,contactKinds,messageKinds});
+ const api=Object.freeze({parse,parseWorld,validWorldDate,daysInMonth,token,validDraft,contactKinds,messageKinds});
  if(typeof module==='object'&&module.exports)module.exports=api;
  else window.regalPhoneStateWire=api;
 })();

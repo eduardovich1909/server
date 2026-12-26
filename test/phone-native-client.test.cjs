@@ -94,7 +94,7 @@ function cefFixture(){
  sandbox.window=sandbox;vm.createContext(sandbox);
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
- return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,filter:id=>get(id).style.filter,hidden:id=>get(id).hidden,disabled:id=>get(id).disabled,click:id=>get(id).onclick(),change:(id,v)=>{get(id).value=v;get(id).onchange();},expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,filter:id=>get(id).style.filter,hidden:id=>get(id).hidden,children:id=>get(id).children,disabled:id=>get(id).disabled,click:id=>get(id).onclick(),change:(id,v)=>{get(id).value=v;get(id).onchange();},expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
 }
 test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
  const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false},{kind:'home',weatherEnabled:false},{kind:'weather',temperature:20}];
@@ -112,7 +112,7 @@ test('malformed exact-generation initial or subsequent state retires owner befor
 });
 test('native owner and actual CEF accept each supported state kind with contiguous sequence and unchanged close',()=>{
  const vehicle={model:'blista',label:'Blista',registryState:'unknown'},m={direction:'incoming',text:'Привет',timestamp:'2026-12-26T00:00:00.000Z'},ttl={remainingMs:100};
- const frames=[...['lock','home','weather','loading','error','messagesError','messagesLoading','contactsLoading','contactsError','contactPending','contactUnavailable','contactNoTarget'].map(kind=>({kind})),{kind:'list',vehicles:[vehicle],hasMore:false,...ttl},{kind:'detail',vehicle,...ttl},{kind:'routePending',vehicle,...ttl},{kind:'routeUnknown',vehicle:null,...ttl},{kind:'threads',threads:[{...m,nickname:'Анна',unread:true}],hasOlder:false,...ttl},{kind:'dialogue',nickname:'Анна',messages:[m],hasOlder:false,sendEnabled:true,...ttl},{kind:'compose',nickname:'Анна',sendEnabled:true,...ttl},{kind:'dialoguePending',nickname:'Анна',messages:[],draft:'🙂\nПривет',...ttl},{kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'Привет',...ttl},{kind:'contacts',contacts:['Анна'],...ttl},{kind:'contactConfirm',contacts:['Анна'],nickname:'Анна',operation:'remove',...ttl},{kind:'contactRecovery',contacts:['Анна'],reason:'unknown',...ttl}];
+ const frames=[...['lock','home','weather','calendar','loading','error','messagesError','messagesLoading','contactsLoading','contactsError','contactPending','contactUnavailable','contactNoTarget'].map(kind=>({kind})),{kind:'list',vehicles:[vehicle],hasMore:false,...ttl},{kind:'detail',vehicle,...ttl},{kind:'routePending',vehicle,...ttl},{kind:'routeUnknown',vehicle:null,...ttl},{kind:'threads',threads:[{...m,nickname:'Анна',unread:true}],hasOlder:false,...ttl},{kind:'dialogue',nickname:'Анна',messages:[m],hasOlder:false,sendEnabled:true,...ttl},{kind:'compose',nickname:'Анна',sendEnabled:true,...ttl},{kind:'dialoguePending',nickname:'Анна',messages:[],draft:'🙂\nПривет',...ttl},{kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'Привет',...ttl},{kind:'contacts',contacts:['Анна'],...ttl},{kind:'contactConfirm',contacts:['Анна'],nickname:'Анна',operation:'remove',...ttl},{kind:'contactRecovery',contacts:['Анна'],reason:'unknown',...ttl}];
  const f=fixture(),ui=f.make(),a=ui.open(),cef=cefFixture();ui.browserDomReady(a.endpoint);
  const nativeCall=a.endpoint.call;a.endpoint.call=function(...args){nativeCall.apply(this,args);cef.call(...args);};
  assert.equal(ui.deliver(a.lease,a.endpoint,NS+'bind',G),true);
@@ -247,4 +247,21 @@ test('native Settings owner also requires current exact Home capability, rather 
  ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":1}');assert.equal(ui.openSettingsChannel(a.lease,a.endpoint,G,1),null);
  ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":2,"settingsEnabled":true}');const c=ui.openSettingsChannel(a.lease,a.endpoint,G,2);assert.ok(c);
  ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":3}');assert.equal(c.current(),false);assert.equal(ui.openSettingsChannel(a.lease,a.endpoint,G,3),null);
+});
+
+
+test('actual Calendar CEF derives current date, rollover and independent stale clearing, no reminder or day action',()=>{
+ const cef=cefFixture(),send=(kind,seq,extra={})=>cef.call(NS+'state',G,JSON.stringify({kind,seq,...extra}));
+ cef.call(NS+'bind',G);send('home',1);assert.equal(cef.disabled('calendar-preview'),true);
+ send('home',2,{calendarEnabled:true});assert.equal(cef.disabled('calendar-preview'),false);cef.click('calendar-preview');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,2,'calendar']);
+ send('calendar',3);assert.equal(cef.hidden('calendar-app'),false);assert.equal(cef.hidden('garage'),true);assert.equal(cef.hidden('weather-app'),true);
+ cef.call(NS+'world',G,JSON.stringify({date:'26.12.2013'}));assert.equal(cef.text('calendar-month-title'),'Декабрь 2013');assert.equal(cef.text('calendar-today-title'),'Сегодня, 26 декабря');
+ assert.equal(cef.children('calendar-grid').length,42);assert.equal(cef.children('calendar-grid').filter(c=>c.className.includes(' current')).length,1);
+ assert.equal(cef.children('calendar-grid')[31].textContent,'26');
+ cef.call(NS+'world','b'.repeat(32),JSON.stringify({date:'01.01.2014'}));assert.equal(cef.text('calendar-month-title'),'Декабрь 2013');
+ cef.call(NS+'world',G,JSON.stringify({date:'01.01.2014'}));assert.equal(cef.text('calendar-today-title'),'Сегодня, 1 января');assert.equal(cef.children('calendar-grid').length,35);
+ cef.call(NS+'world',G,JSON.stringify({date:'29.02.2000'}));assert.equal(cef.text('calendar-today-date'),'29.02.2000');
+ cef.call(NS+'world',G,JSON.stringify({date:'31.02.2000'}));assert.equal(cef.hidden('calendar-grid'),true);assert.equal(cef.children('calendar-grid').length,0);assert.equal(cef.text('calendar-today-title'),'Игровая дата недоступна');assert.equal(cef.text('calendar-number'),'—');
+ cef.call(NS+'world',G,JSON.stringify({date:'29.02.2000'}));cef.expireWorld();assert.equal(cef.hidden('calendar-grid'),true);assert.equal(cef.children('calendar-grid').length,0);
+ cef.click('calendar-back');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,3,'back']);send('home',4,{calendarEnabled:true});assert.equal(cef.hidden('calendar-app'),true);
 });
