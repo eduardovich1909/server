@@ -125,7 +125,16 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  mp.events.add(UI+'action',action);
  mp.events.add('browserDomReady',b=>{owner.browserDomReady(b);});
  mp.events.add('browserLoadingFailed',b=>{owner.browserLoadingFailed(b);});
- for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
+ for(const event of ['regal:auth:open','regal:characters:open','regal:appearance:open','regal:style:open'])mp.events.add(event,close);
+ // A native spawn can retain the same local wrapper and selected server
+ // identity. Retire its old handset/request anyway. Other actors' lifecycle
+ // notifications must not close our local modal (argumentless is local).
+ for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{if(!p||p===mp.players.local)close();});
+ mp.events.add('regal:characters:state',raw=>{
+  try{const s=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=s?.characterId;
+   if(s?.status==='selected'&&typeof id==='string'&&/^[1-9][0-9]{0,9}$/.test(id)&&!/\s/.test(id)&&Number(id)<=2147483647)close();
+  }catch(_){}
+ });
  mp.events.add('render',()=>{
   sampleKey();const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false)){
    if(t!==null&&t-request.at>=WAIT&&blocked()===null)report('timeout');request=null;

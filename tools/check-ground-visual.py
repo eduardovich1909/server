@@ -28,7 +28,26 @@ with sync_playwright() as pw:
    gap=close['y']-personal['y']-personal['height']
    assert gap>=8*min(1,height/1080,width/960),(width,height,personal,close,gap)
    assert close['y']+close['height']<=height+1,close
+  def artwork_bounds():
+   scale=min(1,height/1080,width/960)
+   boxes=p.evaluate('''()=>Array.from(document.querySelectorAll('.has-ground .slot .item-glyph'),icon=>{
+    const rect=node=>{const r=node.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+    const use=icon.querySelector('use'), shape=use.getBBox(), matrix=use.getScreenCTM();
+    const a=new DOMPoint(shape.x,shape.y).matrixTransform(matrix),z=new DOMPoint(shape.x+shape.width,shape.y+shape.height).matrixTransform(matrix);
+    return {icon:rect(icon),art:[a.x,a.y,z.x-a.x,z.y-a.y],slot:rect(icon.closest('.slot')),qty:rect(icon.closest('.slot').querySelector('.qty'))};
+   })''')
+   assert boxes, (width,height,'no artwork in fixture')
+   for b in boxes:
+    x,y,w,h=b['icon']; sx,sy,sw,sh=b['slot']; qx,qy,qw,qh=b['qty']
+    assert abs(w-32*scale)<=1 and abs(h-32*scale)<=1,(width,height,'approved artwork size',b)
+    assert abs(x+w/2-sx-sw/2)<=1 and abs(y+h/2-sy-sh/2)<=1,(width,height,'center',b)
+    assert sx<=x and sy<=y and x+w<=sx+sw and y+h<=sy+sh,(width,height,'inside cell',b)
+    # The SVG viewport is partly transparent; test the rendered artwork bounds.
+    ax,ay,aw,ah=b['art']
+    overlap_x=min(ax+aw,qx+qw)-max(ax,qx); overlap_y=min(ay+ah,qy+qh)-max(ay,qy)
+    assert min(overlap_x,overlap_y)<=1,(width,height,'quantity overlaps artwork',b)
   close_gap()
+  artwork_bounds()
   p.locator('#slots .slot').first.click()
   close_gap()
   p.evaluate("state=>handlers['regal:inventoryUI:state'](JSON.stringify(state))",snapshot)
@@ -47,7 +66,15 @@ with sync_playwright() as pw:
   p.locator('#pick-ground').click()
   assert p.evaluate('sent.at(-1)')==['regal:inventoryUI:groundPick','2',3,'7']
   assert p.locator('#ground-count').inner_text()=='2 / 30'
-  p.evaluate("state=>handlers['regal:inventoryUI:state'](JSON.stringify(state))",{**snapshot,'version':'3','ground':{'status':'unavailable'}})
+  # The same approved bounds apply to a real stowed backpack item in the personal grid.
+  stowed={**snapshot,'version':'3','items':snapshot['items']+[row(9,'field_backpack','Рюкзак')],
+          'backpack':{'equipped':False,'items':[]}}
+  p.evaluate("state=>handlers['regal:inventoryUI:state'](JSON.stringify(state))",stowed)
+  assert not p.locator('#backpack-panel').is_visible()
+  assert p.locator('#slots .slot').nth(8).locator('use').get_attribute('href')=='#item-field_backpack'
+  artwork_bounds()
+  p.screenshot(path=str(out/f'ground-stowed-{width}.png'))
+  p.evaluate("state=>handlers['regal:inventoryUI:state'](JSON.stringify(state))",{**snapshot,'version':'4','ground':{'status':'unavailable'}})
   assert not p.locator('#ground-panel').is_visible()
   assert p.locator('#slots').is_visible()
   p.keyboard.press('Escape')

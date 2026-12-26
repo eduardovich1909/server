@@ -12,14 +12,17 @@ module.exports = function installAuth(mp,focusMenu=()=>{}) {
     const active = browser;
     browser = null; ready = false; pending = false;
     clearTimeout(loadTimer); loadTimer = null;
-    try { if (active) active.destroy(); }
+    try { if (active) active.destroy(); } catch (_) { /* Browser may already be gone. */ }
     finally { focusMenu('auth',false);  if (ownCursor) mp.gui.cursor.show(false, false); ownCursor = false; }
   }
   function failed() {
     close(); mp.gui.chat.push('Regal: экран входа не загрузился. Переподключитесь к серверу.');
   }
   function notify(state) {
-    if (browser && ready) browser.call(U + 'state', JSON.stringify(state));
+    const active=browser;
+    if(!active||!ready)return;
+    try{active.call(U+'state',JSON.stringify(state));}
+    catch(_){if(browser===active)failed();}
   }
   mp.events.add('playerReady', () => { if (!greeted) { greeted = true; mp.events.callRemote(A + 'hello'); } });
   mp.events.add(A + 'open', () => {
@@ -247,14 +250,23 @@ const previewWire=require('./inventory/ground-preview-wire');
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null,backpackVisual=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
-  let selectedGeneration=null,selectedCharacter=null,previewCharacter=null,pendingProbe=null,pendingVisual=null;
+  let selectedGeneration=null,selectedCharacter=null,selectedEpoch=null,openScope=null,pendingProbe=null,pendingVisual=null;
   const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
   mp.events.add('regal:characters:state',raw=>{
-    try{const state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=state?.characterId;
-      selectedGeneration=state?.status==='selected'&&typeof id==='string'&&/^[1-9][0-9]{0,9}$/.test(id)&&!/\s/.test(id)&&Number(id)<=2147483647?{}:null;
-      selectedCharacter=selectedGeneration?id:null;
-    }catch(_){selectedGeneration=null;selectedCharacter=null;}
-    if(groundPreview&&browser&&(!selectedCharacter||selectedCharacter!==previewCharacter))close();
+    let state;try{state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null;}catch(_){return;}
+    // Only an affirmative canonical selected scope changes identity. Errors
+    // and registry updates are not a selection, and duplicate acknowledgements
+    // must not replace the generation captured by an in-flight read.
+    if(state?.status!=='selected')return;
+    const id=state.characterId,epoch=state.backpackVisualEpoch;
+    if(typeof id!=='string'||!/^[1-9][0-9]{0,9}$/.test(id)||/\s/.test(id)||Number(id)>2147483647||
+       epoch!==undefined&&(typeof epoch!=='string'||epoch.length!==32||/[^a-f0-9]/.test(epoch)))return;
+    const nextEpoch=epoch??null;
+    if(selectedGeneration&&selectedCharacter===id&&selectedEpoch===nextEpoch)return;
+    selectedGeneration={};selectedCharacter=id;selectedEpoch=nextEpoch;
+    // The open CEF belongs to the selected generation at native open, in
+    // every mode, not just Nearby. Never keep another character's snapshot.
+    if(browser&&openScope!==selectedGeneration)close();
   });
   let parcels=new Set(), parcelPending=null, expectedParcels=undefined, lastRead=-Infinity;
   let snapshotReady=false, retryAt=null, retryRemaining=0;
@@ -269,7 +281,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   function close() {
     cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
-    const notify=groundEnabled||groundPreview;groundEnabled=false;groundPreview=false;previewCharacter=null;ground=null;
+    const notify=groundEnabled||groundPreview;groundEnabled=false;groundPreview=false;openScope=null;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
       if(ownsCursor) mp.gui.cursor.show(false,false);
@@ -396,7 +408,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(browser || isMenuOpen() || mp.gui.cursor.visible) return;
     groundEnabled=args.length===1&&args[0]===true;
     groundPreview=args.length===1&&args[0]==='preview';
-    previewCharacter=groundPreview?selectedCharacter:null;
+    openScope=selectedGeneration;
     try {
       focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
@@ -449,8 +461,16 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     backpackProbe.observe(pendingProbe,msg);pendingProbe=null;
     cancel();pending=null;deliver(raw);refreshParcels();
   });
-  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;selectedCharacter=null;pendingProbe=null;pendingVisual=null;close();});
-  for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{if(groundPreview&&browser&&(!p||p===mp.players?.local))close();});
+  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;selectedCharacter=null;selectedEpoch=null;pendingProbe=null;pendingVisual=null;close();});
+  // Death/respawn does not resend characters:selected. Invalidate the
+  // old native inventory window in every mode, without changing durable
+  // ownership or granting a new selection. A fresh I requires a server read.
+  for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{
+    const local=mp.players?.local;
+    // Keep the existing implicit-local callback form as well as explicit
+    // native player arguments; a foreign player must not retire our view.
+    if(browser&&local&&(p===undefined||p===local))close();
+  });
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
 };
   };
@@ -706,16 +726,34 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
    return {...a,dimension,position:{x:position.x,y:position.y,z:position.z}};
   }catch(_){return null;}
  }
- function exact(o){
-  try{const exists=mp.objects.exists(o);return exists===false?false:exists===true&&mp.objects.at(o.id)===o?true:null;}catch(_){return null;}
+ // The original pool ID and known native handle belong to this record,
+ // not to whichever object a recycled ID happens to identify now.
+ function exact(r){
+  try{
+   const o=r.object,id=r.id;
+   if(!o||!Number.isSafeInteger(id)||id<0)return null;
+   const exists=mp.objects.exists(o),at=mp.objects.at(id);
+   if(exists===false&&at!==o)return false;
+   if(exists===true&&at===o&&o.id===id&&(r.handle===null||o.handle===r.handle))return true;
+   return null;
+  }catch(_){return null;}
  }
  function cleanup(){
-  const r=record;if(!r)return true;r.closing=true;
-  const e=exact(r.object);
-  if(e===false){record=null;return true;}if(e!==true)return false;
+  const r=record;if(!r)return true;
+  const t=time(),closing=r.closing;r.closing=true;
+  // Confirmed absence is read-only and may retire immediately. Retain
+  // uncertain ownership; native cleanup attempts are limited to 250ms.
+  // An invalid clock cannot repeatedly authorize native cleanup writes.
+  const e=exact(r);
+  if(e===false){record=null;return true;}
+  if(closing&&(t===null||r.retryAt!==null&&t<r.retryAt))return false;
+  r.retryAt=t===null?null:t+250;
+  if(e!==true)return false;
   try{r.object.setAlpha(0);}catch(_){}
+  const hidden=exact(r);
+  if(hidden===false){record=null;return true;}if(hidden!==true)return false;
   try{r.object.destroy();}catch(_){}
-  if(exact(r.object)===false){record=null;return true;}return false;
+  if(exact(r)===false){record=null;return true;}return false;
  }
  function reject(code){report(code);failed=true;cleanup();}
  // The wrapper returns void. Native engine readback can lag; a negative read
@@ -724,12 +762,12 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
  function validHandle(v){return Number.isSafeInteger(v)&&v>0;}
  function link(r,a){
   const o=r.object;
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current()))return null;
   let direct=null,parent=null,wrapper=null;
   try{const n=mp.game.entity?.isAttachedToEntity?.(r.handle,a.handle);if(typeof n==='boolean')direct=n;}catch(_){}
   try{const n=mp.game.entity?.getAttachedTo?.(r.handle);if(Number.isSafeInteger(n)&&n>=0)parent=n;}catch(_){}
   try{const n=o.isAttachedTo(a.handle);if(typeof n==='boolean')wrapper=n;}catch(_){}
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current()))return null;
   if(parent>0&&parent!==a.handle)return 'foreign';
   // During an engine transition the two documented exact getters may
   // disagree. Contradiction is UNKNOWN, never evidence of nonattachment.
@@ -745,14 +783,14 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
  }
  function requestAttach(r,a,native){
   const o=r.object;
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
   let bone;
   try{bone=a.p.getBoneIndex(FIELD_BACKPACK.bone);}catch(_){reject('prop-bone-unavailable');return false;}
-  if(!Number.isInteger(bone)||bone<0||!same(a,current())||exact(o)!==true||o.handle!==r.handle){reject('prop-bone-unavailable');return false;}
+  if(!Number.isInteger(bone)||bone<0||!same(a,current())||exact(r)!==true||o.handle!==r.handle){reject('prop-bone-unavailable');return false;}
   report('prop-bone-ready');
   try{if(o.setCollision(false,false)===false){reject('prop-collision');return false;}}catch(_){reject('prop-collision');return false;}
   const args=[a.handle,bone,...FIELD_BACKPACK.offset,...FIELD_BACKPACK.rotation,false,false,false,true,2,true];
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
   if(native){
    const evidence=link(r,a);
    if(evidence==='foreign'){reject('prop-foreign-attachment');return false;}
@@ -769,10 +807,10 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   const attached=link(r,a);
   if(attached==='foreign'){reject('prop-foreign-attachment');return true;}
   if(attached!==true)return false;
-  if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
+  if(exact(r)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
   try{if(r.object.setAlpha(255)===false){reject('prop-reveal-failed');return true;}}
   catch(_){reject('prop-reveal-failed');return true;}
-  if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
+  if(exact(r)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
   if(link(r,a)!==true){reject('prop-reveal-readback');return true;}
   r.attached=true;r.nextCheck=t+250;report('prop-attached');return true;
  }
@@ -793,16 +831,20 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
     if(hash!==spec.hash||stream.isModelValid(hash)!==true||stream.isModelInCdimage(hash)!==true){reject('prop-model-invalid');return;}
     if(!same(a,current())){reject('prop-actor-changed');return;}
     const v=a.position,o=mp.objects.new(hash,new mp.Vector3(v.x,v.y,v.z),{rotation:new mp.Vector3(0,0,0),alpha:0,dimension:a.dimension});
-    record={object:o,handle:validHandle(o?.handle)?o.handle:null,handleSince:t,attachDeadline:t+2000,
-            requested:false,fallback:false,fallbackAt:0,attached:false,nextCheck:0,closing:false};
-    if(exact(o)!==true||o.setCollision(false,false)===false){reject('prop-collision');return;}
+    const r=record={object:o,id:null,handle:null,handleSince:t,attachDeadline:t+2000,
+            requested:false,fallback:false,fallbackAt:0,attached:false,nextCheck:0,closing:false,retryAt:null};
+    const id=o?.id;
+    if(Number.isSafeInteger(id)&&id>=0)r.id=id;
+    const handle=o?.handle;
+    if(validHandle(handle))r.handle=handle;
+    if(exact(r)!==true||o.setCollision(false,false)===false){reject('prop-collision');return;}
     report('prop-created');
    }catch(_){reject('prop-create-failed');}
    return;
   }
   const r=record,o=r.object;
   try{
-   if(exact(o)!==true){reject('prop-object-lost');return;}
+   if(exact(r)!==true){reject('prop-object-lost');return;}
    if(r.handle!==null&&o.handle!==r.handle){reject('prop-handle-changed');return;}
    if(r.attached){
     if(t<r.nextCheck)return;r.nextCheck=t+250;
@@ -2939,7 +2981,16 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  mp.events.add(UI+'action',action);
  mp.events.add('browserDomReady',b=>{owner.browserDomReady(b);});
  mp.events.add('browserLoadingFailed',b=>{owner.browserLoadingFailed(b);});
- for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
+ for(const event of ['regal:auth:open','regal:characters:open','regal:appearance:open','regal:style:open'])mp.events.add(event,close);
+ // A native spawn can retain the same local wrapper and selected server
+ // identity. Retire its old handset/request anyway. Other actors' lifecycle
+ // notifications must not close our local modal (argumentless is local).
+ for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{if(!p||p===mp.players.local)close();});
+ mp.events.add('regal:characters:state',raw=>{
+  try{const s=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=s?.characterId;
+   if(s?.status==='selected'&&typeof id==='string'&&/^[1-9][0-9]{0,9}$/.test(id)&&!/\s/.test(id)&&Number(id)<=2147483647)close();
+  }catch(_){}
+ });
  mp.events.add('render',()=>{
   sampleKey();const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false)){
    if(t!==null&&t-request.at>=WAIT&&blocked()===null)report('timeout');request=null;
@@ -3573,12 +3624,18 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     browser=null; ready=false; creating=null; recommended=null;
     if (loadTimer!==null) clearTimeout(loadTimer);
     loadTimer=null;
-    try { if (b) b.destroy(); }
+    try { if (b) b.destroy(); } catch (_) { /* Browser may already be gone. */ }
     finally { focusMenu('characters',false); if (ownsCursor) mp.gui.cursor.show(false,false); ownsCursor=false; }
   }
   function failed() {
     close();
     mp.gui.chat.push('Regal: экран персонажей не загрузился. Переподключитесь к тестовому серверу.');
+  }
+  function deliverState(raw){
+    const active=browser;
+    if(!active||!ready)return;
+    try{active.call(U+'state',raw);}
+    catch(_){if(browser===active)failed();}
   }
   // The server also opens the modal on its own playerReady. This one-shot handshake covers reversed event order.
   let greeted=false;
@@ -3626,9 +3683,9 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     if(state.status==='ready' && !state.requestId && recommended!==null){
       const id=recommended;recommended=null;
       if(Array.isArray(state.characters)&&state.characters.some(row=>row?.id===id))
-        return browser.call(U+'state',JSON.stringify({...state,recommendedCharacterId:id}));
+        return deliverState(JSON.stringify({...state,recommendedCharacterId:id}));
     }
-    browser.call(U+'state',raw);
+    deliverState(raw);
   });
 }());
   })(load);

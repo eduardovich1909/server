@@ -4,14 +4,23 @@ const previewWire=require('./inventory/ground-preview-wire');
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null,backpackVisual=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
-  let selectedGeneration=null,selectedCharacter=null,previewCharacter=null,pendingProbe=null,pendingVisual=null;
+  let selectedGeneration=null,selectedCharacter=null,selectedEpoch=null,openScope=null,pendingProbe=null,pendingVisual=null;
   const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
   mp.events.add('regal:characters:state',raw=>{
-    try{const state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=state?.characterId;
-      selectedGeneration=state?.status==='selected'&&typeof id==='string'&&/^[1-9][0-9]{0,9}$/.test(id)&&!/\s/.test(id)&&Number(id)<=2147483647?{}:null;
-      selectedCharacter=selectedGeneration?id:null;
-    }catch(_){selectedGeneration=null;selectedCharacter=null;}
-    if(groundPreview&&browser&&(!selectedCharacter||selectedCharacter!==previewCharacter))close();
+    let state;try{state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null;}catch(_){return;}
+    // Only an affirmative canonical selected scope changes identity. Errors
+    // and registry updates are not a selection, and duplicate acknowledgements
+    // must not replace the generation captured by an in-flight read.
+    if(state?.status!=='selected')return;
+    const id=state.characterId,epoch=state.backpackVisualEpoch;
+    if(typeof id!=='string'||!/^[1-9][0-9]{0,9}$/.test(id)||/\s/.test(id)||Number(id)>2147483647||
+       epoch!==undefined&&(typeof epoch!=='string'||epoch.length!==32||/[^a-f0-9]/.test(epoch)))return;
+    const nextEpoch=epoch??null;
+    if(selectedGeneration&&selectedCharacter===id&&selectedEpoch===nextEpoch)return;
+    selectedGeneration={};selectedCharacter=id;selectedEpoch=nextEpoch;
+    // The open CEF belongs to the selected generation at native open, in
+    // every mode, not just Nearby. Never keep another character's snapshot.
+    if(browser&&openScope!==selectedGeneration)close();
   });
   let parcels=new Set(), parcelPending=null, expectedParcels=undefined, lastRead=-Infinity;
   let snapshotReady=false, retryAt=null, retryRemaining=0;
@@ -26,7 +35,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   function close() {
     cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
-    const notify=groundEnabled||groundPreview;groundEnabled=false;groundPreview=false;previewCharacter=null;ground=null;
+    const notify=groundEnabled||groundPreview;groundEnabled=false;groundPreview=false;openScope=null;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
       if(ownsCursor) mp.gui.cursor.show(false,false);
@@ -153,7 +162,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(browser || isMenuOpen() || mp.gui.cursor.visible) return;
     groundEnabled=args.length===1&&args[0]===true;
     groundPreview=args.length===1&&args[0]==='preview';
-    previewCharacter=groundPreview?selectedCharacter:null;
+    openScope=selectedGeneration;
     try {
       focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
@@ -206,7 +215,15 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     backpackProbe.observe(pendingProbe,msg);pendingProbe=null;
     cancel();pending=null;deliver(raw);refreshParcels();
   });
-  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;selectedCharacter=null;pendingProbe=null;pendingVisual=null;close();});
-  for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{if(groundPreview&&browser&&(!p||p===mp.players?.local))close();});
+  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;selectedCharacter=null;selectedEpoch=null;pendingProbe=null;pendingVisual=null;close();});
+  // Death/respawn does not resend characters:selected. Invalidate the
+  // old native inventory window in every mode, without changing durable
+  // ownership or granting a new selection. A fresh I requires a server read.
+  for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{
+    const local=mp.players?.local;
+    // Keep the existing implicit-local callback form as well as explicit
+    // native player arguments; a foreign player must not retire our view.
+    if(browser&&local&&(p===undefined||p===local))close();
+  });
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
 };

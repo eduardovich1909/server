@@ -7,13 +7,14 @@ const preview=items=>({mode:'preview',status:'ready',items});
 const item={viewSlot:1,item:'water',label:'Вода',quantity:2};
 const personal={slot:1,item:'water',label:'Вода',quantity:1};
 function bridge(){
- const handlers={},remote=[],delivered=[],focus=[];
- const mp={events:{add:(k,f)=>handlers[k]=f,callRemote:(...args)=>remote.push(args)},gui:{cursor:{visible:false,show(){}}},
-  browsers:{new:()=>({destroy(){},call:(k,v)=>{if(k===ui+'state')delivered.push(JSON.parse(v));}})}};
+ const handlers={},remote=[],delivered=[],focus=[],keys={},local={isTypingInTextChat:false};let visible=false,destroyed=0;
+ const mp={players:{local},game:{ui:{isPauseMenuActive:()=>false}},keys:{bind:(k,_down,f)=>keys[k]=f},
+  events:{add:(k,f)=>handlers[k]=f,callRemote:(...args)=>remote.push(args)},gui:{cursor:{get visible(){return visible;},show(_freeze,v){visible=v;}}},
+  browsers:{new:()=>({destroy(){destroyed++;},call:(k,v)=>{if(k===ui+'state')delivered.push(JSON.parse(v));}})}};
  install(mp,(...a)=>focus.push(a),()=>false);
  const open=(...args)=>{handlers[ns+'open'](...args);handlers[ui+'ready']();};
  const state=(ground,key=remote.at(-1)[1],extra={})=>handlers[ns+'state'](JSON.stringify({requestId:key,status:'ready',items:[personal],ground,...extra}));
- return {handlers,remote,delivered,focus,open,state,close:()=>handlers[ui+'close']()};
+ return {handlers,remote,delivered,focus,open,state,local,keys,visible:()=>visible,destroyed:()=>destroyed,close:()=>handlers[ui+'close']()};
 }
 test('explicit preview announces readonly DTO, never forwards pick/drop, closes exact inventory scope',()=>{
  const f=bridge();f.open('preview');f.state(preview([item]));
@@ -101,4 +102,38 @@ test('normal personal move remains available while pending preview invalidates i
  assert.equal(p.nodes['ground-count'].textContent,'— / 30');
  p.state(preview([item]));assert.equal(p.nodes['ground-count'].textContent,'1 / 30');
  assert.equal(p.sent.some(x=>/ground(Pick|Drop)$/.test(x[0])),false);
+});
+test('ordinary inventory exact selected character/epoch transition closes old CEF and discards pending old frames',()=>{
+ const f=bridge(),select=(id,epoch)=>f.handlers['regal:characters:state'](JSON.stringify({status:'selected',characterId:id,backpackVisualEpoch:epoch}));
+ const first='a'.repeat(32),second='b'.repeat(32);select('1',first);f.open();
+ f.state(undefined,undefined,{version:'1',canBackpack:true,backpack:{equipped:true,items:[]}});
+ assert.equal(f.delivered.at(-1).backpack.equipped,true);
+ f.handlers[ui+'move']('1',1,2);const old=f.remote.at(-1)[1];assert.equal(f.remote.at(-1)[0],ns+'move');
+ select('1',first);f.handlers['regal:characters:state'](JSON.stringify({status:'error',message:'Слишком часто.'}));
+ assert.deepEqual(f.focus,[['inventory',true]]);
+ select('1',second);assert.deepEqual(f.focus,[['inventory',true],['inventory',false]]);
+ f.state(undefined,old,{version:'1',canBackpack:true,backpack:{equipped:true,items:[]}});assert.equal(f.delivered.length,1);
+ f.open();const fresh=f.remote.at(-1)[1];assert.notEqual(fresh,old);
+ f.state(undefined,old,{version:'1',canBackpack:true,backpack:{equipped:true,items:[]}});assert.equal(f.delivered.length,1);
+ f.state(undefined,fresh,{version:'2',canBackpack:true,backpack:{equipped:false,items:[]}});assert.equal(f.delivered.at(-1).backpack.equipped,false);
+ select('2',second);assert.deepEqual(f.focus.at(-1),['inventory',false]);
+ assert.equal(f.remote.some(a=>a[0]===ns+'close'),false);
+});
+
+test('exact local death/spawn retires all inventory modes; foreign events do not and fresh I reads after respawn',()=>{
+ for(const args of [[],[true],['preview']]){
+  const f=bridge();f.handlers['regal:characters:state'](JSON.stringify({status:'selected',characterId:'12',backpackVisualEpoch:'a'.repeat(32)}));
+  f.open(...args);f.state(args[0]==='preview'?preview([]):undefined,undefined,{version:'1',canBackpack:true,backpack:{equipped:true,items:[]}});
+  f.handlers[ui+'move']('1',1,2);const old=f.remote.at(-1)[1];
+  f.handlers.playerDeath({});f.handlers.playerSpawn({});assert.equal(f.destroyed(),0);assert.equal(f.visible(),true);
+  f.handlers.playerDeath(f.local);assert.equal(f.destroyed(),1);assert.equal(f.visible(),false);
+  f.handlers.playerSpawn(f.local);f.handlers.playerDeath(f.local);assert.equal(f.destroyed(),1);
+  f.state(undefined,old,{version:'1',canBackpack:true,backpack:{equipped:true,items:[]}});assert.equal(f.delivered.length,1);
+  f.keys[0x49]();assert.deepEqual(f.remote.at(-1),[ns+'requestOpen']);assert.equal(f.visible(),false);
+  f.open(...args);const fresh=f.remote.at(-1)[1];assert.notEqual(fresh,old);
+  f.state(undefined,old,{version:'1',canBackpack:true,backpack:{equipped:true,items:[]}});assert.equal(f.delivered.length,1);
+  f.state(args[0]==='preview'?preview([]):undefined,fresh,{version:'2',canBackpack:true,backpack:{equipped:false,items:[]}});assert.equal(f.delivered.at(-1).backpack.equipped,false);
+  f.handlers.playerSpawn(f.local);assert.equal(f.destroyed(),2);assert.equal(f.visible(),false);
+  assert.equal(f.remote.filter(a=>a[0]===ns+'close').length,args.length?2:0);
+ }
 });

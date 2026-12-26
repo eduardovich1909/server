@@ -15,16 +15,34 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
    return {...a,dimension,position:{x:position.x,y:position.y,z:position.z}};
   }catch(_){return null;}
  }
- function exact(o){
-  try{const exists=mp.objects.exists(o);return exists===false?false:exists===true&&mp.objects.at(o.id)===o?true:null;}catch(_){return null;}
+ // The original pool ID and known native handle belong to this record,
+ // not to whichever object a recycled ID happens to identify now.
+ function exact(r){
+  try{
+   const o=r.object,id=r.id;
+   if(!o||!Number.isSafeInteger(id)||id<0)return null;
+   const exists=mp.objects.exists(o),at=mp.objects.at(id);
+   if(exists===false&&at!==o)return false;
+   if(exists===true&&at===o&&o.id===id&&(r.handle===null||o.handle===r.handle))return true;
+   return null;
+  }catch(_){return null;}
  }
  function cleanup(){
-  const r=record;if(!r)return true;r.closing=true;
-  const e=exact(r.object);
-  if(e===false){record=null;return true;}if(e!==true)return false;
+  const r=record;if(!r)return true;
+  const t=time(),closing=r.closing;r.closing=true;
+  // Confirmed absence is read-only and may retire immediately. Retain
+  // uncertain ownership; native cleanup attempts are limited to 250ms.
+  // An invalid clock cannot repeatedly authorize native cleanup writes.
+  const e=exact(r);
+  if(e===false){record=null;return true;}
+  if(closing&&(t===null||r.retryAt!==null&&t<r.retryAt))return false;
+  r.retryAt=t===null?null:t+250;
+  if(e!==true)return false;
   try{r.object.setAlpha(0);}catch(_){}
+  const hidden=exact(r);
+  if(hidden===false){record=null;return true;}if(hidden!==true)return false;
   try{r.object.destroy();}catch(_){}
-  if(exact(r.object)===false){record=null;return true;}return false;
+  if(exact(r)===false){record=null;return true;}return false;
  }
  function reject(code){report(code);failed=true;cleanup();}
  // The wrapper returns void. Native engine readback can lag; a negative read
@@ -33,12 +51,12 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
  function validHandle(v){return Number.isSafeInteger(v)&&v>0;}
  function link(r,a){
   const o=r.object;
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current()))return null;
   let direct=null,parent=null,wrapper=null;
   try{const n=mp.game.entity?.isAttachedToEntity?.(r.handle,a.handle);if(typeof n==='boolean')direct=n;}catch(_){}
   try{const n=mp.game.entity?.getAttachedTo?.(r.handle);if(Number.isSafeInteger(n)&&n>=0)parent=n;}catch(_){}
   try{const n=o.isAttachedTo(a.handle);if(typeof n==='boolean')wrapper=n;}catch(_){}
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current()))return null;
   if(parent>0&&parent!==a.handle)return 'foreign';
   // During an engine transition the two documented exact getters may
   // disagree. Contradiction is UNKNOWN, never evidence of nonattachment.
@@ -54,14 +72,14 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
  }
  function requestAttach(r,a,native){
   const o=r.object;
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
   let bone;
   try{bone=a.p.getBoneIndex(FIELD_BACKPACK.bone);}catch(_){reject('prop-bone-unavailable');return false;}
-  if(!Number.isInteger(bone)||bone<0||!same(a,current())||exact(o)!==true||o.handle!==r.handle){reject('prop-bone-unavailable');return false;}
+  if(!Number.isInteger(bone)||bone<0||!same(a,current())||exact(r)!==true||o.handle!==r.handle){reject('prop-bone-unavailable');return false;}
   report('prop-bone-ready');
   try{if(o.setCollision(false,false)===false){reject('prop-collision');return false;}}catch(_){reject('prop-collision');return false;}
   const args=[a.handle,bone,...FIELD_BACKPACK.offset,...FIELD_BACKPACK.rotation,false,false,false,true,2,true];
-  if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
+  if(exact(r)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
   if(native){
    const evidence=link(r,a);
    if(evidence==='foreign'){reject('prop-foreign-attachment');return false;}
@@ -78,10 +96,10 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   const attached=link(r,a);
   if(attached==='foreign'){reject('prop-foreign-attachment');return true;}
   if(attached!==true)return false;
-  if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
+  if(exact(r)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
   try{if(r.object.setAlpha(255)===false){reject('prop-reveal-failed');return true;}}
   catch(_){reject('prop-reveal-failed');return true;}
-  if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
+  if(exact(r)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
   if(link(r,a)!==true){reject('prop-reveal-readback');return true;}
   r.attached=true;r.nextCheck=t+250;report('prop-attached');return true;
  }
@@ -102,16 +120,20 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
     if(hash!==spec.hash||stream.isModelValid(hash)!==true||stream.isModelInCdimage(hash)!==true){reject('prop-model-invalid');return;}
     if(!same(a,current())){reject('prop-actor-changed');return;}
     const v=a.position,o=mp.objects.new(hash,new mp.Vector3(v.x,v.y,v.z),{rotation:new mp.Vector3(0,0,0),alpha:0,dimension:a.dimension});
-    record={object:o,handle:validHandle(o?.handle)?o.handle:null,handleSince:t,attachDeadline:t+2000,
-            requested:false,fallback:false,fallbackAt:0,attached:false,nextCheck:0,closing:false};
-    if(exact(o)!==true||o.setCollision(false,false)===false){reject('prop-collision');return;}
+    const r=record={object:o,id:null,handle:null,handleSince:t,attachDeadline:t+2000,
+            requested:false,fallback:false,fallbackAt:0,attached:false,nextCheck:0,closing:false,retryAt:null};
+    const id=o?.id;
+    if(Number.isSafeInteger(id)&&id>=0)r.id=id;
+    const handle=o?.handle;
+    if(validHandle(handle))r.handle=handle;
+    if(exact(r)!==true||o.setCollision(false,false)===false){reject('prop-collision');return;}
     report('prop-created');
    }catch(_){reject('prop-create-failed');}
    return;
   }
   const r=record,o=r.object;
   try{
-   if(exact(o)!==true){reject('prop-object-lost');return;}
+   if(exact(r)!==true){reject('prop-object-lost');return;}
    if(r.handle!==null&&o.handle!==r.handle){reject('prop-handle-changed');return;}
    if(r.attached){
     if(t<r.nextCheck)return;r.nextCheck=t+250;
