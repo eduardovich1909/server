@@ -145,7 +145,10 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, all
         if(allowBackpack){
           extra.canBackpack=true; extra.backpack=view.backpack;
           // Rendering is derivative: a native appearance problem cannot mask a saved operation.
-          try { onBackpack(player,s.characterId,{version:view.version,equipped:view.backpack.equipped}); } catch (_) {}
+          try {
+            const visual=onBackpack(player,s.characterId,{version:view.version,equipped:view.backpack.equipped});
+            if(visual&&typeof visual==='object'&&Object.keys(visual).sort().join(',')==='epoch,reason,sequence,show')extra.backpackVisual=visual;
+          } catch (_) {}
         }
         if(allowDrink){
           extra.canDrink=true;

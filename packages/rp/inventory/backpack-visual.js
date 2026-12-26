@@ -18,7 +18,7 @@ function readSlot(player,info={}) {
     info.reason='metadata';return null;
   } catch (_) {info.reason='exception';return null;}
 }
-function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},publish=()=>{},now=()=>Number(process.hrtime.bigint()/1000000n)}) {
+function createBackpackVisual({getContext,read,modelHash,mode='clothes',diagnostic=()=>{},publish=()=>{},now=()=>Number(process.hrtime.bigint()/1000000n)}) {
   const states=new WeakMap();
   function owned(player,id) {
     let c;
@@ -84,10 +84,13 @@ function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},publi
     try {
       if(states.get(player)!==s||!owned(player,s.id)||states.get(player)!==s)return;
       const modelOk=Number.isInteger(modelHash)&&Number.isInteger(player.model)&&(player.model>>>0)===(modelHash>>>0);
-      const issue={},slot=modelOk&&s.equipped?readSlot(player,issue):null;
-      const available=slot?slot.drawable===0||same(slot,APPEARANCE):!(issue.drawable>0);
+      const issue={},slot=mode!=='prop'&&modelOk&&s.equipped?readSlot(player,issue):null;
+      const reason=!s.equipped?'stowed':mode==='prop'?'prop-equipped':!modelOk?'model-mismatch':
+        slot?(slot.drawable===0?'server-empty':same(slot,APPEARANCE)?'server-matching':'server-foreign'):
+        issue.drawable===APPEARANCE.drawable&&issue.texture===APPEARANCE.texture&&
+        (issue.palette===undefined||issue.palette<0)?'server-candidate-partial':issue.drawable>0?'server-foreign':'server-unknown';
       if(!owned(player,s.id)||states.get(player)!==s)return;
-      publish(player,s.id,Boolean(s.equipped&&modelOk&&available));
+      return publish(player,s.id,['server-empty','server-matching','server-unknown','server-candidate-partial','prop-equipped'].includes(reason),reason);
     }catch(_) {}
   }
   function observe(player,id,next) {
@@ -100,8 +103,8 @@ function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},publi
     s.revision=revision;
     // At equal revision this is idempotent on a stable ped, but also restores the
     // visual after a respawn resets the native outfit.
-    try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
-    syncVisual(player,s);
+    if(mode!=='prop')try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
+    return syncVisual(player,s);
   }
   async function refresh(player,id) {
     // The character flow records the selected slot immediately after calling spawn.
@@ -119,7 +122,7 @@ function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},publi
     if(!states.has(player))return;
     const s=owned(player,id);
     if(!s || s.revision<0n)return;
-    try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
+    if(mode!=='prop')try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
     syncVisual(player,s);
   }
   return {observe,refresh,reconcile,nativeReset:player=>{const s=states.get(player);if(s)s.original=null;},drop:player=>states.delete(player)};

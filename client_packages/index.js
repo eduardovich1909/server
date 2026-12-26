@@ -243,10 +243,10 @@ module.exports=function makePreview(mp,camera,notify) {
   factories["./regal/inventory-client.js"]=function(module,exports,require){
 'use strict';
 const {createBackpackClientProbe}=require('./backpack-client-probe');
-module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null) {
+module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null,backpackVisual=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
-  let selectedGeneration=null,pendingProbe=null;
+  let selectedGeneration=null,pendingProbe=null,pendingVisual=null;
   const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
   mp.events.add('regal:characters:state',raw=>{
     try{const state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=state?.characterId;
@@ -264,7 +264,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     else buffered=raw;
   }
   function close() {
-    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;buffered=null;
+    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
     const notify=groundEnabled;groundEnabled=false;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
@@ -275,7 +275,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function failure(key,raw=JSON.stringify({status:'error'})){
     if(!browser||pending!==key)return;
-    cancel();pending=null;pendingProbe=null;ground=null;parcels.clear();snapshotReady=false;
+    cancel();pending=null;pendingProbe=null;pendingVisual=null;ground=null;parcels.clear();snapshotReady=false;
     // The operation may have committed even if the reply was lost. Never
     // repeat it. At most two fresh, correlated read-only requests recover.
     retryAt=retryRemaining>0?now()+(retryRemaining===2?1000:2000):null;
@@ -283,7 +283,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   }
   function transmit(action,args){
     const key='i'+Date.now().toString(36)+'_'+(++seq).toString(36)+'_'+Math.random().toString(36).slice(2,10);
-    pending=key;pendingProbe=backpackProbe.capture();cancel();if(action==='read')lastRead=now();
+    pending=key;pendingProbe=backpackProbe.capture();pendingVisual=backpackVisual?.capture?.();cancel();if(action==='read')lastRead=now();
     timer=setTimeout(()=>failure(key),8000);
     try {
       if(action==='read'&&snapshotReady&&ready)browser.call(ui+'refreshing','{}');
@@ -415,6 +415,8 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(!browser || typeof raw!=='string' || raw.length>25000)return;
     let msg;try{msg=JSON.parse(raw);}catch{return;}
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
+    const visual=msg.backpackVisual;
+    if(Object.prototype.hasOwnProperty.call(msg,'backpackVisual')){delete msg.backpackVisual;raw=JSON.stringify(msg);}
     if(msg.status==='error'){failure(pending,raw);return;}
     if(!Array.isArray(msg.items)||msg.items.length>100)return;
     snapshotReady=true;retryAt=null;retryRemaining=0;
@@ -425,10 +427,14 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       const ids=new Set(msg.ground.items.map(item=>item.dropId));
       if(ids.size===msg.ground.items.length)ground={version:msg.version,ids};
     }
+    if(visual&&msg.canBackpack===true&&revision(msg.version)&&typeof msg.backpack?.equipped==='boolean'&&
+      Array.isArray(msg.backpack.items)&&msg.backpack.items.length<=30&&(!visual.show||msg.backpack.equipped))
+      try{backpackVisual?.receiveSnapshot?.(pendingVisual,visual);}catch(_){}
+    pendingVisual=null;
     backpackProbe.observe(pendingProbe,msg);pendingProbe=null;
     cancel();pending=null;deliver(raw);refreshParcels();
   });
-  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;pendingProbe=null;close();});
+  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;pendingProbe=null;pendingVisual=null;close();});
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
 };
   };
@@ -507,6 +513,7 @@ module.exports={createBackpackClientProbe};
 // Selected local cosmetic projection only. Never sends remote requests, alters
 // inventory, grants items, changes model or controls another player's outfit.
 const {isLocalPlayerAlive}=require('./phone/native-client');
+const {createBackpackProp}=require('./backpack-prop-client');
 const COMPONENT=5, BAG=Object.freeze([53,9,0]), WAIT=2000, STEP=200, MAX_WRITES=3;
 const epoch=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 const hash=v=>Number.isInteger(v)&&v>=-2147483648&&v<=4294967295?v>>>0:null;
@@ -514,6 +521,15 @@ const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===3&&a.every((v,i
 function parse(raw,max){try{return typeof raw==='string'&&raw.length<=max?JSON.parse(raw):null;}catch(_){return null;}}
 module.exports=function install(mp,now=Date.now){
  let selection=null,sequence=0,job=null,owned=null,lastTime=-Infinity;
+ const proofs=new WeakMap(), seen=new Set(), allowedShow=['server-empty','server-matching','server-unknown','server-candidate-partial','prop-equipped'],allowedHide=['stowed','model-mismatch','server-foreign'];
+ let logStart=null;
+ function report(code){
+  try{const t=now();if(!Number.isSafeInteger(t)||t<0||typeof mp.console?.logInfo!=='function')return;
+   if(logStart===null||t-logStart>=60000){logStart=t;seen.clear();}
+   if(t<logStart||seen.has(code)||seen.size>=24)return;
+   seen.add(code);mp.console.logInfo('[Regal backpack sync] '+code,false,false);
+  }catch(_){}
+ }
  function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<0||t<lastTime||t>Number.MAX_SAFE_INTEGER-WAIT)return null;lastTime=t;return t;}catch(_){return null;}}
  function actor(){
   try{
@@ -537,6 +553,13 @@ module.exports=function install(mp,now=Date.now){
  }
  // A failed setter does not prove a restore. Retain the exact old
  // ownership only while the same ped still carries this precise tuple.
+ function setVariation(a,v){
+  if(typeof a.p.setComponentVariation==='function'){report('setter-entity');a.p.setComponentVariation(COMPONENT,...v);return true;}
+  if(typeof mp.game?.ped?.setComponentVariation==='function'&&exact(a,actor())){
+   report('setter-ped');mp.game.ped.setComponentVariation(a.handle,COMPONENT,...v);return true;
+  }
+  report('setter-unavailable');return false;
+ }
  function restoreOnce(o,stillCurrent=()=>true){
   const a=actor();if(!a)return 'retry';
   if(!exact(a,o.actor))return 'retire';
@@ -544,15 +567,17 @@ module.exports=function install(mp,now=Date.now){
   if(!before||!exact(a,actor()))return 'retry';
   if(!same(before,BAG))return 'retire';
   if(!valid(a,o.base)||!exact(a,actor())||!stillCurrent())return 'retry';
-  try{a.p.setComponentVariation(COMPONENT,...o.base);}catch(_){return 'retry';}
+  try{if(!setVariation(a,o.base))return 'retry';}catch(_){report('restore-exception');return 'retry';}
   const after=tuple(a);
   if(!exact(a,actor()))return 'retire';
-  return after&&!same(after,BAG)?'retire':'retry';
+  if(after&&!same(after,BAG)){if(same(after,o.base))report('restored');return 'retire';}
+  report('restore-mismatch');return 'retry';
  }
- function reset(){const o=owned;job=null;selection=null;sequence=0;owned=null;if(o)restoreOnce(o);}
+ const prop=createBackpackProp(mp,{actor,now,report});
+ function reset(){const o=owned;job=null;selection=null;sequence=0;owned=null;prop.authorize(false);if(o)restoreOnce(o);}
  function progress(){
   const j=job;if(!j||j.epoch!==selection)return;
-  const t=time();if(t===null||t>=j.until){job=null;return;}
+  const t=time();if(t===null||t>=j.until){if(!j.confirmed)report('deadline');job=null;return;}
   if(t<j.next)return;j.next=t+STEP;
   if(!j.show){
    if(!owned||j.writes>=MAX_WRITES){job=null;return;}
@@ -560,41 +585,140 @@ module.exports=function install(mp,now=Date.now){
    if(restoreOnce(owned,()=>job===j&&selection===j.epoch)==='retire'){owned=null;job=null;}
    return;
   }
-  const a=actor();if(!a)return;
-  if(j.actor&&!exact(j.actor,a)){job=null;owned=null;return;}
+  const a=actor();if(!a){report('actor-unready');return;}
+  if(j.actor&&!exact(j.actor,a)){report('actor-changed');job=null;owned=null;return;}
   j.actor=a;
   if(owned&&!exact(owned.actor,a))owned=null;
   const before=tuple(a);
-  if(!before||!exact(a,actor()))return;
-  if(same(before,BAG)){job=null;return;} // Server or another owner may have set it.
-  if(before[0]!==0){job=null;owned=null;return;}
-  owned=null;
-  if(!valid(a,BAG)||!exact(a,actor())||job!==j||selection!==j.epoch)return;
+  if(!before||!exact(a,actor())){report('slot-unavailable');return;}
+  if(same(before,BAG)){report('matching');j.confirmed=true;return;} // Server or another owner may have set it.
+  if(before[0]!==0){report('local-foreign');job=null;owned=null;return;}
+  if(j.confirmed)report('native-reset');j.confirmed=false;owned=null;
+  if(!valid(a,BAG)||!exact(a,actor())||job!==j||selection!==j.epoch){report('candidate-unavailable');return;}
   if(j.writes>=MAX_WRITES){job=null;return;}
   j.writes++;
-  try{a.p.setComponentVariation(COMPONENT,...BAG);}
-  catch(_){return;}
-  if(exact(a,actor())&&same(tuple(a),BAG)&&exact(a,actor())&&job===j&&selection===j.epoch){owned={actor:a,base:before};job=null;}
+  try{if(!setVariation(a,BAG)){job=null;return;}}
+  catch(_){report('apply-exception');return;}
+  if(exact(a,actor())&&same(tuple(a),BAG)&&exact(a,actor())&&job===j&&selection===j.epoch){owned={actor:a,base:before};report('applied');j.confirmed=true;}else report('apply-mismatch');
  }
  mp.events.add('regal:characters:state',raw=>{
   const s=parse(raw,8192);if(s?.status!=='selected')return;
   const next=epoch(s.backpackVisualEpoch)?s.backpackVisualEpoch:null;
   if(next!==selection){reset();selection=next;}
+  report(next?'capability-selected':'capability-absent');
  });
- mp.events.add('regal:backpackVisual:state',(...args)=>{
-  if(args.length!==1||!selection)return;
-  const s=parse(args[0],256);
-  if(!s||Object.keys(s).sort().join(',')!=='epoch,sequence,show'||s.epoch!==selection||
-    !Number.isSafeInteger(s.sequence)||s.sequence<=sequence||typeof s.show!=='boolean')return;
+ function receive(s,source){
+  if(!selection){report('intent-before-selection');return false;}
+  const keys=s&&Object.keys(s).sort().join(',');
+  const legacy=source==='push'&&keys==='epoch,sequence,show';
+  const reason=legacy?'legacy':s?.reason;
+  if(!s||!(keys==='epoch,reason,sequence,show'||legacy)||s.epoch!==selection||
+    !Number.isSafeInteger(s.sequence)||s.sequence<1||typeof s.show!=='boolean'||
+    !legacy&&!(s.show?allowedShow:allowedHide).includes(reason)){
+   report('intent-rejected');return false;
+  }
+  if(s.sequence<=sequence){if(source==='snapshot')report('snapshot-duplicate');return false;}
+  report(source+'-'+reason);
   sequence=s.sequence;job=null;
-  if(!s.show&&!owned)return;
-  const t=time();if(t===null)return;
-  job={epoch:selection,show:s.show,actor:null,until:t+WAIT,next:t,writes:0};progress();
- });
- mp.events.add('render',progress);
+  if(reason==='prop-equipped'){if(owned){const old=owned;owned=null;restoreOnce(old);}prop.authorize(true);return true;}
+  prop.authorize(false);
+  if(!s.show&&!owned)return true;
+  const t=time();if(t===null)return false;
+  job={epoch:selection,show:s.show,actor:null,until:t+WAIT,next:t,writes:0};progress();return true;
+ }
+ function capture(){const a=actor();if(!a||!selection)return null;const p=Object.freeze({});proofs.set(p,{actor:a,epoch:selection});return p;}
+ function receiveSnapshot(proof,frame){
+  const p=proofs.get(proof);if(!p){report('snapshot-unmatched');return false;}
+  proofs.delete(proof);
+  if(p.epoch!==selection||!exact(p.actor,actor())){report('snapshot-unmatched');return false;}
+  return receive(frame,'snapshot');
+ }
+ mp.events.add('regal:backpackVisual:state',(...args)=>{if(args.length===1)receive(parse(args[0],256),'push');});
+ mp.events.add('render',()=>{progress();prop.pulse();});
  for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
  // A native respawn retains the authenticated selection but not the old body.
- mp.events.add('playerDeath',()=>{job=null;owned=null;});
+ mp.events.add('playerDeath',()=>{job=null;owned=null;prop.authorize(false);});
+ return Object.freeze({capture,receiveSnapshot});
+};
+  };
+  factories["./regal/backpack-prop-client.js"]=function(module,exports,require){
+'use strict';
+const {FIELD_BACKPACK}=require('../../packages/rp/inventory/item-visuals');
+const unsigned=v=>Number.isInteger(v)&&v>=-2147483648&&v<=4294967295?v>>>0:null;
+const same=(a,b)=>a&&b&&a.p===b.p&&a.handle===b.handle&&a.model===b.model&&a.dimension===b.dimension;
+module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,actor,report=()=>{}}={}){
+ let wanted=false,target=null,record=null,deadline=0,failed=false,lastTime=-Infinity;
+ function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<0||t<lastTime||t>Number.MAX_SAFE_INTEGER-2000)return null;lastTime=t;return t;}catch(_){return null;}}
+ function current(){
+  try{
+   const a=actor(),p=a?.p,position=p?.position,dimension=p?.dimension;
+   if(!a||mp.players.local!==p||!Number.isSafeInteger(dimension)||dimension<0||
+     !position||![position.x,position.y,position.z].every(Number.isFinite))return null;
+   const slot=p.getDrawableVariation(5);
+   if(slot!==0)return null; // Never add a second backpack over an occupied/unknown slot.
+   return {...a,dimension,position:{x:position.x,y:position.y,z:position.z}};
+  }catch(_){return null;}
+ }
+ function exact(o){
+  try{const exists=mp.objects.exists(o);return exists===false?false:exists===true&&mp.objects.at(o.id)===o?true:null;}catch(_){return null;}
+ }
+ function cleanup(){
+  const r=record;if(!r)return true;r.closing=true;
+  const e=exact(r.object);
+  if(e===false){record=null;return true;}if(e!==true)return false;
+  try{r.object.setAlpha(0);}catch(_){}
+  try{r.object.destroy();}catch(_){}
+  if(exact(r.object)===false){record=null;return true;}return false;
+ }
+ function reject(code){report(code);failed=true;cleanup();}
+ function pulse(){
+  const t=time();if(t===null){wanted=false;cleanup();return;}
+  if(record?.closing){cleanup();return;}
+  if(!wanted){cleanup();return;}
+  const a=current();
+  if(!a){if(record){report('prop-actor-lost');wanted=false;cleanup();}else if(t>=deadline)reject('prop-actor-unready');return;}
+  if(target&&!same(target,a)){report('prop-actor-changed');wanted=false;cleanup();return;}
+  target=a;
+  if(failed)return;
+  if(!record){
+   if(t>=deadline){reject('prop-timeout');return;}
+   try{
+    const spec=FIELD_BACKPACK,hash=unsigned(mp.game.joaat(spec.model)),stream=mp.game.streaming;
+    if(hash!==spec.hash||stream.isModelValid(hash)!==true||stream.isModelInCdimage(hash)!==true){reject('prop-model-invalid');return;}
+    if(!same(a,current())){reject('prop-actor-changed');return;}
+    const v=a.position,o=mp.objects.new(hash,new mp.Vector3(v.x,v.y,v.z),{rotation:new mp.Vector3(0,0,0),alpha:0,dimension:a.dimension});
+    record={object:o,attachAt:t+150,attachDeadline:t+1200,attached:false,closing:false};
+    if(exact(o)!==true||o.setCollision(false,false)===false){reject('prop-collision');return;}
+    report('prop-created');
+   }catch(_){reject('prop-create-failed');}
+   return;
+  }
+  const r=record,o=r.object;
+  try{
+   if(exact(o)!==true){reject('prop-object-lost');return;}
+   if(r.attached){
+    if(o.isAttachedTo(a.handle)!==true)reject('prop-detached');
+    return;
+   }
+   if(t<r.attachAt)return;
+   if(!Number.isInteger(o.handle)||o.handle<=0){if(t>=r.attachDeadline)reject('prop-handle-timeout');return;}
+   const bone=a.p.getBoneIndex(FIELD_BACKPACK.bone);
+   if(!Number.isInteger(bone)||bone<0||!same(a,current())){reject('prop-bone-unavailable');return;}
+   if(o.setCollision(false,false)===false||
+      o.attachTo(a.handle,bone,...FIELD_BACKPACK.offset,...FIELD_BACKPACK.rotation,false,false,false,true,2,true)===false||
+      !same(a,current())||o.isAttachedTo(a.handle)!==true||o.setAlpha(255)===false){reject('prop-attach-failed');return;}
+   r.attached=true;report('prop-attached');
+  }catch(_){reject('prop-attach-failed');}
+ }
+ function authorize(show){
+  if(show!==true){wanted=false;target=null;failed=false;cleanup();return;}
+  const t=time();if(t===null)return;
+  const a=current();
+  if(wanted&&record&&!record.closing&&same(target,a)){pulse();return;}
+  if(record&&!cleanup())return;
+  wanted=true;failed=false;target=null;deadline=t+2000;pulse();
+ }
+ return Object.freeze({authorize,pulse});
 };
   };
   factories["./regal/jobs-client.js"]=function(module,exports,require){
@@ -2847,10 +2971,26 @@ function validDraft(v){
  else window.regalPhoneStateWire=api;
 })();
   };
+  factories["./regal/backpack-item-model.js"]=function(module,exports,require){
+'use strict';
+// This is a native GTA V Legacy model reference, not a copied asset or a
+// fabricated world pickup. The existing durable item keeps the same key.
+// Model hash is the GTA joaat of prop_michael_backpack; runtime checks it again.
+const FIELD_BACKPACK=Object.freeze({
+ itemKey:'field_backpack',model:'prop_michael_backpack',hash:1585260068,
+ bone:24818,
+ // Initial visual calibration; not a claim of accepted alignment in GTA.
+ offset:Object.freeze([0.07,-0.16,-0.06]),
+ rotation:Object.freeze([0,90,175])
+});
+module.exports={FIELD_BACKPACK};
+  };
   function load(id){
     if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';
     if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';
     if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';
+    if(id==='./backpack-prop-client')id='./regal/backpack-prop-client.js';
+    if(id==='../../packages/rp/inventory/item-visuals')id='./regal/backpack-item-model.js';
     if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);
     if(cache[id])return cache[id].exports;
     const module={exports:{}};
@@ -2894,8 +3034,8 @@ const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked,undef
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
 const construction=require('./regal/construction-office-client.js')(mp,focusMenu,()=>locked,Date.now,require('./regal/construction-client.js'));
-require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
-require('./regal/backpack-native-sync.js')(mp);
+const backpackVisual=require('./regal/backpack-native-sync.js')(mp);
+require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders,backpackVisual);
 // Optional passive visualization; never grants material or pays for it.
 if(typeof mp.events.addDataHandler==='function')require('./regal/construction-material-client.js')(mp);
 const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);

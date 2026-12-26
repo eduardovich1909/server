@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8').replace(/\r\n/g,'\n').trimEnd();
-const modules=['auth-client','appearance-client','atelier-camera','atelier-preview','inventory-client','backpack-client-probe','backpack-native-sync','jobs-client','delivery-office-client','delivery-orders-client','construction-client','construction-office-client','construction-material-client','garage-client','dealer-scene','dealer-client','dealer-preview','dealer-ui-client','driving-school-client','courier-client','welcome-client','seatbelt-client','hud-telemetry','cash-hud-client','idle-camera','phone/preview-client','phone/native-client','phone/state-wire'];
+const modules=['auth-client','appearance-client','atelier-camera','atelier-preview','inventory-client','backpack-client-probe','backpack-native-sync','backpack-prop-client','jobs-client','delivery-office-client','delivery-orders-client','construction-client','construction-office-client','construction-material-client','garage-client','dealer-scene','dealer-client','dealer-preview','dealer-ui-client','driving-school-client','courier-client','welcome-client','seatbelt-client','hud-telemetry','cash-hud-client','idle-camera','phone/preview-client','phone/native-client','phone/state-wire'];
 const wrappers=modules.map(name=>{
   const id='./regal/'+name+'.js';
   return factoriesEntry(id,read('client_packages/'+id.slice(2)));
@@ -18,10 +18,13 @@ const output=[
   '(function(){',
   '  const factories=Object.create(null), cache=Object.create(null);',
   ...wrappers,
+  factoriesEntry('./regal/backpack-item-model.js',read('packages/rp/inventory/item-visuals.js')),
   '  function load(id){',
   "    if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';",
   "    if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';",
   "    if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';",
+  "    if(id==='./backpack-prop-client')id='./regal/backpack-prop-client.js';",
+  "    if(id==='../../packages/rp/inventory/item-visuals')id='./regal/backpack-item-model.js';",
   "    if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);",
   '    if(cache[id])return cache[id].exports;',
   '    const module={exports:{}};',

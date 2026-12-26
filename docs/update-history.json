@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 149,
+      "mainSha": "6d65b6ae49767cb000ff1df237ff7ede2591b2c8",
+      "prSha": "79ce07277befe32f857ac642a25f3ebf588fe34f",
+      "mergedAt": "2026-12-26T09:46:47Z",
+      "title": "Синхронизация экипировки рюкзака",
+      "changes": [
+        "Добавлен закрытый поток сохранённого состояния экипировки для локального компонента одежды.",
+        "Проверена защита чужой одежды, повторных записей и устаревших событий.",
+        "Нативный визуальный дефект воспроизвёлся после установки проверенной сборки."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "79ce07277befe32f857ac642a25f3ebf588fe34f",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51929787937",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "6d65b6ae49767cb000ff1df237ff7ede2591b2c8",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51930230300",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 948,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "6d65b6ae49",
+          "observedAt": "2026-12-26T09:56:22Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "6d65b6ae49",
+          "observedAt": "2026-12-26T10:01:15Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T09:56:22Z",
+          "summary": "Вход, спавн, HUD, инвентарь и выход проверены. Рюкзак экипирован, 30 ячеек доступны, модель на спине отсутствует. Нативный компонент одежды пуст (три нулевых значения), кандидат валиден. Полной приёмки нет."
+        }
+      }
+    },
+    {
       "pr": 148,
       "mainSha": "13c698319e83c87a98eb3b9a35bdd3793664db76",
       "prSha": "1994161763ead06befb5b8eea8ee94a07e4611a5",

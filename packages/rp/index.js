@@ -288,9 +288,9 @@ if(testUrl) {
         onNotSelected:p=>reply(p,'inv',selectFirst)});
       if(backpackVisualEnabled) {
         backpackLook=require('./inventory/backpack-visual').createBackpackVisual({
-          getContext:selectedContext,read:(owner,id)=>inventory.readBackpack(owner,id),modelHash:mp.joaat('mp_m_freemode_01'),
+          getContext:selectedContext,read:(owner,id)=>inventory.readBackpack(owner,id),modelHash:mp.joaat('mp_m_freemode_01'),mode:'prop',
           diagnostic:status=>console.warn('[Regal backpack visual]',JSON.stringify(status)),
-          publish:(p,id,show)=>flow.publishBackpackVisual(p,id,show)
+          publish:(p,id,show,reason)=>flow.publishBackpackVisual(p,id,show,reason)
         });
         mp.events.add('playerSpawn',p=>{
           const c=selectedContext(p);

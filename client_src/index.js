@@ -33,8 +33,8 @@ const nearSchool=require('./regal/jobs-client.js')(mp,focusMenu,()=>locked,undef
 const nearOffice=require('./regal/delivery-office-client.js')(mp,focusMenu,()=>locked);
 const deliveryOrders=require('./regal/delivery-orders-client.js')(mp,focusMenu,()=>locked);
 const construction=require('./regal/construction-office-client.js')(mp,focusMenu,()=>locked,Date.now,require('./regal/construction-client.js'));
-require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders);
-require('./regal/backpack-native-sync.js')(mp);
+const backpackVisual=require('./regal/backpack-native-sync.js')(mp);
+require('./regal/inventory-client.js')(mp,focusMenu,()=>locked,Date.now,deliveryOrders,backpackVisual);
 // Optional passive visualization; never grants material or pays for it.
 if(typeof mp.events.addDataHandler==='function')require('./regal/construction-material-client.js')(mp);
 const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
