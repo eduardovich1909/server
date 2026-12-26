@@ -90,3 +90,52 @@ test('native read-only QA command makes exactly one bounded report available via
   t+=10*60*1000+1;
   assert.equal(lookup('GET',path).statusCode,404);
 });
+
+test('v2 marker only accepts complete exact wrapper metadata on real isolated profile; v1 remains compatible',()=>{
+  const {createMarkerStatus}=require('../packages/rp/qa/diagnostics');
+  const proof={REGAL_QA_BUILD_SHA:'a'.repeat(40),REGAL_QA_RESOURCE_DIGEST:'b'.repeat(64),REGAL_QA_BOOT_ID:'c'.repeat(32)};
+  const invoke=(status,method='GET',url='/regal-qa/marker-v2')=>{
+    const response={setHeader(){},end(data){this.data=data;}};
+    handleMarker({method,url},response,null,status);return response;
+  };
+  const mp={players:{length:0}};
+  for(const patch of [{REGAL_QA_BUILD_SHA:''},{REGAL_QA_BUILD_SHA:'A'.repeat(40)},{REGAL_QA_BUILD_SHA:'a'.repeat(40)+'\n'},{REGAL_QA_BUILD_SHA:'a'.repeat(39)+'\n'},
+    {REGAL_QA_RESOURCE_DIGEST:'b'.repeat(63)},{REGAL_QA_BOOT_ID:'c'.repeat(31)},{REGAL_QA_BOOT_ID:'c'.repeat(32)+'\n'},{REGAL_QA_BOOT_ID:'c'.repeat(31)+'\n'}]){
+    const profile=options({...env,...proof,...patch},config);
+    assert.ok(profile);assert.equal(createMarkerStatus(mp,profile),null);
+    assert.equal(invoke(createMarkerStatus(mp,profile)).statusCode,404);
+  }
+  assert.equal(createMarkerStatus(mp,options({...env,...proof,REGAL_TEST_DATABASE_URL:'ordinary'},config)),null);
+  assert.equal(createMarkerStatus(mp,options({...env,...proof},{...config,port:22005})),null);
+  assert.equal(createMarkerStatus(mp,{owners:new Set(['account:7']),...proof}),null);
+  let t=5000;
+  const input={...env,...proof,REGAL_UNRELATED_SECRET:'not-for-report'},profile=options(input,config),status=createMarkerStatus(mp,profile,()=>t);
+  input.REGAL_QA_BUILD_SHA='d'.repeat(40);
+  const expected={protocol:'regal-qa-v2',profile:'isolated-qa',state:'diagnostics-ready',source:'wrapper-reported',gamePort:22105,resourcePort:22106,
+    buildSha:proof.REGAL_QA_BUILD_SHA,resourceDigest:proof.REGAL_QA_RESOURCE_DIGEST,bootId:proof.REGAL_QA_BOOT_ID,observedAt:5000,playerCount:0};
+  const ready=invoke(status);assert.equal(ready.statusCode,200);assert.deepEqual(JSON.parse(ready.data),expected);
+  assert.ok(!ready.data.includes('account:7'));assert.ok(!ready.data.includes('not-for-report'));assert.ok(!ready.data.includes('postgres:'));
+  t=5001;mp.players.length=2;assert.deepEqual(JSON.parse(invoke(status).data),{...expected,observedAt:5001,playerCount:2});
+  assert.equal(invoke(status,'POST').statusCode,404);assert.equal(invoke(status,'GET','/regal-qa/marker-v2?x').statusCode,404);
+  assert.deepEqual(JSON.parse(invoke(status,'GET','/regal-qa/marker').data),{protocol:'regal-qa-v1',profile:'isolated-qa',gamePort:22105,resourcePort:22106,enabled:true});
+  assert.equal(invoke(null).statusCode,404);assert.equal(invoke(()=>({secret:'not-allowed'})).statusCode,404);
+  assert.equal(createMarkerStatus(mp,options({...env,...proof,REGAL_QA_BUILD_SHA:'a'.repeat(64)},config))().buildSha.length,64);
+});
+test('v2 native count unknown never converts to zero or enumerates players; invalid observation clock denies',()=>{
+  const {createMarkerStatus}=require('../packages/rp/qa/diagnostics');
+  const profile=options({...env,REGAL_QA_BUILD_SHA:'a'.repeat(40),REGAL_QA_RESOURCE_DIGEST:'b'.repeat(64),REGAL_QA_BOOT_ID:'c'.repeat(32)},config);
+  const mp={players:{length:0,toArray:()=>assert.fail('must not inspect identities')}};
+  const status=createMarkerStatus(mp,profile,()=>10);
+  for(const count of [undefined,null,-1,1.5,NaN,Infinity,'0',false,Number.MAX_SAFE_INTEGER+1]){
+    mp.players.length=count;assert.equal(status().playerCount,null);
+  }
+  Object.defineProperty(mp.players,'length',{get(){throw Error('secret native detail')}});
+  assert.equal(status().playerCount,null);assert.equal(createMarkerStatus(mp,profile,()=>NaN)(),null);
+});
+test('v1 read-only health observation fails for actual zero health',()=>{
+  const handlers={},replies=[];
+  install({events:{add:(key,fn)=>handlers[key]=fn}},{owners:new Set(['account:7']),getContext:()=>({owner:'account:7',characterId:'1'})});
+  const p={dimension:0,health:0,position:{x:0,y:0,z:0},call:(name,args)=>replies.push(JSON.parse(args[0]))};
+  handlers['regal:qa:run'](p,JSON.stringify({version:1,requestId:'fixture',scenario:'selected-actor'}));
+  assert.equal(replies[0].status,'fail');assert.deepEqual(replies[0].checks.at(-1),{id:'health-readable',status:'fail'});
+});

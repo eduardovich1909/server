@@ -6,6 +6,7 @@ const project = path.resolve(__dirname, '..');
 const { createRequire } = require('node:module');
 const {QA_PORT,QA_DATABASE,runtimeEnv}=require('../packages/rp/characters/qa-profile');
 const {testConfig}=require('../packages/rp/characters/domain');
+const {verifyBuildProof}=require('./qa-build-proof.cjs');
 const binaryName = () => process.platform === 'win32' ? 'ragemp-server.exe' : 'ragemp-server';
 const ignored = /^(?:node_modules|\.git|\.env(?:\..*)?|conf\.json)$/i;
 const localConfig = { bind: '127.0.0.1', port: 22005, announce: false, 'enable-nodejs': true };
@@ -90,17 +91,25 @@ function inspect(root,qa,env) {
 }
 
 function readTarget(args, tool) {
-  const usage = 'Использование: node tools/' + tool + ' [--qa] "папка серверных файлов RAGE:MP"';
+  const usage = 'Использование: node tools/' + tool + ' [--qa --commit SHA] "папка серверных файлов RAGE:MP"';
   if (args.length === 1 && args[0] === '--help') { console.log(usage); return { status: 0 }; }
   const qa=args[0]==='--qa';
-  const positional=qa?args.slice(1):args;
-  if (positional.length !== 1 || !positional[0] || positional[0].startsWith('-')) { console.error(usage); return { status: 2 }; }
+  const expectedSha=qa&&args[1]==='--commit'?args[2]:undefined;
+  const positional=qa?args.slice(3):args;
+  if (qa&&!expectedSha || positional.length !== 1 || !positional[0] || positional[0].startsWith('-')) { console.error(usage); return { status: 2 }; }
   try {
     const root = path.resolve(positional[0]);
     const env=runtimeEnv(process.env,qa);
     const issues = inspect(root,qa,env);
+    let qaProof;
+    if(qa&&!issues.length)try{
+      const file=path.join(root,'regal-qa-build.json'),info=fs.lstatSync(file);
+      if(!info.isFile()||info.size>1024)throw Error();
+      const proof=JSON.parse(fs.readFileSync(file,'utf8'));
+      qaProof=verifyBuildProof(project,root,proof,expectedSha);
+    }catch(_){issues.push('REGAL QA: не подтверждён точный SHA и состав подготовленных ресурсов.');}
     for (const issue of issues) console.error(issue);
-    return issues.length ? { status: 1 } : { root,env,port:qa?QA_PORT:localConfig.port };
+    return issues.length ? { status: 1 } : { root,env,port:qa?QA_PORT:localConfig.port,...(qa?{qaProof}:{}) };
   } catch {
     console.error('Не удалось прочитать файлы проекта или установки. Проверьте путь и права чтения.');
     return { status: 1 };

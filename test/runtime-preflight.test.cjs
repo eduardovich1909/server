@@ -146,12 +146,15 @@ test('QA preparation reserves a separate port, does not overwrite the default ru
   const normal=fixture(t), root=fs.mkdtempSync(path.join(os.tmpdir(),'regal-qa-stage-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   fs.writeFileSync(path.join(root,binary),'fixture',{mode:0o700});
-  const go=dir=>spawnSync(process.execPath,[stage,'--qa',dir],{encoding:'utf8',env:baseEnv});
+  const sha=spawnSync('git',['rev-parse','HEAD'],{cwd:project,encoding:'utf8'}).stdout.trim();
+  const go=dir=>spawnSync(process.execPath,[stage,'--qa','--commit',sha,dir],{encoding:'utf8',env:baseEnv});
+  assert.notEqual(spawnSync(process.execPath,[stage,'--qa',root],{encoding:'utf8',env:baseEnv}).status,0);
   assert.equal(go(normal).status,1);
   assert.equal(JSON.parse(fs.readFileSync(path.join(normal,'conf.json'))).port,22005);
   const staged=go(root);assert.equal(staged.status,0,staged.stderr);
   const conf=JSON.parse(fs.readFileSync(path.join(root,'conf.json')));
   assert.equal(conf.port,22105);assert.equal(conf.bind,'127.0.0.1');assert.equal(conf.announce,false);
+  const proof=JSON.parse(fs.readFileSync(path.join(root,'regal-qa-build.json')));assert.equal(proof.commit,sha);assert.match(proof.resourcesSha256,/^[a-f0-9]{64}$/);
 });
 
 test('QA launch refuses the normal game config and the character database; passes only the dedicated DB to the child',
@@ -163,15 +166,21 @@ test('QA launch refuses the normal game config and the character database; passe
   fs.writeFileSync(path.join(root,binary),`#!/bin/sh
 test -z "$REGAL_TEST_DATABASE_URL" || exit 81
 test -n "$REGAL_QA_DATABASE_URL" || exit 82
-for flag in REGAL_AUTH_ENABLED REGAL_SPAWN_SELECTION REGAL_APPEARANCE_ENABLED REGAL_INVENTORY_ENABLED REGAL_INVENTORY_MOVE_ENABLED REGAL_WELCOME_SUPPLY_ENABLED; do
+for flag in REGAL_AUTH_ENABLED REGAL_SPAWN_SELECTION REGAL_APPEARANCE_ENABLED REGAL_INVENTORY_ENABLED REGAL_INVENTORY_MOVE_ENABLED REGAL_BACKPACK_ENABLED REGAL_BACKPACK_VISUAL_ENABLED REGAL_THIRST_ENABLED; do
   test "$(printenv "$flag")" = 1 || exit 83
 done
+test -z "$REGAL_COURIER_ENABLED" && test -z "$REGAL_WELCOME_SUPPLY_ENABLED" && test -z "$REGAL_TEST_PROBE" || exit 84
+test "$REGAL_QA_DIAGNOSTICS_ENABLED" = 1 && test "$REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS" = 7 || exit 85
+printf '%s\n' "$REGAL_QA_BUILD_SHA" | grep -Eq '^[0-9a-f]{40,64}$' || exit 86
+printf '%s\n' "$REGAL_QA_RESOURCE_DIGEST" | grep -Eq '^[0-9a-f]{64}$' || exit 87
+printf '%s\n' "$REGAL_QA_BOOT_ID" | grep -Eq '^[0-9a-f]{32}$' || exit 88
 exit 19
 `,{mode:0o700});
   const qa='postgresql://test:qa-private@127.0.0.1:5432/regal_qa';
   const live='postgresql://test:legacy-private@127.0.0.1:5432/regal_test';
-  const go=(url,tool=starter)=>spawnSync(process.execPath,[tool,'--qa',root],
-    {encoding:'utf8',env:{...baseEnv,REGAL_TEST_DATABASE_URL:live,REGAL_QA_DATABASE_URL:url},timeout:45000});
+  const sha=spawnSync('git',['rev-parse','HEAD'],{cwd:project,encoding:'utf8'}).stdout.trim();
+  const go=(url,tool=starter)=>spawnSync(process.execPath,[tool,'--qa','--commit',sha,root],
+    {encoding:'utf8',env:{...baseEnv,REGAL_TEST_DATABASE_URL:live,REGAL_QA_DATABASE_URL:url,REGAL_BACKPACK_ENABLED:'1',REGAL_BACKPACK_VISUAL_ENABLED:'1',REGAL_THIRST_ENABLED:'1',REGAL_COURIER_ENABLED:'1',REGAL_WELCOME_SUPPLY_ENABLED:'1',REGAL_TEST_PROBE:'ordinary',REGAL_QA_DIAGNOSTICS_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7',REGAL_QA_BUILD_SHA:'forged',REGAL_QA_RESOURCE_DIGEST:'forged',REGAL_QA_BOOT_ID:'forged'},timeout:45000});
   assert.equal(go(qa).status,1);
   const confPath=path.join(root,'conf.json'), conf=JSON.parse(fs.readFileSync(confPath));
   fs.writeFileSync(confPath,JSON.stringify({...conf,port:22105}));
@@ -179,7 +188,11 @@ exit 19
     const r=go(bad);assert.equal(r.status,1);
     assert.doesNotMatch(r.stdout+r.stderr,/qa-private|legacy-private|invalid\.example/);
   }
+  assert.equal(go(qa).status,1,'no verified resource manifest means no launch');
+  assert.notEqual(spawnSync(process.execPath,[starter,'--qa',root],{encoding:'utf8',env:{...baseEnv,REGAL_QA_DATABASE_URL:qa}}).status,0,'legacy QA invocation cannot start');
+  const proof=require('../tools/qa-build-proof.cjs').createBuildProof(project,sha);const proofPath=path.join(root,'regal-qa-build.json');fs.writeFileSync(proofPath,JSON.stringify(proof));
   assert.equal(go(qa).status,19);
+  fs.writeFileSync(proofPath,JSON.stringify({...proof,resourcesSha256:'0'.repeat(64)}));assert.equal(go(qa).status,1);fs.writeFileSync(proofPath,JSON.stringify(proof));
   const checked=go(qa,cli);assert.equal(checked.status,0,checked.stderr);assert.match(checked.stdout,/127\.0\.0\.1:22105/);
 });
 

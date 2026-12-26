@@ -6,6 +6,9 @@ const MARKER_PORT=22107;
 const REQUEST_ID=/^[A-Za-z0-9_-]{1,48}$/;
 const ACCOUNT_IDS=/^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,7}$/;
 const SCENARIO='selected-actor';
+// Only real isolated options results can carry the private wrapper metadata.
+const builds=new WeakMap(),statusFactories=new WeakSet();
+const hex=(value,lengths)=>typeof value==='string'&&lengths.includes(value.length)&&!/[^a-f0-9]/.test(value);
 
 function options(env,config) {
   if(env.REGAL_QA_DIAGNOSTICS_ENABLED!=='1' || env.REGAL_AUTH_ENABLED!=='1' ||
@@ -13,7 +16,10 @@ function options(env,config) {
   try {testConfig(env.REGAL_QA_DATABASE_URL,config,true);} catch (_) {return null;}
   const configured=env.REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS;
   if(typeof configured!=='string' || !ACCOUNT_IDS.test(configured))return null;
-  return {owners:new Set(configured.split(',').map(id=>'account:'+id))};
+  const profile={owners:new Set(configured.split(',').map(id=>'account:'+id))};
+  const buildSha=env.REGAL_QA_BUILD_SHA,resourceDigest=env.REGAL_QA_RESOURCE_DIGEST,bootId=env.REGAL_QA_BOOT_ID;
+  if(hex(buildSha,[40,64])&&hex(resourceDigest,[64])&&hex(bootId,[32]))builds.set(profile,Object.freeze({buildSha,resourceDigest,bootId}));
+  return profile;
 }
 
 function parse(args) {
@@ -65,7 +71,7 @@ function install(mp,{owners,getContext,now=Date.now,reports}) {
     const checks=[
       check('world-dimension',()=>player.dimension,value=>value===0),
       check('position-readable',()=>player.position,value=>[value.x,value.y,value.z].every(Number.isFinite)),
-      check('health-readable',()=>player.health,value=>Number.isFinite(value)&&value>=0&&value<=100)
+      check('health-readable',()=>player.health,value=>Number.isFinite(value)&&value>0&&value<=100)
     ];
     const status=checks.some(x=>x.status==='fail')?'fail':checks.some(x=>x.status==='unavailable')?'unavailable':'pass';
     const report={version:1,requestId,scenario:SCENARIO,source:'rage-server',status,checks};
@@ -83,7 +89,24 @@ function install(mp,{owners,getContext,now=Date.now,reports}) {
   // This scenario completes synchronously. No queued run or persistent state to cancel.
 }
 
-function handleMarker(request,response,reports) {
+// Same loopback HTTP listener as v1. Wrapper-reported build identity is not
+// independent executable attestation or proof the client can enter the game.
+// RAGE documents the read-only count: https://wiki.rage.mp/wiki/Pool%3A%3Alength
+function createMarkerStatus(mp,profile,now=Date.now) {
+  const build=builds.get(profile);
+  if(!build||typeof now!=='function')return null;
+  const status=()=>{
+    let playerCount=null,observedAt;
+    try {const n=mp.players.length;if(Number.isSafeInteger(n)&&n>=0)playerCount=n;}catch(_){}
+    try {observedAt=now();if(!Number.isSafeInteger(observedAt)||observedAt<0)return null;}catch(_){return null;}
+    return {protocol:'regal-qa-v2',profile:'isolated-qa',state:'diagnostics-ready',source:'wrapper-reported',
+      gamePort:QA_PORT,resourcePort:QA_PORT+1,...build,observedAt,playerCount};
+  };
+  statusFactories.add(status);
+  return status;
+}
+
+function handleMarker(request,response,reports,status) {
   response.setHeader('Cache-Control','no-store');
   response.setHeader('X-Content-Type-Options','nosniff');
   function send(value){
@@ -95,6 +118,9 @@ function handleMarker(request,response,reports) {
     if(request.url==='/regal-qa/marker'){
       return send({protocol:'regal-qa-v1',profile:'isolated-qa',gamePort:QA_PORT,resourcePort:QA_PORT+1,enabled:true});
     }
+    if(request.url==='/regal-qa/marker-v2'&&statusFactories.has(status)){
+      const observed=status();if(observed)return send(observed);
+    }
     const match=/^\/regal-qa\/result\/([a-f0-9]{32})$/.exec(request.url);
     const report=match && reports?.get(match[1]);
     if(report)return send(report);
@@ -103,12 +129,12 @@ function handleMarker(request,response,reports) {
   return response.end();
 }
 
-function marker(reports) {
-  const server=require('http').createServer((req,res)=>handleMarker(req,res,reports));
+function marker(reports,status) {
+  const server=require('http').createServer((req,res)=>handleMarker(req,res,reports,status));
   server.maxConnections=8;
   server.setTimeout(3000,socket=>socket.destroy());
   server.on('error',()=>console.error('[Regal QA] Локальный маркер недоступен.'));
   server.listen(MARKER_PORT,'127.0.0.1');
   server.unref();
 }
-module.exports={options,install,handleMarker,marker,createReports};
+module.exports={options,install,handleMarker,marker,createReports,createMarkerStatus};
