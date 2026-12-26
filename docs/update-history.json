@@ -4,6 +4,59 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 172,
+      "mainSha": "29d68a8ab9fb5ca0ae95969c8cb31c0dc961a658",
+      "prSha": "f83dbcdf403fd61fd8bf1d31537abca8702015b6",
+      "mergedAt": "2026-12-26T22:01:06Z",
+      "title": "Стабильный HUD, телефон, доставка и создание персонажа",
+      "changes": [
+        "Недоступное состояние фар не скрывает подтверждённую скорость; при потере контекста водителя и автомобиля кадр не публикуется.",
+        "Повторное нажатие стрелки вверх отменяет ожидающее открытие телефона; устаревшие ответы не захватывают фокус.",
+        "Активная доставка синхронизируется с сервером каждые 30 секунд; старые действия и маршрут не переносятся при смене локального персонажа.",
+        "Уведомления создания внешности не перекрывают параметры, правая панель прокручивается; устаревшее сохранение предлагает вернуться к списку. 36 снимков Chromium прошли проверку."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "f83dbcdf403fd61fd8bf1d31537abca8702015b6",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52012528636",
+            "browser": "52012528633"
+          }
+        },
+        "push": {
+          "sha": "29d68a8ab9fb5ca0ae95969c8cb31c0dc961a658",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52015009633",
+            "browser": "52015009597"
+          }
+        },
+        "localTests": {
+          "passed": 1284,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "29d68a8ab9",
+          "observedAt": "2026-12-26T22:30:03Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 171,
       "mainSha": "8ac165081854d283ac7b5dfc50c52089e1c6ea7b",
       "prSha": "0ffc2b37e0de28607e1b0b681c951d8520626c10",

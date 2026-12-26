@@ -246,6 +246,14 @@ test('actual bundled HUD publishes documented native driver speed and CEF render
  car.getLightsState=()=>({lightsOn:1,highbeamsOn:undefined});tick();assert.equal(nodes['light-state'].hidden,true);
  car.getLightsState=()=>({lightsOn:1,highbeamsOn:1});tick();assert.equal(nodes['light-state'].hidden,false);
  assert.equal(nodes['light-state'].attributes['aria-label'],'Дальний свет');
+ // A new server session snapshot invalidates the previous local frame.
+ emit(HUD,JSON.stringify({v:1,sessionId:1,name:'Анна Север'}));
+ assert.equal(nodes.instrument.hidden,true,'old speed is hidden until a fresh sample');
+ tick();assert.equal(nodes.instrument.hidden,false,'an unchanged fresh speed must be sent again');
+ assert.equal(nodes['vehicle-speed'].textContent,'40');
+ car.getSpeed=()=>{car.getSpeed=()=>speed;emit(HUD,JSON.stringify({v:1,sessionId:2,name:'Анна Север'}));return 100;};
+ tick();assert.equal(nodes.instrument.hidden,true,'sample overlapping new identity is discarded');
+ tick();assert.equal(nodes.instrument.hidden,false);assert.equal(nodes['vehicle-speed'].textContent,'40');
  driver=7;tick();assert.equal(nodes.instrument.hidden,true);
  driver=local;local.vehicle=null;tick();assert.equal(nodes.instrument.hidden,true);
  assert.deepEqual(remote,[]);assert.equal(browsers[0].dead,undefined);

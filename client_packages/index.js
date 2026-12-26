@@ -249,7 +249,7 @@ const {createBackpackClientProbe}=require('./backpack-client-probe');
 const previewWire=require('./inventory/ground-preview-wire');
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null,backpackVisual=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
-  let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
+  let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null, bufferedThirst=null;
   let selectedGeneration=null,selectedCharacter=null,selectedEpoch=null,openScope=null,pendingProbe=null,pendingVisual=null;
   const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
   mp.events.add('regal:characters:state',raw=>{
@@ -276,10 +276,10 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
   function deliver(raw){
     if(ready){try{browser.call(ui+'state',raw);}catch(_){close();}}
-    else buffered=raw;
+    else {buffered=raw;bufferedThirst=null;}
   }
   function close() {
-    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;
+    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;bufferedThirst=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
     const notify=groundEnabled||groundPreview;groundEnabled=false;groundPreview=false;openScope=null;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
@@ -423,14 +423,19 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(!browser || ready)return;
     cancelLoad();ready=true;
     if(buffered!==null){
-      const raw=buffered;buffered=null;deliver(raw);
+      const raw=buffered,thirst=bufferedThirst,owner=browser,scope=openScope;buffered=null;bufferedThirst=null;deliver(raw);
+      if(browser===owner&&openScope===scope&&ready&&thirst!==null)try{browser.call(ui+'thirst',thirst);}catch(_){close();}
       if(browser&&snapshotReady&&pending)try{browser.call(ui+'refreshing','{}');}catch(_){close();}
     }
   });
   mp.events.add(ui+'retry',()=>{if(ready)read();});
   mp.events.add(ui+'close',close);
   mp.events.add(ns+'thirst',value=>{
-    if(browser && ready && Number.isInteger(value) && value>=0 && value<=100)browser.call(ui+'thirst',value);
+    if(!browser||!Number.isInteger(value)||value<0||value>100)return;
+    if(ready)browser.call(ui+'thirst',value);
+    // The snapshot may arrive before DOM-ready. Preserve only a newer
+    // observation after that buffered snapshot, never across a new view.
+    else if(buffered!==null&&snapshotReady)bufferedThirst=value;
   });
   mp.events.add(ns+'state',raw=>{
     if(!browser || typeof raw!=='string' || raw.length>25000)return;
@@ -3022,7 +3027,7 @@ const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAccepted=false,nativeConfirm,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
  const qaInput=()=>{try{return settingsQaAccepted===true&&typeof nativeConfirm?.arm==='function'&&typeof mp.storage?.flush==='function'&&!!mp.storage.data;}catch(_){return false;}};
- let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,polledRelease=false,lastKey=-Infinity;
+ let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,pressIntent=null,pressEpoch=null,inputEpoch=0,polledRelease=false,lastKey=-Infinity;
  const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.', 'browser-create':'Не удалось создать браузер телефона.', 'native-timeout':'Истекло время подтверждения готовности телефона.', 'native-input':'Браузер телефона не подтвердил ввод (inputEnabled).', 'native-mouse':'Браузер телефона не подтвердил мышь (mouseInputEnabled).', 'native-inactive':'Браузер телефона не активен (active).', 'native-cursor':'Телефон не подтвердил видимость курсора.', 'native-getter':'Не удалось прочитать состояние нативного интерфейса телефона.', 'native-lost':'Телефон потерял готовность браузера или курсора.', 'focus':'Телефон потерял фокус или активного персонажа.', 'dom-timeout':'Экран телефона не подтвердил загрузку.', 'dom-load':'Ошибка загрузки экрана телефона.', 'dom-bind':'Экран телефона не подтвердил привязку.'});
  const reported=new Map();
  const clock=()=>{const t=now();return Number.isSafeInteger(t)&&t>=0?t:null;};
@@ -3030,7 +3035,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  const blocked=()=>{try{if(isMenuOpen()!==false||mp.game.ui.isPauseMenuActive()!==false)return 'modal';if(mp.gui.cursor.visible!==false)return 'cursor';if(!isLocalPlayerAlive(mp.players.local))return 'health';return null;}catch(_){return 'health';}};
  function report(code){const t=clock(),last=reported.get(code);if(!profile||!Object.prototype.hasOwnProperty.call(messages,code)||t===null||last!==undefined&&t-last<8000)return;reported.set(code,t);try{mp.gui.chat?.push?.('Regal: '+messages[code]);}catch(_){} }
  const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive()&&mp.players.local===a.player&&active===a;};
- const close=()=>{request=null;const a=active;if(!a)return;active=null;a.settings?.dispose();if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
+ const close=()=>{inputEpoch++;request=null;const a=active;if(!a)return;active=null;a.settings?.dispose();if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
  const show=(a,s)=>{
   if(!valid(a)||!a.opened)return false;
   const frame={...s,seq:a.seq+1};
@@ -3047,7 +3052,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
    const ok=owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});if(ok)refreshWorld(a);return ok;},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
-  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active.settings?.dispose();active=null;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
+  forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active.settings?.dispose();active=null;inputEpoch++;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
  function toggle(){
   // Up toggles the pending open as well as the visible handset. Retire
@@ -3065,16 +3070,21 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(!fromPoll&&polledRelease&&!observedDown){polledRelease=false;return;}
   if(fromPoll)polledRelease=true;
   const t=clock(),blockedPress=observedDown&&pressedWhileBlocked;
-  observedDown=false;pressedWhileBlocked=false;
+  // A held key belongs to the original open/close intention. An Esc,
+  // native retirement or replacement before release cannot reverse it
+  // into an unexpected new open/close.
+  const stalePress=observedDown&&(pressEpoch!==inputEpoch||pressIntent!==(active?.intention||request));
+  observedDown=false;pressedWhileBlocked=false;pressIntent=null;pressEpoch=null;
   if(t===null||t-lastKey<250)return;lastKey=t;
+  if(stalePress)return;
   if(blockedPress&&!active){const reason=blocked();if(reason&&reason!=='modal')report(reason);return;}
   toggle();
  }
  function sampleKey(){
   if(typeof mp.keys.isDown!=='function')return;
-  try{const down=mp.keys.isDown(0x26);if(down===true&&!observedDown){observedDown=true;polledRelease=false;pressedWhileBlocked=!active&&!!blocked();}
+  try{const down=mp.keys.isDown(0x26);if(down===true&&!observedDown){observedDown=true;polledRelease=false;pressIntent=active?.intention||request;pressEpoch=inputEpoch;pressedWhileBlocked=!active&&!!blocked();}
    else if(down===false&&observedDown)keyup(true);
-  }catch(_){observedDown=false;pressedWhileBlocked=false;}
+  }catch(_){observedDown=false;pressedWhileBlocked=false;pressIntent=null;pressEpoch=null;}
  }
  function opened(...args){
   if(!request||args[0]!==request.id)return;
@@ -3093,7 +3103,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   request=null;
   if(player!==r.player||n===null||n<t||n-r.at>=WAIT)return;
   if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,player:r.player,qaSettings:acceptedSettings,settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
+  const a={g,intention:r,player:r.player,qaSettings:acceptedSettings,settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
   const lease=owner.open();
   // Browser creation itself can emit lifecycle events. Retire only the
   // exact old browser, without cancelling any newer opening intention.
@@ -3732,10 +3742,11 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     if(!visible)cash?.suspend();
     if(visible){drawHud();drawContext();}
   };
-  let contextTimer=null, lastContext=null;
+  let contextTimer=null, lastContext=null,hudSession=null;
   function drawContext() {
     builderPrompt=null;dealerPrompt=null;
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
+    const session=hudSession,endpoint=hud;
     try {
       const local=sampleLocal(),welcome=!!nearWelcome(),garage=!!nearGarage(),deliveryOffice=!!nearOffice(),schoolOffice=!!nearSchool();
       construction.resumePresentation();
@@ -3752,19 +3763,22 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
       const cashBalance=cash?.sample();
       const current=JSON.stringify({...local,cash:cashBalance,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
         delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
+      // Native context getters may overlap a fresh server identity.
+      if(hudSession!==session||hud!==endpoint||!hudReady||modals.size)return;
       if (current!==lastContext) {
-        hud.call('regal:hud:context',current);
+        endpoint.call('regal:hud:context',current);
+        if(hudSession!==session||hud!==endpoint)return;
         lastContext=current;
       }
       if(publicBuilder&&['officeOpen','pickup','build'].includes(action))builderPrompt={action,at:Date.now()};
       if(dealerAction)dealerPrompt={action:dealerAction,at:Date.now()};
-    } catch (_) { resetHud(); }
+    } catch (_) { if(hud===endpoint&&hudSession===session)resetHud(); }
   }
 
   function resetHud() {
     cash?.suspend();
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
+    hud=null; hudReady=false; snapshot=null;hudSession=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);
@@ -3795,6 +3809,9 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     // Forward only the explicitly public fields; never pass account metadata through to CEF.
     const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour),online:Number.isSafeInteger(s.online)&&s.online>=0?s.online:undefined,thirst:vital(s.thirst)});
     if (normalized===snapshot) return;
+    // A different server session cannot inherit the previous vehicle frame;
+    // send a fresh sample even if its serialized context is unchanged.
+    if(hudSession?.id!==s.sessionId){lastContext=null;hudSession={id:s.sessionId};}
     snapshot=normalized; drawHud();
   });
   mp.events.add('browserDomReady',b=>{

@@ -3,7 +3,7 @@ const {createBackpackClientProbe}=require('./backpack-client-probe');
 const previewWire=require('./inventory/ground-preview-wire');
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null,backpackVisual=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
-  let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
+  let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null, bufferedThirst=null;
   let selectedGeneration=null,selectedCharacter=null,selectedEpoch=null,openScope=null,pendingProbe=null,pendingVisual=null;
   const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
   mp.events.add('regal:characters:state',raw=>{
@@ -30,10 +30,10 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
   function deliver(raw){
     if(ready){try{browser.call(ui+'state',raw);}catch(_){close();}}
-    else buffered=raw;
+    else {buffered=raw;bufferedThirst=null;}
   }
   function close() {
-    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;
+    cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;bufferedThirst=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
     const notify=groundEnabled||groundPreview;groundEnabled=false;groundPreview=false;openScope=null;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
@@ -177,14 +177,19 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(!browser || ready)return;
     cancelLoad();ready=true;
     if(buffered!==null){
-      const raw=buffered;buffered=null;deliver(raw);
+      const raw=buffered,thirst=bufferedThirst,owner=browser,scope=openScope;buffered=null;bufferedThirst=null;deliver(raw);
+      if(browser===owner&&openScope===scope&&ready&&thirst!==null)try{browser.call(ui+'thirst',thirst);}catch(_){close();}
       if(browser&&snapshotReady&&pending)try{browser.call(ui+'refreshing','{}');}catch(_){close();}
     }
   });
   mp.events.add(ui+'retry',()=>{if(ready)read();});
   mp.events.add(ui+'close',close);
   mp.events.add(ns+'thirst',value=>{
-    if(browser && ready && Number.isInteger(value) && value>=0 && value<=100)browser.call(ui+'thirst',value);
+    if(!browser||!Number.isInteger(value)||value<0||value>100)return;
+    if(ready)browser.call(ui+'thirst',value);
+    // The snapshot may arrive before DOM-ready. Preserve only a newer
+    // observation after that buffered snapshot, never across a new view.
+    else if(buffered!==null&&snapshotReady)bufferedThirst=value;
   });
   mp.events.add(ns+'state',raw=>{
     if(!browser || typeof raw!=='string' || raw.length>25000)return;
