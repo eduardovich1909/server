@@ -4,19 +4,19 @@ function fixture(visible=false){
  const h={},remote=[],browsers=[],cursor={visible,show(a){this.visible=a}};
  const mp={events:{add:(k,f)=>h[k]=f,callRemote:(...v)=>remote.push(v)},gui:{cursor,chat:{push(){}}},browsers:{new(){const b={calls:[],call(...v){this.calls.push(v)},destroy(){this.destroyed=true}};browsers.push(b);return b}}};
  const root='../client_packages/regal/';
- require(root+'appearance-client')(mp,require(root+'atelier-camera'),require(root+'atelier-preview'));
- return {h,remote,browsers,cursor};
+ const controller=require(root+'appearance-client')(mp,require(root+'atelier-camera'),require(root+'atelier-preview'));
+ return {h,remote,browsers,cursor,controller};
 }
-test('style modal does not steal another cursor and waits for CEF readiness',()=>{
- const a=fixture(true);a.h['regal:style:open']('{}');assert.equal(a.browsers.length,0);assert.equal(a.cursor.visible,true);
- const b=fixture();b.h['regal:style:open']('{"rev":0}');const page=b.browsers[0];assert.equal(b.cursor.visible,true);assert.equal(page.calls.length,0);
- b.h['regal:styleUI:ready']();assert.deepEqual(page.calls,[['regal:styleUI:state','{"rev":0}']]);
- b.h['regal:styleUI:save'](1,'{}');assert.deepEqual(b.remote,[['regal:style:save',1,'{}']]);
- b.h['regal:style:close']('{}');assert.equal(page.destroyed,true);assert.equal(b.cursor.visible,false);
+test('creation-only modal does not steal another cursor and waits for CEF readiness',()=>{
+ const a=fixture(true);assert.equal(a.h['regal:style:open'],undefined);a.controller.openCreation({draftId:'draft',rev:0});assert.equal(a.browsers.length,0);assert.equal(a.cursor.visible,true);
+ const b=fixture();b.controller.openCreation({draftId:'draft',rev:0});const page=b.browsers[0];assert.equal(b.cursor.visible,true);assert.equal(page.calls.length,0);
+ b.h['regal:styleUI:ready']();assert.deepEqual(page.calls,[['regal:styleUI:state','{"rev":0,"mode":"creation"}']]);
+ b.h['regal:styleUI:save'](0,'{}');assert.deepEqual(b.remote,[['regal:characters:finish','draft','{}']]);
+ b.h['regal:creation:close']();assert.equal(page.destroyed,true);assert.equal(b.cursor.visible,false);
 });
 test('failed loading releases only owned cursor and cancels editor on server',()=>{
- const b=fixture();b.h['regal:style:open']('{"rev":0}');b.h.browserLoadingFailed(b.browsers[0]);
- assert.equal(b.cursor.visible,false);assert.deepEqual(b.remote,[['regal:style:cancel']]);
+ const b=fixture();b.controller.openCreation({draftId:'draft',rev:0});b.h.browserLoadingFailed(b.browsers[0]);
+ assert.equal(b.cursor.visible,false);assert.deepEqual(b.remote,[['regal:characters:cancelDraft','draft']]);
 });
 
 function nativeStyle({gameplay=true,ownership=true,foreignOnClose=false,failCamera=false}={}){
@@ -28,9 +28,9 @@ function nativeStyle({gameplay=true,ownership=true,foreignOnClose=false,failCame
   players:{local:{position:{x:1,y:2,z:3},getHeading:()=>15,dimension:0}},Vector3:class{},cameras:{new(){events.push(['createCam']);if(failCamera)throw Error('internal native details');return cam;}},
   peds:{new(){events.push(['createPed']);return clone;}},game:{joaat:()=>1,cam:{isGameplayRendering:()=>gameplay,...(ownership?{isRendering:h=>rendering===h}:{}),renderScriptCams(v){events.push(['render',v]);rendering=v?cam.handle:0;}},
     ped:Object.fromEntries(['setHeadBlendData','setFaceFeature','setComponentVariation','setHairColor'].map(k=>[k,()=>{}]))}};
- const root='../client_packages/regal/';require(root+'appearance-client')(mp,require(root+'atelier-camera'),require(root+'atelier-preview'),(...a)=>focus.push(a));
+ const root='../client_packages/regal/';const controller=require(root+'appearance-client')(mp,require(root+'atelier-camera'),require(root+'atelier-preview'),(...a)=>focus.push(a));
  const {renderCatalog}=require('../packages/rp/appearance/catalog'),raw=JSON.stringify({rev:0,look:{face:'01',hair:'01',tone:'01',kit:'01'},render:renderCatalog()});
- function open(){handlers['regal:style:open'](raw);handlers['regal:styleUI:ready']();}
+ function open(){controller.openCreation({...JSON.parse(raw),draftId:'draft'});handlers['regal:styleUI:ready']();}
  function close(){if(foreignOnClose)rendering=999;handlers['regal:styleUI:cancel']();}
  return {open,close,pages,events,focus,cursor,view:()=>JSON.parse(pages[0].calls.filter(x=>x[0]==='regal:styleUI:view').at(-1)[1]),rendering:()=>rendering};
 }

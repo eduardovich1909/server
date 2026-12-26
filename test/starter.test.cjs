@@ -18,25 +18,24 @@ function loadServer() {
   return { events, commands };
 }
 
-test('ready spawns a freemode character once and shows the help hint', () => {
+test('ready spawns a freemode character once and shows the native welcome', () => {
   const { events } = loadServer();
   const positions = [], messages = [];
   const player = { spawn: (p) => positions.push({ ...p }), outputChatBox: (m) => messages.push(m) };
   events.get('playerReady')(player);
   assert.equal(player.model, 17);
   assert.deepEqual(positions, [{ x: -1037.9, y: -2737.7, z: 20.2 }]);
-  assert.match(messages.join(' '), /\/help/);
+  assert.match(messages.join(' '), /Добро пожаловать/);assert.doesNotMatch(messages.join(' '), /\/help/);
 });
 test('help responds to the requesting player', () => {
   const { commands } = loadServer();
   const messages = [];
   commands.get('help')({ outputChatBox: (m) => messages.push(m) });
-  assert.equal(messages.length, 5);
+  assert.equal(messages.length, 4);
   assert.match(messages[0], /Место входа: аэропорт/);
-  assert.match(messages[1], /\/inv:.*нужен режим персонажей/);
-  assert.match(messages[2], /\/style:.*нужен режим персонажей/);
-  assert.match(messages[3], /Пункт прибытия: выключен/);
-  assert.match(messages[4], /Курьер: выключен/);
+  assert.match(messages[1], /Инвентарь:.*нужен режим персонажей/);
+  assert.match(messages[2], /Пункт прибытия: выключен/);
+  assert.match(messages[3], /Курьер: выключен/);assert.equal(commands.has('style'),false);assert.equal(commands.has('inv'),false);
 });
 test('sample config binds to local machine and disables public listing', () => {
   const config = JSON.parse(fs.readFileSync(path.join(root, 'conf.example.json'), 'utf8'));

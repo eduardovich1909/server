@@ -15,7 +15,7 @@ function enabled(env,config){
 function install(mp,{env,config,getStore,getIdentity,now=Date.now}){
  if(!enabled(env,config))return null;
  if(typeof getStore!=='function'||typeof getIdentity!=='function')throw TypeError('Invalid phone preview contract');
- const sessions=new WeakMap(),lastOpen=new WeakMap(),retired=new WeakSet(),active=new Set();
+ const sessions=new WeakMap(),lastOpen=new WeakMap(),retired=new WeakSet(),active=new Set(),lastProbe=new WeakMap();
  let prepared=null;
  function prepare(db){
   if(prepared?.db===db)return prepared.promise;
@@ -23,16 +23,33 @@ function install(mp,{env,config,getStore,getIdentity,now=Date.now}){
   entry.promise=prepareOwnership(db).catch(error=>{if(prepared===entry)prepared=null;throw error;});
   prepared=entry;return entry.promise;
  }
- const identity=p=>{try{if(retired.has(p)||mp.players.exists(p)!==true||mp.players.at(p.id)!==p||!Number.isFinite(p.health)||p.health<=0)return null;const c=getIdentity(p);return isScope(c)?c:null;}catch(_){return null;}};
+ // RAGE documents both numeric ID and entity overloads for exists().
+ // Keep the exact pool object and selected identity, not just a matching ID.
+ function member(p){
+  try{
+   if(!p||typeof p!=='object'||retired.has(p)||!Number.isSafeInteger(p.id)||p.id<0||mp.players.at(p.id)!==p)return false;
+   let exists=false;try{exists=mp.players.exists(p)===true;}catch(_){}
+   return (exists||mp.players.exists(p.id)===true)&&mp.players.at(p.id)===p;
+  }catch(_){return false;}
+ }
+ function selected(p){
+  if(!member(p))return {reason:'pool'};
+  try{
+   if(!Number.isFinite(p.health)||p.health<=0)return {reason:'health'};
+   const scope=getIdentity(p);return isScope(scope)&&getIdentity(p)===scope?{scope}:{reason:'selection'};
+  }catch(_){return {reason:'selection'};}
+ }
+ const identity=p=>selected(p).scope||null;
  function time(){const v=now();return Number.isSafeInteger(v)&&v>=0?v:null;}
  function reply(p,event,args){try{p.call(NS+event,args);}catch(_){}}
  function open(p,...args){
-  if(args.length!==1||!correlation(args[0]))return;
+  if(!p||typeof p!=='object'||retired.has(p)||args.length!==1||!correlation(args[0]))return;
   const t=time(),prev=lastOpen.get(p);if(t===null||prev!==undefined&&(t<prev||t-prev<500))return;
   lastOpen.set(p,t);
-  const scope=identity(p);if(!scope){reply(p,'opened',[args[0],'']);return;}
-  const s={scope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
-  sessions.set(p,s);reply(p,'opened',[args[0],s.token]);
+  const {scope,reason}=selected(p);if(!scope){reply(p,'opened',[args[0],'',reason]);return;}
+  try{const s={scope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
+   sessions.set(p,s);reply(p,'opened',[args[0],s.token]);
+  }catch(_){reply(p,'opened',[args[0],'','unavailable']);}
  }
  async function read(p,...args){
   if(args.length!==3)return;
@@ -57,8 +74,15 @@ function install(mp,{env,config,getStore,getIdentity,now=Date.now}){
   finally{active.delete(p);s.pending=false;}
   if(current())reply(p,'page',[token,seq,JSON.stringify(frame)]);
  }
+ // Capability hint only: no identity, session token, or ownership read.
+ // This distinguishes an enabled profile from an intentionally absent server.
+ mp.events.add(NS+'probe',(p,...args)=>{
+  if(args.length||!member(p))return;
+  const t=time(),last=lastProbe.get(p);if(t===null||last!==undefined&&(t<last||t-last<1000))return;
+  lastProbe.set(p,t);reply(p,'profile',[true]);
+ });
  mp.events.add(NS+'open',open);mp.events.add(NS+'read',read);
- mp.events.add('playerQuit',p=>{retired.add(p);sessions.delete(p);lastOpen.delete(p);});
+ mp.events.add('playerQuit',p=>{retired.add(p);sessions.delete(p);lastOpen.delete(p);lastProbe.delete(p);});
  mp.events.add('playerDeath',p=>sessions.delete(p));
  return true;
 }

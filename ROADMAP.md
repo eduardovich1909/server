@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 13:00: native дефекты и игровая UX-миграция
+
+Priority actual GTA corrections (phone and HUD local native health, backpack exact server native verification, idle camera, creation draft). Remove ordinary chat entrypoints after real replacements, `/style` and `/inv` retired, other temporary diagnostics until accepted native menus. Existing appearance persisted on selection only. Next fresh owner-authorized launch verify phone/real cash, bag rear, creation preview/idle and focus. Then actual F3/E professional jobs and verified vehicle/shop profiles; no fabricated operator data.
+
 ## 26.12 12:00: приоритет действующих игровых сценариев
 
 Existing playable native entrypoints before further isolated domain layers. Read-only cash HUD, `/mycars` and Arrow Up phone/Garage preview for strict authenticated local non-QA test launch; real native acceptance pending after new build. Fleeca read command closed until verified branch/ATM site, native NPC and server clock; no pricing or mutations. Actual native base smoke I/Esc passed; atelier preview model missing, priority fix. Full approved inventory equipment layout remains incomplete; implement against verified source and actual supported state, no fake controls.

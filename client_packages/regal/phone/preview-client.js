@@ -3,14 +3,18 @@
 // The global CEF action event is ONLY a local, untrusted navigation request.
 // Never pass it to the provenance-requiring native owner's command() or to
 // the trusted phone mutation/presentation lifecycle.
-const {createPhoneClientOwner}=require('./native-client');
+const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
- let request=null,active=null,counter=0,owner;
+ let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,polledRelease=false,lastKey=-Infinity;
+ const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.'});
+ const reported=new Map();
  const clock=()=>{const t=now();return Number.isSafeInteger(t)&&t>=0?t:null;};
- const alive=()=>{try{return mp.players.local.health>0&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
+ const alive=()=>{try{return isLocalPlayerAlive(mp.players.local)&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
+ const blocked=()=>{try{if(isMenuOpen()!==false||mp.game.ui.isPauseMenuActive()!==false)return 'modal';if(mp.gui.cursor.visible!==false)return 'cursor';if(!isLocalPlayerAlive(mp.players.local))return 'health';return null;}catch(_){return 'health';}};
+ function report(code){const t=clock(),last=reported.get(code);if(!profile||!Object.prototype.hasOwnProperty.call(messages,code)||t===null||last!==undefined&&t-last<8000)return;reported.set(code,t);try{mp.gui.chat?.push?.('Regal: '+messages[code]);}catch(_){} }
  const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive();};
  const close=()=>{request=null;const a=active;if(!a)return;active=null;if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
  const show=(a,s)=>{
@@ -27,17 +31,39 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  });
  function toggle(){
   if(active){close();return;}
-  const t=clock();if(t===null||!alive()||isMenuOpen()!==false||mp.gui.cursor.visible!==false)return;
+  const t=clock(),reason=blocked();if(t===null)return;
+  if(reason){if(reason!=='modal')report(reason);return;}
   if(request&&t>=request.at&&t-request.at<WAIT)return;
   const id=t.toString(36)+(++counter).toString(36);request={id,at:t,player:mp.players.local};
-  try{mp.events.callRemote(NS+'open',id);}catch(_){request=null;}
+  try{mp.events.callRemote(NS+'open',id);}catch(_){request=null;report('unavailable');}
+ }
+ // Official physical key state fallback (some host/game keyup callbacks may
+ // not arrive). One observed release, coalesced with the native bind, never
+ // steals a cursor or opens from a press captured inside another modal.
+ function keyup(fromPoll=false){
+  if(!fromPoll&&polledRelease&&!observedDown){polledRelease=false;return;}
+  if(fromPoll)polledRelease=true;
+  const t=clock(),blockedPress=observedDown&&pressedWhileBlocked;
+  observedDown=false;pressedWhileBlocked=false;
+  if(t===null||t-lastKey<250)return;lastKey=t;
+  if(blockedPress&&!active){const reason=blocked();if(reason&&reason!=='modal')report(reason);return;}
+  toggle();
+ }
+ function sampleKey(){
+  if(typeof mp.keys.isDown!=='function')return;
+  try{const down=mp.keys.isDown(0x26);if(down===true&&!observedDown){observedDown=true;polledRelease=false;pressedWhileBlocked=!active&&!!blocked();}
+   else if(down===false&&observedDown)keyup(true);
+  }catch(_){observedDown=false;pressedWhileBlocked=false;}
  }
  function opened(...args){
-  if(args.length!==2||!request||args[0]!==request.id)return;
+  if(!request||args[0]!==request.id)return;
   const r=request;request=null;const t=clock(),g=args[1];
-  if(!token(g)||t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player||!alive()||isMenuOpen()!==false)return;
+  if(t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player)return;
+  if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
+  if(args.length!==2||!token(g)){report('unavailable');return;}
+  profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
   const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null};active=a;
-  a.opened=owner.open();if(!a.opened)close();
+  a.opened=owner.open();if(!a.opened){close();report('browser');}
  }
  function read(a,kind){
   if(a.pending)return;
@@ -68,16 +94,20 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
   if(name==='back'&&k==='detail')return remaining>0?show(a,{kind:'list',vehicles:l.vehicles,hasMore:l.hasMore,remainingMs:remaining}):read(a,'garage');
  }
- mp.keys.bind(0x26,false,toggle);
+ mp.keys.bind(0x26,false,()=>keyup());
+ mp.events.add('playerReady',()=>{if(probed)return;probed=true;try{mp.events.callRemote(NS+'probe');}catch(_){}});
+ mp.events.add(NS+'profile',(...args)=>{if(args.length===1&&args[0]===true)profile=true;});
  mp.events.add(NS+'opened',opened);mp.events.add(NS+'page',page);
  mp.events.add(UI+'action',action);
- mp.events.add('browserDomReady',b=>owner.browserDomReady(b));
- mp.events.add('browserLoadingFailed',b=>owner.browserLoadingFailed(b));
+ mp.events.add('browserDomReady',b=>{const a=active;if(!owner.browserDomReady(b)&&a?.opened?.endpoint===b&&a.seq===0)report('load');});
+ mp.events.add('browserLoadingFailed',b=>{if(owner.browserLoadingFailed(b))report('load');});
  for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
  mp.events.add('render',()=>{
-  const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false))request=null;
+  sampleKey();const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false)){
+   if(t!==null&&t-request.at>=WAIT&&blocked()===null)report('timeout');request=null;
+  }
   const a=active;if(!a)return;
-  if(!valid(a)||!owner.pulse()||a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT))return close();
+  if(!valid(a)||!owner.pulse()||a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();if(a.seq===0)report('load');else if(a.pending&&t-a.pending.at>=WAIT)report('timeout');return;}
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});

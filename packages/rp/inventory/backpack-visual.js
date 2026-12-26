@@ -2,19 +2,23 @@
 // RAGE:MP clothing, not a weapon/parachute grant. Male freemode is the actor used at spawn.
 const BAG_COMPONENT=5;
 const APPEARANCE=Object.freeze({drawable:53,texture:9,palette:0});
-const same=(a,b)=>a?.drawable===b.drawable && a.texture===b.texture && a.palette===b.palette;
+const same=(a,b)=>!!a&&!!b&&a.drawable===b.drawable&&a.texture===b.texture&&a.palette===b.palette;
 const within=(n,max)=>Number.isInteger(n) && n>=0 && n<=max;
-function readSlot(player) {
+function readSlot(player,info={}) {
   try {
     const value=player.getClothes(BAG_COMPONENT);
-    if(!value || !within(value.drawable,65535))return null;
+    if(!value||typeof value!=='object'){info.reason='shape';return null;}
     const {drawable,texture,palette}=value;
-    if(within(texture,255) && within(palette,3))return {drawable,texture,palette};
+    // Only bounded native numbers, never arbitrary raw values, keys or exceptions.
+    for(const [k,v] of Object.entries({drawable,texture,palette}))if(Number.isInteger(v)&&v>=-1&&v<=65535)info[k]=v;
+    if(!within(drawable,65535)){info.reason='drawable';return null;}
+    if(within(texture,255)&&within(palette,3))return {drawable,texture,palette};
     // Drawable 0 is the empty bag component; unset texture metadata isn't an accessory.
-    return drawable===0?{drawable:0,texture:0,palette:0}:null;
-  } catch (_) { return null; }
+    if(drawable===0)return {drawable:0,texture:0,palette:0};
+    info.reason='metadata';return null;
+  } catch (_) {info.reason='exception';return null;}
 }
-function createBackpackVisual({getContext,read,modelHash}) {
+function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},now=()=>Number(process.hrtime.bigint()/1000000n)}) {
   const states=new WeakMap();
   function owned(player,id) {
     let c;
@@ -27,25 +31,50 @@ function createBackpackVisual({getContext,read,modelHash}) {
     }
     return s;
   }
-  function visible(player,s) {
-    // Match the native hash in either signed or unsigned form.
-    if(!Number.isInteger(modelHash) || !Number.isInteger(player.model) ||
-      (player.model>>>0)!==(modelHash>>>0) || typeof player.setClothes!=='function')return;
-    const native=readSlot(player);
-    if(!native)return;
-    const set=(v)=>player.setClothes(BAG_COMPONENT,v.drawable,v.texture,v.palette);
+  // Server-only summary, no exception text, player/character/owner or storage
+  // identifiers. Deduplicated and bounded per selected native state.
+  function report(s,code,slot=null,readIssue=null) {
     try {
-      if(s.equipped){
-        if(same(native,APPEARANCE))return;
-        // Never displace a parachute, outfit accessory, or another provider's bag.
-        if(native.drawable!==0){s.original=null;return;}
-        set(APPEARANCE);
-        s.original=native;
-      }else if(s.original){
-        if(same(native,APPEARANCE))set(s.original);
-        s.original=null;
-      }
-    } catch (_) { /* Rendering failures cannot veto commits or a valid spawn. */ }
+      const t=now();if(!Number.isSafeInteger(t)||t<0)return;
+      if(s.reportStart===undefined||t-s.reportStart>=60000){s.reportStart=t;s.reportCount=0;s.reportCode=null;}
+      if(t<s.reportStart||s.reportCount>=8||s.reportCode===code)return;
+      s.reportCode=code;s.reportCount++;
+      diagnostic(Object.freeze({code,component:BAG_COMPONENT,...(slot?{slot:Object.freeze({...slot})}:{}),...(readIssue?{readIssue:Object.freeze({...readIssue})}:{})}));
+    } catch (_) { /* Diagnostics must never veto an inventory commit. */ }
+  }
+  function visible(player,s) {
+    if(!s.equipped&&!s.original)return;
+    // Match the native hash in either signed or unsigned form.
+    if(!Number.isInteger(modelHash)||!Number.isInteger(player.model)||(player.model>>>0)!==(modelHash>>>0)){
+      s.original=null;report(s,'modelMismatch');return;
+    }
+    if(typeof player.getClothes!=='function'||typeof player.setClothes!=='function'){report(s,'nativeUnavailable');return;}
+    const issue={},native=readSlot(player,issue);
+    if(!native){report(s,'readUnavailable',null,issue);return;}
+    const set=v=>player.setClothes(BAG_COMPONENT,v.drawable,v.texture,v.palette);
+    if(s.equipped){
+      if(same(native,APPEARANCE)){report(s,s.original?'applied':'alreadyPresent',native);return;}
+      // We no longer own the native slot. Never displace another accessory.
+      s.original=null;
+      if(native.drawable!==0){report(s,'occupied',native);return;}
+      try {set(APPEARANCE);} catch (_) {report(s,'applyException',native);return;}
+      // setClothes returns no positive proof. Only exact synchronous native
+      // readback grants ownership; an ambiguous late match is not ours to clear.
+      const issue={},after=readSlot(player,issue);
+      if(!after){report(s,'applyReadUnavailable',null,issue);return;}
+      if(!same(after,APPEARANCE)){report(s,'applyMismatch',after);return;}
+      s.original=native;report(s,'applied',after);
+    }else{
+      if(!same(native,APPEARANCE)){s.original=null;report(s,'ownershipLost',native);return;}
+      try {set(s.original);} catch (_) {report(s,'restoreException',native);return;}
+      const issue={},after=readSlot(player,issue);
+      if(!after){report(s,'restoreReadUnavailable',null,issue);return;}
+      if(same(after,s.original)){s.original=null;report(s,'restored',after);return;}
+      // If the slot is still exactly ours, explicit reconcile can restore it
+      // later. If another look now owns it, never overwrite that look.
+      if(!same(after,APPEARANCE))s.original=null;
+      report(s,'restoreMismatch',after);
+    }
   }
   function observe(player,id,next) {
     const s=owned(player,id);
@@ -77,6 +106,6 @@ function createBackpackVisual({getContext,read,modelHash}) {
     if(!s || s.revision<0n)return;
     try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
   }
-  return {observe,refresh,reconcile,drop:player=>states.delete(player)};
+  return {observe,refresh,reconcile,nativeReset:player=>{const s=states.get(player);if(s)s.original=null;},drop:player=>states.delete(player)};
 }
 module.exports={BAG_COMPONENT,APPEARANCE,createBackpackVisual};

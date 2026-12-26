@@ -7,6 +7,15 @@ const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const {parse,token,validDraft}=require('./state-wire');
 const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
+// Client RAGE entities use getHealth()/isDead(); the server-only .health
+// property is not an accepted substitute (raw GTA health differs).
+// https://wiki.rage.mp/wiki/Entity%3A%3AgetHealth
+// https://wiki.rage.mp/wiki/Player%3A%3AisDead
+function isLocalPlayerAlive(p){
+  try{if(!object(p)||typeof p.getHealth!=='function'||typeof p.isDead!=='function')return false;
+    const health=p.getHealth();return Number.isInteger(health)&&health>0&&p.isDead()===false;
+  }catch(_){return false;}
+}
 function validAction(name,args){
   if(simple.has(name))return args.length===0;
   if(name==='sendMessage')return args.length===1&&validDraft(args[0]);
@@ -20,7 +29,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
   let active=null,disposed=false,last=0;
   installed.add(mp);
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-WAIT)return null;last=t;return t;}catch(_){return null;}}
-  function selected(){try{const p=mp.players.local,g=getSelectedGeneration();return object(p)&&object(g)&&Number.isFinite(p.health)&&p.health>0&&mp.game.ui.isPauseMenuActive()===false&&canUsePhone(p,g)===true&&mp.players.local===p&&getSelectedGeneration()===g&&Number.isFinite(p.health)&&p.health>0&&mp.game.ui.isPauseMenuActive()===false?{p,g}:null;}catch(_){return null;}}
+  function selected(){try{const p=mp.players.local,g=getSelectedGeneration();return object(p)&&object(g)&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false&&canUsePhone(p,g)===true&&mp.players.local===p&&getSelectedGeneration()===g&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false?{p,g}:null;}catch(_){return null;}}
   function valid(a){
     if(disposed||active!==a)return false;
     try{const t=time(),s=selected();return t!==null&&(a.seq>0||t<a.deadline)&&s&&s.p===a.player&&s.g===a.selection&&ownsFocus()===true&&isMenuOpen()===true&&
@@ -110,4 +119,4 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
   function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
   return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,pulse,close,dispose});
 }
-module.exports={createPhoneClientOwner};
+module.exports={createPhoneClientOwner,isLocalPlayerAlive};

@@ -124,7 +124,11 @@ test('actual authenticated boot, generated native HUD and CEF display real balan
    if(k==='./economy/cash-snapshot')return {...real,install:(m,o)=>real.install(m,{...o,now:b.now})};
    return real;
   },setInterval:()=>1,clearInterval(){}});
-  const native={players:{local:p},events:{add(n,f){handlers.set(n,[...(handlers.get(n)||[]),f]);},callRemote(...args){remote.push(args);}},
+  // Real client and server Player contracts differ: health is a server
+  // property; the RAGE client local entity exposes getHealth/isDead.
+  const local={position:p.position,dimension:p.dimension,vehicle:null,isTypingInTextChat:false,getHealth:()=>200,isDead:()=>false};
+  assert.equal(local.health,undefined);
+  const native={players:{local},events:{add(n,f){handlers.set(n,[...(handlers.get(n)||[]),f]);},callRemote(...args){remote.push(args);}},
    gui:{cursor:{visible:false,show(_,v){this.visible=v;}},chat:{push(){}}},game:{ui:{isPauseMenuActive:()=>paused}},
    browsers:{new(url){const cef={},nodes={};if(url.includes('/hud/'))vm.runInNewContext(fs.readFileSync(path.join(root,'../../client_packages/regal/hud/app.js'),'utf8'),{document:{getElementById:id=>nodes[id]??={hidden:true,textContent:'',value:0,dataset:{},style:{},setAttribute(){}}},mp:{events:{add:(n,f)=>cef[n]=f}}});const browser={url,nodes,calls:[],destroy(){this.destroyed=true;},call(...args){this.calls.push(args);cef[args[0]]?.(...args.slice(1));}};browsers.push(browser);return browser;}},keys:{bind(){}}};
   vm.runInNewContext(fs.readFileSync(path.join(root,'../../client_packages/index.js'),'utf8'),{mp:native,Date:Clock,setTimeout:()=>++seq,clearTimeout(){},setInterval(fn){timers.set(++seq,fn);return seq;},clearInterval(i){timers.delete(i);}});

@@ -14,7 +14,7 @@ test('real private preview entry: Arrow Up -> authenticated owner -> approved lo
  const player={id:1,health:100,call:(n,args)=>cli.get(n)?.(...args)};
  const server={events:{add:(n,f)=>srv.set(n,f)},players:{at:id=>id===1?player:null,exists:p=>p===player}};
  const cursor={visible:false,show:v=>cursor.visible=v};
- const client={events:{add:(n,f)=>cli.set(n,f),callRemote:(n,...args)=>{remotes.push([n,...args]);pending.push(Promise.resolve(srv.get(n)?.(player,...args)));}},keys:{bind:(key,down,f)=>keys.set(key,f)},players:{local:{health:100}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor,chat:{push(){}}},browsers:{new:url=>{const browser={url,inputEnabled:false,mouseInputEnabled:false,call(event,...args){calls.push([event,...args]);},destroy(){this.destroyed=true;}};browsers.push(browser);return browser;}}};
+ const client={events:{add:(n,f)=>cli.set(n,f),callRemote:(n,...args)=>{remotes.push([n,...args]);pending.push(Promise.resolve(srv.get(n)?.(player,...args)));}},keys:{bind:(key,down,f)=>keys.set(key,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor,chat:{push(){}}},browsers:{new:url=>{const browser={url,inputEnabled:false,mouseInputEnabled:false,call(event,...args){calls.push([event,...args]);},destroy(){this.destroyed=true;}};browsers.push(browser);return browser;}}};
  const {install}=require('../packages/rp/phone/preview-session');
  assert.equal(install(server,{env:{},config,getStore:()=>store,getIdentity:()=>identity}),null);
  install(server,{env,config,getStore:()=>store,getIdentity:()=>identity,now:()=>now});
@@ -58,7 +58,7 @@ test('server preview scope cannot be forged, page is bounded and exact cursor ad
 test('client preview owns focus only after exact server open; stale, malformed, timeout and competing focus fail closed',()=>{
  const events=new Map(),keys=new Map(),modals=new Set(),remote=[],browsers=[],frames=[];let now=100,locked=false;
  const cursor={visible:false,show:v=>cursor.visible=v};
- const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...args)=>remote.push(args)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{health:100}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor},browsers:{new:()=>{const b={inputEnabled:false,mouseInputEnabled:false,call:(...args)=>frames.push(args),destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
+ const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...args)=>remote.push(args)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor},browsers:{new:()=>{const b={inputEnabled:false,mouseInputEnabled:false,call:(...args)=>frames.push(args),destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
  require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,on)=>{if(on)modals.add(n);else modals.delete(n);locked=modals.size>0;},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
  const toggle=keys.get(0x26),opened=events.get(NS+'opened'),ready=events.get('browserDomReady'),action=events.get(UI+'action'),render=events.get('render'),page=events.get(NS+'page'),g='a'.repeat(32);
  toggle();opened('stale',g);assert.equal(browsers.length,0);opened(remote[0][1],g);assert.equal(browsers.length,1);ready({});assert.equal(frames.length,0);ready(browsers[0]);action(g,1,'unlock');action(g,2,'garage');assert.equal(remote.length,2);
@@ -85,9 +85,46 @@ test('fresh private character database lazily prepares existing ownership schema
 });
 test('client installer is a graceful no-op without every required native API',()=>{
  const install=require('../client_packages/regal/phone/preview-client'),options={focusMenu(){},isMenuOpen(){},ownsFocus(){}};
- const complete=()=>({keys:{bind(){throw Error('unexpected registration');}},events:{add(){throw Error('unexpected registration');},callRemote(){}},browsers:{new(){}},gui:{cursor:{show(){}}},game:{ui:{isPauseMenuActive(){}}},players:{local:{health:100}}});
+ const complete=()=>({keys:{bind(){throw Error('unexpected registration');}},events:{add(){throw Error('unexpected registration');},callRemote(){}},browsers:{new(){}},gui:{cursor:{show(){}}},game:{ui:{isPauseMenuActive(){}}},players:{local:{getHealth:()=>200,isDead:()=>false}}});
  for(const path of [['keys','bind'],['events','add'],['events','callRemote'],['browsers','new'],['gui','cursor','show'],['game','ui','isPauseMenuActive'],['players']]){
   const mp=complete();let target=mp;for(const key of path.slice(0,-1))target=target[key];delete target[path.at(-1)];assert.equal(install(mp,options),null,path.join('.'));
  }
  assert.equal(install({},options),null);
+});
+test('physical Up release fallback works without keyup callback; exact keyup de-duplication, blocked cursor diagnostic and disabled profile silence',()=>{
+ const events=new Map(),keys=new Map(),remote=[],chat=[],browsers=[],modals=new Set();let now=1000,down=false;
+ const cursor={visible:false,show:v=>cursor.visible=v};
+ const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...args)=>remote.push(args)},keys:{bind:(k,d,f)=>keys.set(k,f),isDown:k=>{assert.equal(k,0x26);return down;}},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor,chat:{push:v=>chat.push(v)}},browsers:{new:()=>{const b={inputEnabled:false,mouseInputEnabled:false,call(){},destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
+ require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,v)=>v?modals.add(n):modals.delete(n),isMenuOpen:()=>modals.size>0,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ const render=events.get('render'),keyup=keys.get(0x26);
+ // Real client playerReady sends profile probe. No opted-in server response => no diagnostic even if cursor blocked.
+ events.get('playerReady')();assert.deepEqual(remote,[[NS+'probe']]);cursor.visible=true;keyup();assert.deepEqual(chat,[]);assert.equal(browsers.length,0);
+ events.get(NS+'profile')(true);now+=1000;keyup();assert.equal(chat.length,1);assert.match(chat[0],/курсор/i);keyup();assert.equal(chat.length,1);assert.equal(cursor.visible,true);assert.equal(remote.length,1);
+ now+=1000;cursor.visible=false;down=true;render();render();down=false;render();
+ assert.equal(remote.length,2);assert.equal(remote[1][0],NS+'open');keyup();assert.equal(remote.length,2);
+ events.get(NS+'opened')(remote[1][1],'a'.repeat(32));assert.equal(browsers.length,1);events.get('browserDomReady')(browsers[0]);keyup();assert.equal(browsers[0].destroyed,undefined);
+ now+=1000;down=true;render();down=false;keyup();render();assert.equal(browsers[0].destroyed,true);assert.equal(modals.size,0);assert.equal(remote.length,2);
+ // Profile-enabled explicit request timeout is visible, no automatic retry.
+ now+=1000;keyup();now+=8000;render();assert.ok(chat.some(v=>/ответ.*сервер/i.test(v)));assert.equal(remote.length,3);
+});
+test('local health must use documented native getters without server-side property or dead/invalid fallback',()=>{
+ const {createPhoneClientOwner,isLocalPlayerAlive}=require('../client_packages/regal/phone/native-client');
+ assert.equal(isLocalPlayerAlive({getHealth:()=>200,isDead:()=>false}),true);
+ for(const p of [{health:100},{health:100,getHealth:()=>NaN,isDead:()=>false},{getHealth:()=>200,isDead:()=>true},{getHealth:()=>0,isDead:()=>false},{getHealth:()=>200},{getHealth:()=>200,isDead:()=>undefined},{getHealth:()=>{throw Error('native');},isDead:()=>false}])assert.equal(isLocalPlayerAlive(p),false);
+ const modals=new Set(),cursor={visible:false,show:v=>cursor.visible=v},mp={players:{local:{health:100}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor},browsers:{new(){throw Error('must not create');}}};
+ const ui=createPhoneClientOwner(mp,{clientUiAccepted:true,focusMenu:(name,v)=>v?modals.add(name):modals.delete(name),isMenuOpen:()=>modals.size>0,ownsFocus:()=>modals.size===1&&modals.has('phone'),getSelectedGeneration:()=>Object.freeze({}),canUsePhone:()=>true,onReady:()=>true,forwardCommand:()=>true,onRetire:()=>{}});
+ assert.equal(ui.open(),null);assert.equal(modals.size,0);assert.equal(cursor.visible,false);ui.dispose();
+});
+test('private server probe and denial diagnostics are bounded, numeric-only pool overload preserves exact native object and owner scope',()=>{
+ const events=new Map(),out=[],p={id:1,health:100,call:(n,args)=>out.push([n,...args])};let current=p,now=1000,scope=null;
+ const mp={events:{add:(n,f)=>events.set(n,f)},players:{exists:id=>{if(typeof id!=='number')throw Error('ID overload only');return id===1;},at:id=>id===1?current:null}};
+ const {install}=require('../packages/rp/phone/preview-session');
+ install(mp,{env,config,getStore:()=>{throw Error('probe/open must not read SQL');},getIdentity:()=>scope,now:()=>now});
+ const probe=events.get(NS+'probe'),open=events.get(NS+'open');
+ probe(p,'extra');assert.equal(out.length,0);probe(p);probe(p);assert.deepEqual(out,[[NS+'profile',true]]);
+ open(p,'request1');assert.deepEqual(out.at(-1),[NS+'opened','request1','','selection']);
+ now+=1000;scope=Object.freeze({owner:'alice',characterId:'1'});p.health=0;open(p,'request2');assert.deepEqual(out.at(-1),[NS+'opened','request2','','health']);
+ now+=1000;p.health=100;current={id:1,health:100};open(p,'request3');assert.deepEqual(out.at(-1),[NS+'opened','request3','','pool']);
+ now+=1000;current=p;open(p,'request4');assert.match(out.at(-1)[2],/^[0-9a-f]{32}$/);assert.equal(out.at(-1).length,3);
+ events.get('playerQuit')(p);now+=1000;open(p,'request5');probe(p);assert.equal(out.length,5);
 });

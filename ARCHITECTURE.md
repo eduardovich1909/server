@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Двадцать третья параллельная интеграция: исправления нативных адаптеров
+
+Client health native getters distinct from authoritative server property; strict fail-closed read-only gates; phone exact profile capability/read correlation and physical release fallback, no CEF provenance claim for write. Backpack verifies exact component readback, retires old model ownership before spawn reset, bounded sanitized diagnostics. Creation appearance editor only server-owned draft; saved look read/apply at selection, no post-creation chat command or save remote. Inventory native I only. Native idle camera guard uses documented `invalidateIdle`/`isCinematicIdleRendering` bounded; never disable a foreign scripted camera or force view mode. No live changes, no new migration.
+
 ## Двадцать вторая параллельная интеграция: видимые точки входа
 
 Only authenticated loopback non-QA regal_test private launch. Existing read-only cash HUD toggle, actual native `/mycars` command and phone preview server/client boot; shared existing focus owner, generated bundled local modules, strict server-selected identity, limited read-only local untrusted navigation. No accepted CEF provenance claim for write/presentation, no mutation/telecom identity/route. Existing ownership schema lazy only under verified private profile, no default records. Fleeca module disabled pending explicit native site/clock; no fabricated operator configuration. Current live process unchanged. Actual owner-assisted and autonomous native base tests logged separately.

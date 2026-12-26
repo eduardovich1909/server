@@ -193,5 +193,5 @@ scene.addEventListener('keydown',e=>{if(!camera)return;
  else return;e.preventDefault();queueCamera();});
 if(mp&&mp.events&&typeof mp.events.add==='function'&&typeof mp.trigger==='function'){
  mp.events.add('regal:styleUI:state',fill);mp.events.add('regal:styleUI:view',cameraView);mp.events.add('regal:styleUI:error',error);trigger('ready');
-}else status('Ателье открывается в игре командой /style.');
+}else status('Редактор внешности доступен при создании персонажа.');
 })();

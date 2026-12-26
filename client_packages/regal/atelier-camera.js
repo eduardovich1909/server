@@ -41,7 +41,12 @@ module.exports=function makeCamera(mp){
    if(!native||typeof native.isGameplayRendering!=='function'||typeof native.renderScriptCams!=='function'||
     (typeof native.getRendering!=='function'&&typeof native.isRendering!=='function')||
     typeof mp.cameras?.new!=='function'||typeof mp.Vector3!=='function')return false;
-   reason='camera-api';const gameplay=native.isGameplayRendering();
+   reason='camera-api';let gameplay=native.isGameplayRendering();
+   // Only the engine's documented cinematic idle camera may be invalidated;
+   // a foreign script camera remains untouched even when gameplay is false.
+   if(gameplay===false&&typeof native.isCinematicIdleRendering==='function'&&native.isCinematicIdleRendering()===true&&typeof native.invalidateIdle==='function'){
+    native.invalidateIdle();gameplay=native.isGameplayRendering();
+   }
    if(gameplay!==true){if(gameplay===false)reason='camera-busy';return false;}
    reason='camera-position';target=entity||null;const pos=(target||mp.players.local).position;
    if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))return false;

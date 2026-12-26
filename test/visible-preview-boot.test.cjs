@@ -19,7 +19,7 @@ function boot(e,conf,store,identity='alice'){
   return real;
  },setInterval:()=>1,clearInterval(){}});
  const fire=async(n,...a)=>{for(const f of events.get(n)||[])await f(player,...a);};
- const cursor={visible:false,show(_,v){this.visible=v;}},native={players:{local:player},events:{add(n,f){clientEvents.set(n,[...(clientEvents.get(n)||[]),f]);},callRemote(...a){remote.push(a);}},keys:{bind(k,down,f){keys.set(k,f);}},gui:{cursor,chat:{push(){}}},game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(url){const b={url,calls:[],inputEnabled:false,mouseInputEnabled:false,call(...a){this.calls.push(a);},destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
+ const cursor={visible:false,show(_,v){this.visible=v;}},localPlayer={id:player.id,getHealth:()=>200,isDead:()=>false,position:player.position,vehicle:null,isTypingInTextChat:false},native={players:{local:localPlayer},events:{add(n,f){clientEvents.set(n,[...(clientEvents.get(n)||[]),f]);},callRemote(...a){remote.push(a);}},keys:{bind(k,down,f){keys.set(k,f);}},gui:{cursor,chat:{push(){}}},game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(url){const b={url,calls:[],inputEnabled:false,mouseInputEnabled:false,call(...a){this.calls.push(a);},destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
  let timer=0;
  function startClient(){vm.runInNewContext(fs.readFileSync(path.join(root,'../../client_packages/index.js'),'utf8'),{mp:native,Date:Clock,setTimeout:()=>++timer,clearTimeout(){},setInterval:()=>++timer,clearInterval(){}});}
  const drain=async()=>{while(remote.length){const [n,...a]=remote.shift();await fire(n,...a);}};

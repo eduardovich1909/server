@@ -390,3 +390,33 @@ the command. PGlite entry-point tests use actual registered command and
 private player outputs; no native GTA acceptance or actual site coordinates.
 This read-only diagnostic is not replacement for approved A2 CEF, which
 still requires actual native site/focus/browser wiring.
+
+### Native cash HUD client gate correction
+The RAGE wiki classifies [Player::health](https://wiki.rage.mp/wiki/Player::health)
+as a server-side property; the client local entity exposes
+[Entity::getHealth](https://wiki.rage.mp/wiki/Entity::getHealth) and
+[Player::isDead](https://wiki.rage.mp/wiki/Player::isDead). The old generated
+client used the server-side property on the local client object, while the
+isolated double reused a server player with that property. The revised
+double has separate client-local objects without `health`; it reproduces
+the missing cash amount with the old bundle. The cash module now exports
+`nativeGate(mp)`: client getter/death evidence and documented strict
+[Cursor.visible](https://wiki.rage.mp/wiki/Cursor.visible) and
+[isPauseMenuActive](https://wiki.rage.mp/wiki/Ui::isPauseMenuActive),
+fail-closed when unavailable. The shared entry must preserve its existing
+HUD-ready/active, modal, lock and browser gates and use the helper instead
+of the server-only property; regenerate the client bundle separately.
+Local F11 [Console.logInfo](https://wiki.rage.mp/wiki/Console::logInfo)
+reports each fixed cash state/reason at most once per client module
+lifetime, without save flags, identity, request keys, balances, raw
+payloads or errors. Missing selected capability, native evidence,
+cursor/pause, transport, timeout, invalid/unavailable response and
+confirmed result are distinguishable; no new chat command or UI.
+Three consecutive failures now back off to at most one read request per
+minute until a confirmed response rather than hiding forever while still
+selected. No cached amount survives an error or lost visibility; actual
+zero still requires the exact confirmed server DTO. Native GTA retest:
+authenticate/choose a character, wait for passive HUD and real cash row,
+open/close pause and other modal, verify row hides/restores; if absent,
+inspect fixed F11 cash HUD reason. The private profile gate and monetary
+ledger are unchanged. No real GTA run or deployed data observed here.

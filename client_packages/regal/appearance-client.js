@@ -1,6 +1,6 @@
 'use strict';
 module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=()=>{}){
-  const n='regal:style:', ui='regal:styleUI:';
+  const ui='regal:styleUI:';
   let page=null,payload=null,ready=false,own=false,timer=null,draftId=null;
   const camera=makeCamera(mp);
   let flags={camera:false,preview:false};
@@ -15,12 +15,11 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
     page=null;payload=null;ready=false;draftId=null;
     if(timer!==null)clearTimeout(timer); timer=null;
     try{if(old)old.destroy();}finally { focusMenu('appearance',false); if(own){own=false;mp.gui.cursor.show(false,false);}}
-    if(notify && wasOpen){if(draft)mp.events.callRemote('regal:characters:cancelDraft',draft);else mp.events.callRemote(n+'cancel');}
+    if(notify && wasOpen && draft)mp.events.callRemote('regal:characters:cancelDraft',draft);
   }
   function failed(){
-    const creation=Boolean(draftId);
     close(true);
-    mp.gui.chat.push(creation?'Regal: экран создания внешности недоступен. Выберите создание ещё раз.':'Regal: экран внешности недоступен. Повторите /style.');
+    mp.gui.chat.push('Regal: экран создания внешности недоступен. Выберите создание ещё раз.');
   }
   function open(raw,creation=null){
     if(typeof raw!=='string'||raw.length>4096)return false;
@@ -31,7 +30,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
       return true;
     }
     if(mp.gui.cursor.visible){
-      if(creation)mp.events.callRemote('regal:characters:cancelDraft',creation);else mp.events.callRemote(n+'cancel');
+      if(creation)mp.events.callRemote('regal:characters:cancelDraft',creation);
       return false;
     }
     payload=raw;draftId=creation;
@@ -51,7 +50,6 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
     if(raw.length>4096){mp.events.callRemote('regal:characters:cancelDraft',id);return false;}
     return open(raw,id);
   }
-  mp.events.add(n+'open',raw=>open(raw));
   mp.events.add(ui+'ready',()=>{if(page&&!ready){
     ready=true;clearTimeout(timer);timer=null;page.call(ui+'state',payload);
     let s;try{s=JSON.parse(payload);}catch{return;}
@@ -64,12 +62,9 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
   mp.events.add(ui+'camera',(angle,zoom,area)=>{if(page&&ready&&flags.camera)camera.move(angle,zoom,area);});
   mp.events.add(ui+'save',(rev,raw)=>{
     if(!page||!ready||!Number.isInteger(rev)||rev<0||typeof raw!=='string'||raw.length>1024)return;
-    if(draftId){if(rev===0)mp.events.callRemote('regal:characters:finish',draftId,raw);}
-    else mp.events.callRemote(n+'save',rev,raw);
+    if(draftId&&rev===0)mp.events.callRemote('regal:characters:finish',draftId,raw);
   });
   mp.events.add(ui+'cancel',()=>close(true));
-  mp.events.add(n+'error',raw=>{if(!draftId&&page&&ready&&typeof raw==='string'&&raw.length<=128)page.call(ui+'error',raw);});
-  mp.events.add(n+'close',()=>{if(!draftId)close(false);});
   mp.events.add('regal:creation:error',raw=>{if(draftId&&page&&ready&&typeof raw==='string'&&raw.length<=256)page.call(ui+'error',raw);});
   for(const name of ['regal:creation:close','regal:characters:open','regal:auth:open'])
     mp.events.add(name,()=>{if(draftId)close(false);});

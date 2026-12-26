@@ -65,7 +65,6 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
     sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
     player.call(NS+'open',allowGround?[true]:[]);
   }
-  mp.events.addCommand('inv',open);
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
   async function handle(action,player,args) {
     const moving=action==='move', drinking=action==='drink', claim=action==='claimBag';

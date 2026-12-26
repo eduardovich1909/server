@@ -24,14 +24,14 @@ function setup(allowGround,getGround){
 test('ground events stay absent by default; inventory behaves normally without ground',async()=>{
   const f=setup(false,()=>{assert.fail('disabled module must not load');});
   for(const name of ['groundDrop','groundPick','close'])assert.equal(f.handlers[ns+name],undefined);
-  f.commands.inv(f.player);await f.event('read','read1');
+  f.event('requestOpen');await f.event('read','read1');
   assert.deepEqual(f.sent,[{requestId:'read1',status:'ready',items:[]}]);
 });
 test('ground operations use active inventory owner and native point, never client-supplied geometry',async()=>{
   const f=setup(true);
   assert.equal(typeof f.handlers[ns+'groundDrop'],'function');
   await f.event('groundPick','before','14',1,'22');assert.deepEqual(f.calls,[]);
-  f.commands.inv(f.player);
+  f.event('requestOpen');
   await f.event('groundPick','bad','14',1,'22',{x:0,y:0,z:0});assert.deepEqual(f.calls,[]);
   await f.event('read','view');
   assert.deepEqual(f.sent.at(-1),{requestId:'view',status:'ready',items:[],version:'14',
@@ -45,7 +45,7 @@ test('ground operations use active inventory owner and native point, never clien
 test('movement or an unavailable ground service does not hide the existing inventory',async()=>{
   let loaderCalls=0;
   const f=setup(true,async()=>{loaderCalls++;throw Error('ground is temporarily unavailable');});
-  f.commands.inv(f.player);f.player.vehicle={};await f.event('read','car1');
+  f.event('requestOpen');f.player.vehicle={};await f.event('read','car1');
   assert.equal(loaderCalls,0);
   assert.deepEqual(f.sent.at(-1),{requestId:'car1',status:'ready',items:[],version:'14',ground:{status:'unavailable'}});
   f.player.vehicle=null;f.tick();await f.event('groundDrop','fail','14',1);
@@ -57,7 +57,7 @@ test('closing or changing character during an awaited ground load suppresses lat
   let resolve;
   let entered;const loading=new Promise(r=>{entered=r;});
   const f=setup(true,()=>new Promise(r=>{resolve=r;entered();}));
-  f.commands.inv(f.player);
+  f.event('requestOpen');
   const pending=f.event('groundDrop','late','14',1);
   await loading;
   f.event('close');
@@ -83,7 +83,7 @@ test('actual storage is configured lazily, and pickup through authorized invento
     allowGround:true,getContext:()=>({owner,characterId:ch.id}),getStore:async()=>store,now:()=>stamp
   });
   assert.equal((await c.query('SELECT version FROM regal_migrations WHERE version=45')).rows.length,0);
-  commands.inv(p);
+  ev[ns+'requestOpen'](p);
   assert.equal((await c.query('SELECT version FROM regal_migrations WHERE version=45')).rows.length,0);
   await ev[ns+'read'](p,'view');assert.deepEqual(sent.ground,{status:'ready',items:[]});
   assert.equal((await c.query('SELECT version FROM regal_migrations WHERE version=45')).rows.length,1);
