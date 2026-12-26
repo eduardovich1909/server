@@ -4,8 +4,9 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
   let page=null,payload=null,ready=false,own=false,timer=null,draftId=null;
   const camera=makeCamera(mp);
   let flags={camera:false,preview:false};
-  const preview=makePreview(mp,camera,(cam,canPreview)=>{
-    flags={camera:cam,preview:canPreview};
+  const reasons=new Set(['camera-api','camera-busy','camera-position','camera-create','camera-activate','camera-render','camera-aim','ped-stream','ped-create','ped-paint']);
+  const preview=makePreview(mp,camera,(cam,canPreview,reason)=>{
+    flags={camera:cam,preview:canPreview,...(!canPreview&&reasons.has(reason)?{reason}:{})};
     if(page&&ready)page.call(ui+'view',JSON.stringify(flags));
   });
   function close(notify){

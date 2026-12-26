@@ -15,17 +15,17 @@ module.exports=function makePreview(mp,camera,notify) {
    n.setHeadBlendData(h,f,m,0,f,m,0,shape,skin,0,false);
    const v=a?a.features:Array(20).fill(0);v.forEach((value,i)=>n.setFaceFeature(h,i,value/100));
    n.setComponentVariation(h,2,hair,0,0);n.setHairColor(h,tone,tone);kit.forEach(pair=>n.setComponentVariation(h,pair[0],pair[1],0,0));
-   if(!live){live=true;camera.aim(ped);notify(true,true);}
+   if(!live){if(camera.aim(ped)===false){stop();notify(false,false,'camera-aim');return false;}live=true;notify(true,true);}
    return true;
-  }catch{stop();notify(false,false);return false;}
+  }catch{stop();notify(false,false,'ped-paint');return false;}
  }
  function start(source,initial){
-  stop();if(!camera.start()){notify(false,false);return;}
-  notify(true,false); catalog=source;look=initial;
+  stop();if(!camera.start()){notify(false,false,camera.failureReason?.()||'camera-api');return;}
+  notify(true,false,'ped-stream'); catalog=source;look=initial;
   try{const p=mp.players.local,pos=p.position,heading=p.getHeading();
    ped=mp.peds.new(mp.game.joaat('mp_m_freemode_01'),new mp.Vector3(pos.x+2.25,pos.y,pos.z),heading,p.dimension);
    paint();
-  }catch{ped=null;notify(true,false);}
+  }catch{ped=null;notify(true,false,'ped-create');}
  }
  function update(value){
   if(!value||typeof value!=='object')return;look=value;

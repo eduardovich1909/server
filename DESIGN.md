@@ -1,5 +1,9 @@
 # Regal RP: дизайн-система
 
+## 26.12 12:20: причина недоступности предпросмотра ателье
+
+Real GTA showed the existing editor with missing preview and controls; status previously generic. Existing status area now uses clear localized fixed reason, not fake successful model; layout, assets and controls unchanged. Camera preserves exact owned handle and native scene. Need native retest after verified fresh private build. No new design concept. PR139 original full browser matrix green, previous approved layouts unchanged.
+
 ## 26.12 12:00: фактическая GTA-проверка базового UI
 
 Native 1920×1080 owner screenshot confirms existing backpack-only inventory layout, 30 and 100 slots, native character and overlapping radar; this is not the complete prior equipment layout. [Approved historical ground B editable](https://www.figma.com/design/acZimp9UxqaAoVL4VNqnhY?node-id=2-177) includes nearby/pack/personal panels; no definitive editable source verified for full earlier central equipment concept. Preserve actual supported state, no faux vitals/equipment/quick slots or fake native background; use authorized existing assets and owner-approved scope. Tester verified I/Esc focus restoration; /style preview model missing in observed real game, needs diagnosis. New phone preview uses previously approved unchanged visual shell and real Garage-only reads; no new design. PR138 final [standard](https://github.com/eduardovich1909/server/actions/runs/51897180189) and [Chrome](https://github.com/eduardovich1909/server/actions/runs/51897180123) green: 304/332 exact vs prior pre-fix, 28 minor raster changes ≤258 pixels, designer/coordinator PASS. [Postmerge](https://github.com/eduardovich1909/server/actions/runs/51897826067) and [Chrome](https://github.com/eduardovich1909/server/actions/runs/51897826002) passed.

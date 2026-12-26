@@ -67,8 +67,9 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
   let page=null,payload=null,ready=false,own=false,timer=null,draftId=null;
   const camera=makeCamera(mp);
   let flags={camera:false,preview:false};
-  const preview=makePreview(mp,camera,(cam,canPreview)=>{
-    flags={camera:cam,preview:canPreview};
+  const reasons=new Set(['camera-api','camera-busy','camera-position','camera-create','camera-activate','camera-render','camera-aim','ped-stream','ped-create','ped-paint']);
+  const preview=makePreview(mp,camera,(cam,canPreview,reason)=>{
+    flags={camera:cam,preview:canPreview,...(!canPreview&&reasons.has(reason)?{reason}:{})};
     if(page&&ready)page.call(ui+'view',JSON.stringify(flags));
   });
   function close(notify){
@@ -143,7 +144,14 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
 'use strict';
 // Own exactly one camera. Never clear another script's camera, alter the player's position or send remote events.
 module.exports=function makeCamera(mp){
- let cam=null,target=null,angle=0,zoom=45,area='body';
+ let cam=null,target=null,angle=0,zoom=45,area='body',reason=null;
+ // https://wiki.rage.mp/wiki/Cam%3A%3AgetRendering and
+ // https://wiki.rage.mp/wiki/Cam%3A%3AisRendering are exact ownership queries. Never
+ // use gameplay rendering absence alone as proof that our camera owns it.
+ function ownsRendering(native,handle){
+  if(typeof native.getRendering==='function')return native.getRendering()===handle;
+  return typeof native.isRendering==='function'&&native.isRendering(handle)===true;
+ }
  function move(degrees,pct,focus=area){
   if(!cam || !Number.isInteger(degrees)||degrees<0||degrees>360||!Number.isInteger(pct)||pct<0||pct>100||!['head','body'].includes(focus))return false;
   const player=mp.players.local,subject=target||player,pos=subject.position;
@@ -165,21 +173,32 @@ module.exports=function makeCamera(mp){
  function stop(){
   const old=cam;cam=null;target=null;if(!old)return;
   try{const native=mp.game.cam;
-   if(native.getRendering()===old.handle){old.setActive(false);native.renderScriptCams(false,false,0,true,false);}
+   if(Number.isSafeInteger(old.handle)&&old.handle>0&&ownsRendering(native,old.handle)){old.setActive(false);native.renderScriptCams(false,false,0,true,false);}
   }catch{}finally{try{old.destroy();}catch{}}
  }
  function start(entity){
-  if(cam)return true;try{
-   const native=mp.game.cam;
-   if(typeof native.getRendering!=='function'||!native.isGameplayRendering())return false;
-   target=entity||null;const pos=(target||mp.players.local).position;
+  if(cam)return true;
+  reason='camera-api';
+  try{
+   const native=mp.game?.cam;
+   if(!native||typeof native.isGameplayRendering!=='function'||typeof native.renderScriptCams!=='function'||
+    (typeof native.getRendering!=='function'&&typeof native.isRendering!=='function')||
+    typeof mp.cameras?.new!=='function'||typeof mp.Vector3!=='function')return false;
+   reason='camera-api';const gameplay=native.isGameplayRendering();
+   if(gameplay!==true){if(gameplay===false)reason='camera-busy';return false;}
+   reason='camera-position';target=entity||null;const pos=(target||mp.players.local).position;
+   if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))return false;
+   reason='camera-create';
    cam=mp.cameras.new('default',new mp.Vector3(pos.x,pos.y,pos.z+1),new mp.Vector3(0,0,0),38);
-   if(!move(0,45,'body'))throw Error();
-   cam.setActive(true);native.renderScriptCams(true,false,0,true,false);return true;
+   if(!cam||!Number.isSafeInteger(cam.handle)||cam.handle<=0)throw Error();
+   reason='camera-position';if(!move(0,45,'body'))throw Error();
+   reason='camera-activate';cam.setActive(true);
+   reason='camera-render';native.renderScriptCams(true,false,0,true,false);
+   reason=null;return true;
   }catch{stop();return false;}
  }
- function aim(entity){target=entity||null;if(cam)move(angle,zoom);}
- return {start,move,stop,aim};
+ function aim(entity){target=entity||null;return !!cam&&move(angle,zoom);}
+ return {start,move,stop,aim,failureReason:()=>reason};
 };
   };
   factories["./regal/atelier-preview.js"]=function(module,exports,require){
@@ -200,17 +219,17 @@ module.exports=function makePreview(mp,camera,notify) {
    n.setHeadBlendData(h,f,m,0,f,m,0,shape,skin,0,false);
    const v=a?a.features:Array(20).fill(0);v.forEach((value,i)=>n.setFaceFeature(h,i,value/100));
    n.setComponentVariation(h,2,hair,0,0);n.setHairColor(h,tone,tone);kit.forEach(pair=>n.setComponentVariation(h,pair[0],pair[1],0,0));
-   if(!live){live=true;camera.aim(ped);notify(true,true);}
+   if(!live){if(camera.aim(ped)===false){stop();notify(false,false,'camera-aim');return false;}live=true;notify(true,true);}
    return true;
-  }catch{stop();notify(false,false);return false;}
+  }catch{stop();notify(false,false,'ped-paint');return false;}
  }
  function start(source,initial){
-  stop();if(!camera.start()){notify(false,false);return;}
-  notify(true,false); catalog=source;look=initial;
+  stop();if(!camera.start()){notify(false,false,camera.failureReason?.()||'camera-api');return;}
+  notify(true,false,'ped-stream'); catalog=source;look=initial;
   try{const p=mp.players.local,pos=p.position,heading=p.getHeading();
    ped=mp.peds.new(mp.game.joaat('mp_m_freemode_01'),new mp.Vector3(pos.x+2.25,pos.y,pos.z),heading,p.dimension);
    paint();
-  }catch{ped=null;notify(true,false);}
+  }catch{ped=null;notify(true,false,'ped-create');}
  }
  function update(value){
   if(!value||typeof value!=='object')return;look=value;
@@ -2341,7 +2360,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  mp.events.add(UI+'action',action);
  mp.events.add('browserDomReady',b=>owner.browserDomReady(b));
  mp.events.add('browserLoadingFailed',b=>owner.browserLoadingFailed(b));
- for(const event of ['regal:auth:open','regal:characters:open','regal:appearance:open','playerDeath'])mp.events.add(event,close);
+ for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
  mp.events.add('render',()=>{
   const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false))request=null;
   const a=active;if(!a)return;

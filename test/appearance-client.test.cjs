@@ -18,3 +18,33 @@ test('failed loading releases only owned cursor and cancels editor on server',()
  const b=fixture();b.h['regal:style:open']('{"rev":0}');b.h.browserLoadingFailed(b.browsers[0]);
  assert.equal(b.cursor.visible,false);assert.deepEqual(b.remote,[['regal:style:cancel']]);
 });
+
+function nativeStyle({gameplay=true,ownership=true,foreignOnClose=false,failCamera=false}={}){
+ const handlers={},pages=[],events=[],cursor={visible:false,show(v){this.visible=v;}},focus=[];
+ let rendering=0;
+ const cam={handle:7,setCoord(){},pointAtCoord(){},setActive(v){events.push(['active',v]);},destroy(){events.push(['destroyCam']);}};
+ const clone={handle:31,position:{x:3,y:2,z:3},getHeading:()=>15,freezePosition(){},destroy(){events.push(['destroyPed']);}};
+ const mp={events:{add:(k,f)=>handlers[k]=f,callRemote:(...v)=>events.push(['remote',...v])},gui:{cursor,chat:{push(){}}},browsers:{new(){const b={calls:[],call(...v){this.calls.push(v);},destroy(){this.destroyed=true;}};pages.push(b);return b;}},
+  players:{local:{position:{x:1,y:2,z:3},getHeading:()=>15,dimension:0}},Vector3:class{},cameras:{new(){events.push(['createCam']);if(failCamera)throw Error('internal native details');return cam;}},
+  peds:{new(){events.push(['createPed']);return clone;}},game:{joaat:()=>1,cam:{isGameplayRendering:()=>gameplay,...(ownership?{isRendering:h=>rendering===h}:{}),renderScriptCams(v){events.push(['render',v]);rendering=v?cam.handle:0;}},
+    ped:Object.fromEntries(['setHeadBlendData','setFaceFeature','setComponentVariation','setHairColor'].map(k=>[k,()=>{}]))}};
+ const root='../client_packages/regal/';require(root+'appearance-client')(mp,require(root+'atelier-camera'),require(root+'atelier-preview'),(...a)=>focus.push(a));
+ const {renderCatalog}=require('../packages/rp/appearance/catalog'),raw=JSON.stringify({rev:0,look:{face:'01',hair:'01',tone:'01',kit:'01'},render:renderCatalog()});
+ function open(){handlers['regal:style:open'](raw);handlers['regal:styleUI:ready']();}
+ function close(){if(foreignOnClose)rendering=999;handlers['regal:styleUI:cancel']();}
+ return {open,close,pages,events,focus,cursor,view:()=>JSON.parse(pages[0].calls.filter(x=>x[0]==='regal:styleUI:view').at(-1)[1]),rendering:()=>rendering};
+}
+test('actual style entry uses documented exact-handle isRendering fallback if getRendering is absent; never clears another camera',()=>{
+ for(const foreignOnClose of [false,true]){
+  const f=nativeStyle({foreignOnClose});f.open();assert.deepEqual(f.view(),{camera:true,preview:true});assert.ok(f.events.some(x=>x[0]==='createPed'));
+  f.close();assert.equal(f.cursor.visible,false);assert.deepEqual(f.focus,[['appearance',true],['appearance',false]]);
+  assert.equal(f.events.some(x=>x[0]==='render'&&x[1]===false),!foreignOnClose);
+  assert.equal(f.rendering(),foreignOnClose?999:0);assert.equal(f.events.filter(x=>x[0]==='destroyCam').length,1);assert.equal(f.events.filter(x=>x[0]==='destroyPed').length,1);
+ }
+});
+test('actual style entry emits specific sanitized camera failure reason and never creates clone if ownership or gameplay gate unavailable',()=>{
+ for(const [options,reason] of [[{ownership:false},'camera-api'],[{gameplay:false},'camera-busy'],[{failCamera:true},'camera-create']]){
+  const f=nativeStyle(options);f.open();assert.deepEqual(f.view(),{camera:false,preview:false,reason});
+  assert.equal(f.events.some(x=>x[0]==='createPed'),false);assert.equal(f.events.some(x=>x[0]==='render'),false);f.close();assert.equal(f.cursor.visible,false);assert.deepEqual(f.focus,[['appearance',true],['appearance',false]]);
+ }
+});
