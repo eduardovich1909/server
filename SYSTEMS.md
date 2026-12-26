@@ -1,5 +1,12 @@
 # Regal RP: реестр игровых систем
 
+## 26.12 15:50: фактическая игровая приёмка текущего тестового профиля
+
+- Штатное автообновление Pulse 3.1 фактически сработало: префикс `feee53879e` (PR146), сервер готов, онлайн 0/1/0 при входе и выходе. Не путать префикс с полной версией; отдельный QA-маршрут не поднят.
+- В реальной GTA на закрытом тестовом сервере подтверждены вход, спавн, отображение наличных, I/Esc, F3 с текущим пробным заказом и третье лицо при наблюдении AFK. Изменения данных и полная приёмка рабочих профессий не выполнялись.
+- **Телефон:** сервер отвечает на ↑, но нативное создание/фокус CEF не подтверждается. Добавлено ограниченное ожидание и точная диагностика стадий; повтор в GTA обязателен.
+- **Рюкзак:** 30 ячеек и экипировка подтверждены, реальная модель отсутствует. Подготовлена локальная диагностика без записи; визуальный дефект открыт, не менять компонент наугад.
+
 ## 26.12 14:00 — native entry status
 
 Trial-only closed authenticated courier directory F3 lists one true configured pickup, with native route action and E interaction; private full professions and other closed adapters retain their flags. F3/E delivery, construction, school and dealer native alive checks use documented getHealth/isDead rather than server-only `.health`; no ownership, payment or operator configuration changes. `/help` removed from main; actual fresh GTA acceptance pending.
