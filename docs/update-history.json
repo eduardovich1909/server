@@ -4,6 +4,55 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 145,
+      "mainSha": "2dd564328c8a863664ee89ff42f20e2b2b8ec2d7",
+      "prSha": "6640f59efde1c8bdefec8788104ec2d9b2be9871",
+      "mergedAt": "2026-12-26T08:03:01Z",
+      "title": "Мониторинг сервера, контролируемое автообновление и откат",
+      "changes": [
+        "Закрытый серверный монитор получает реальное количество игроков, версию сборки, время наблюдения и состояние PostgreSQL.",
+        "Изолированный управляемый контур обновляет только проверенную сборку после непрерывных 60 секунд без игроков, проверяет запуск и предусматривает безопасный откат.",
+        "Нативная проверка блокировки новых подключений ожидается. Действующий сервер и REGAL Pulse 3.1 не обновлялись; существующий облачный supervisor не дублируется.",
+        "Правила автономной работы обновлены; браузерные проверки не требовались, интерфейсы не изменялись."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "6640f59efde1c8bdefec8788104ec2d9b2be9871",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51918630490",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "2dd564328c8a863664ee89ff42f20e2b2b8ec2d7",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51919147333",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 914,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 144,
       "mainSha": "b4acb1701a20ed862b1d833b3d89e3e1b5476f44",
       "prSha": "067cc5cd71ec4d7548d7fc76ded3ff87eb69bba8",

@@ -95,3 +95,39 @@ test('actual storage is configured lazily, and pickup through authorized invento
   assert.equal(sent.outcome,'picked');assert.deepEqual(sent.ground.items,[]);
   assert.deepEqual(sent.items.map(i=>[i.slot,i.quantity]),[[2,2]]);
 });
+
+test('trusted per-player gate and exact selected identity deny ground capability/late SQL without hiding personal inventory',async()=>{
+  let allowed=false,identity={owner:'account:7',characterId:'12'},ctx={owner:'account:7',characterId:'12'},time=1000,loads=0,resolve,entered;
+  const loadStarted=new Promise(r=>entered=r),sent=[],events={};
+  const p={health:100,vehicle:null,dimension:0,position:{x:1,y:2,z:3},call:(name,args)=>sent.push([name,...args])};
+  install({events:{add:(k,f)=>events[k]=f}},{allowGround:true,allowMove:true,getContext:()=>ctx,getIdentity:()=>identity,
+    canGround:(player,context)=>player===p&&context.owner===ctx.owner&&allowed,
+    now:()=>time,getInventory:async()=>({snapshot:async()=>({version:'1',items:[{slot:1,item:'water',label:'Вода',quantity:1}]})}),
+    getGround:async()=>{loads++;return {nearby:async()=>[],transfer:async(_owner,_id,_op,sample)=>{entered();await new Promise(r=>resolve=r);assert.equal(sample(),null);return {code:'unavailable'};}};}
+  });
+  events[ns+'requestOpen'](p);assert.deepEqual(sent.at(-1),[ns+'open']);
+  await events[ns+'read'](p,'no-ground');assert.equal(JSON.parse(sent.at(-1)[1]).ground,undefined);assert.equal(loads,0);
+  await events[ns+'groundDrop'](p,'forged','1',1);assert.equal(loads,0);
+  allowed=true;time+=1000;events[ns+'requestOpen'](p);assert.deepEqual(sent.at(-1),[ns+'open',true]);
+  await events[ns+'read'](p,'with-ground');assert.equal(JSON.parse(sent.at(-1)[1]).ground.status,'ready');
+  const pending=events[ns+'groundDrop'](p,'late','1',1);await loadStarted;
+  const responses=sent.length;identity={...ctx};resolve();await pending;
+  assert.equal(sent.length,responses,'old selected generation must not receive late state');
+  const before=loads;time+=1000;await events[ns+'groundDrop'](p,'revoked','1',1);assert.equal(loads,before);
+});
+
+test('revoked QA ground entitlement stays unavailable through same session and leaves other inventory actions usable',async()=>{
+  let allowed=true,identity={owner:'account:7',characterId:'12'},time=1000,loads=0,resolve,entered;
+  const waiting=new Promise(r=>entered=r),events={},sent=[];
+  const p={health:100,vehicle:null,dimension:0,position:{x:1,y:2,z:3},call:(name,args)=>sent.push([name,...args])};
+  install({events:{add:(k,f)=>events[k]=f}},{allowGround:true,allowMove:true,getContext:()=>({...identity}),getIdentity:()=>identity,canGround:()=>allowed,
+    now:()=>time,getInventory:async()=>({snapshot:async()=>({version:'1',items:[]}),move:async()=>({code:'moved'})}),
+    getGround:async()=>{loads++;entered();return new Promise(r=>resolve=r);}
+  });
+  events[ns+'requestOpen'](p);const pending=events[ns+'groundDrop'](p,'late','1',1);await waiting;
+  allowed=false;resolve({transfer:async()=>assert.fail('revoked ground operation ran'),nearby:async()=>assert.fail('revoked ground read ran')});await pending;
+  const view=JSON.parse(sent.at(-1)[1]);assert.equal(view.status,'ready');assert.equal(view.ground.status,'unavailable');assert.notEqual(view.outcome,'dropped');
+  allowed=true;time+=1000;await events[ns+'groundDrop'](p,'again','1',1);assert.equal(loads,1);
+  await events[ns+'move'](p,'move','1',1,2);
+  assert.equal(JSON.parse(sent.at(-1)[1]).outcome,'moved');assert.equal(JSON.parse(sent.at(-1)[1]).ground.status,'unavailable');
+});

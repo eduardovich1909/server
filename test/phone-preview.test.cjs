@@ -128,3 +128,31 @@ test('private server probe and denial diagnostics are bounded, numeric-only pool
  now+=1000;current=p;open(p,'request4');assert.match(out.at(-1)[2],/^[0-9a-f]{32}$/);assert.equal(out.at(-1).length,3);
  events.get('playerQuit')(p);now+=1000;open(p,'request5');probe(p);assert.equal(out.length,5);
 });
+test('explicit isolated QA phone is only available to allowlisted selected actors, actual Garage read cannot leak other owner',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership');
+ await migrate(c);await prepareOwnership(c);const store=new Store(c);
+ const a={owner:'account:7',characterId:(await store.create('account:7','a','Анна','Зорина')).id},b={owner:'account:8',characterId:(await store.create('account:8','b','Борис','Денисов')).id},other={owner:'account:9',characterId:(await store.create('account:9','c','Семён','Иванов')).id};
+ await recordAcquisition(c,{...a,acquisitionKey:'qa:1',model:'blista'});await recordAcquisition(c,{...b,acquisitionKey:'qa:2',model:'sultan'});await recordAcquisition(c,{...other,acquisitionKey:'qa:3',model:'sultan'});
+ const qa={REGAL_AUTH_ENABLED:'1',REGAL_QA_PHONE_PREVIEW_ENABLED:'1',REGAL_QA_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_qa',REGAL_QA_DIAGNOSTICS_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7,9',REGAL_QA_BUILD_SHA:'a'.repeat(40),REGAL_QA_RESOURCE_DIGEST:'b'.repeat(64),REGAL_QA_BOOT_ID:'c'.repeat(32)},qaConfig={bind:'127.0.0.1',announce:false,port:22105};
+ const {enabled,install}=require('../packages/rp/phone/preview-session');
+ assert.equal(enabled(qa,qaConfig),true);
+ for(const bad of [{...qa,REGAL_QA_PHONE_PREVIEW_ENABLED:'0'},{...qa,REGAL_TEST_DATABASE_URL:env.REGAL_TEST_DATABASE_URL},{...qa,REGAL_QA_DATABASE_URL:env.REGAL_TEST_DATABASE_URL},{...qa,REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7,7'},{...qa,REGAL_QA_BOOT_ID:undefined},{...qa,REGAL_AUTH_ENABLED:'0'}])assert.equal(enabled(bad,qaConfig),false);
+ assert.equal(enabled(qa,config),false);assert.equal(enabled({...env,REGAL_QA_PHONE_PREVIEW_ENABLED:'1'},config),true);
+ const events=new Map(),out=[],p={id:1,health:100,call:(n,args)=>out.push([1,n,...args])},q={id:2,health:100,call:(n,args)=>out.push([2,n,...args])};
+ let current=null,now=1000,delay=null,reads=0;
+ const mp={events:{add:(n,f)=>events.set(n,f)},players:{exists:v=>v===p||v===q,at:id=>id===1?p:id===2?q:null}};
+ install(mp,{env:qa,config:qaConfig,getStore:()=>{reads++;return delay||store;},getIdentity:v=>v===p?current:other,now:()=>now});
+ const probe=events.get(NS+'probe'),open=events.get(NS+'open'),read=events.get(NS+'read');
+ probe(p);open(p,'notSelected');assert.equal(out.length,0);assert.equal(reads,0);
+ current=b;now+=1000;probe(p);open(p,'unlisted');assert.equal(out.length,0);assert.equal(reads,0);
+ current=a;now+=1000;probe(p);open(p,'allowed');assert.deepEqual(out[0],[1,NS+'profile',true]);const token=out[1][3];assert.match(token,/^[a-f0-9]{32}$/);
+ await read(q,token,1,'garage');await read(p,token,1,'sendMessage');await read(p,token,1,'garage',other.characterId);assert.equal(reads,0);assert.equal(out.length,2);
+ await read(p,token,1,'garage');const page=JSON.parse(out[2][4]);assert.deepEqual(page.vehicles,[{model:'blista',label:'Blista',registryState:'unknown'}]);assert.equal(reads,1);
+ now+=500;let resolve;delay=new Promise(r=>resolve=r);const pending=read(p,token,2,'garage');current=b;resolve(store);await pending;assert.equal(out.length,3);
+ current=a;delay=null;now+=500;open(p,'again');const t2=out.at(-1)[3];
+ // Even a mutable trusted fixture replacing owner/character within the same
+ // reference cannot widen an already opened QA session to another allowed actor.
+ now+=500;delay=new Promise(r=>resolve=r);const p2=read(p,t2,1,'garage');a.owner=other.owner;a.characterId=other.characterId;resolve(store);await p2;assert.equal(out.length,4);
+ assert.equal((await db.query('SELECT count(*)::int AS count FROM regal_owned_vehicles')).rows[0].count,3);
+});

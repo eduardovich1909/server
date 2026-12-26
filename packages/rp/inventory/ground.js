@@ -70,10 +70,23 @@ async function transfer(c,owner,id,op,sample){
   if(!valid(op))return {code:'invalid'};
   const {action,req,version,slot,dropId}=op;
   const intent=JSON.stringify([action,slot,dropId??null]);
-  return c.tx(async t=>{
+  const anchor=currentPoint(sample);
+  if(!anchor)return {code:'unavailable'};
+  const revoked=Object.freeze({});let reason='unavailable',target=anchor,written=false;
+  function check(){
+    const p=currentPoint(sample);
+    if(!p){reason='unavailable';throw revoked;}
+    if(!isWithin(p,anchor,RADIUS)||!isWithin(p,target,RADIUS)){reason='out_of_range';throw revoked;}
+    return p;
+  }
+  try{
+    const result=await c.tx(async tx=>{
+    // Guard each SQL boundary, including every awaited statement inside the
+    // shared inventory lock, and throw to roll back the complete transaction.
+    const t={query:async(...args)=>{check();const r=await tx.query(...args);check();return r;}};
     const current=await lockInventory(t,owner,id);
     if(current===null)return {code:'denied'};
-    if(!currentPoint(sample))return {code:'unavailable'};
+    check();
     const receipt=(await t.query(`SELECT expected_version::text AS version,intent,drop_id::text AS "dropId"
       FROM regal_ground_receipts WHERE character_id=$1 AND request_key=$2`,[id,req])).rows[0];
     if(receipt)return receipt.version===version && receipt.intent===intent?
@@ -86,8 +99,7 @@ async function transfer(c,owner,id,op,sample){
       if(stored.item_key==='delivery_parcel')return {code:'protected'};
       const count=(await t.query('SELECT count(*)::int AS n FROM regal_ground_items WHERE character_id=$1',[id])).rows[0].n;
       if(count>=LIMIT)return {code:'full'};
-      const p=currentPoint(sample);
-      if(!p)return {code:'unavailable'};
+      const p=check();target=p;written=true;
       actualId=(await t.query(`INSERT INTO regal_ground_items(character_id,item_key,quantity,dimension,x,y,z)
         VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text AS id`,[id,stored.item_key,stored.quantity,p.dimension,p.x,p.y,p.z])).rows[0].id;
       await t.query('DELETE FROM regal_inventory_slots WHERE character_id=$1 AND slot=$2',[id,slot]);
@@ -97,17 +109,28 @@ async function transfer(c,owner,id,op,sample){
       const found=(await t.query('SELECT item_key,quantity,dimension,x,y,z FROM regal_ground_items WHERE id=$1 AND character_id=$2 FOR UPDATE',[dropId,id])).rows[0];
       if(!found)return {code:'missing'};
       if(found.item_key==='delivery_parcel')return {code:'protected'};
-      const p=currentPoint(sample);
-      if(!p)return {code:'unavailable'};
+      const p=check();
       if(!isWithin(p,worldPoint(found),RADIUS))return {code:'out_of_range'};
+      target=worldPoint(found);written=true;
       await t.query('INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES($1,$2,$3,$4)',[id,slot,found.item_key,found.quantity]);
       await t.query('DELETE FROM regal_ground_items WHERE id=$1 AND character_id=$2',[dropId,id]);
       actualId=dropId;code='picked';
     }
     await t.query('INSERT INTO regal_ground_receipts(character_id,request_key,expected_version,intent,drop_id) VALUES($1,$2,$3,$4,$5)',[id,req,version,intent,actualId]);
     await t.query('DELETE FROM regal_ground_receipts WHERE character_id=$1 AND op_id IN (SELECT op_id FROM regal_ground_receipts WHERE character_id=$1 ORDER BY op_id DESC OFFSET 128)',[id]);
-    return {code,dropId:actualId};
-  });
+    check();return {code,dropId:actualId};
+    });
+    // Once COMMIT has returned, never claim a live success under revoked
+    // authority. The original durable receipt remains the read-only recovery.
+    if(['dropped','picked','replayed'].includes(result.code)){
+      try{check();}catch(_){return {code:'unknown'};}
+    }
+    return result;
+  }catch(err){
+    if(err===revoked)return {code:reason};
+    if(written)return {code:'unknown'};
+    throw err;
+  }
 }
 const adapters=new WeakMap();
 async function forStore(getStore){

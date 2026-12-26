@@ -5,10 +5,18 @@ const {validateHistory,toRussianHistory}=require('../tools/update-history.cjs');
 const file=path.join(__dirname,'../docs/update-history.json');
 const history=()=>JSON.parse(fs.readFileSync(file,'utf8'));
 const sha='fe07f6c16407a2d3c7c95d345f940aabaf306269';
-test('published project history preserves exact PR141–144 evidence, unknown installed and pending real GTA',()=>{
+test('published project history preserves exact PR141–145 evidence, unknown installed and pending real GTA',()=>{
  const h=history();assert.equal(validateHistory(h),true);
- assert.deepEqual(h.releases.map(x=>x.pr),[144,143,142,141]);
- const latest=h.releases[0];
+ assert.deepEqual(h.releases.map(x=>x.pr),[145,144,143,142,141]);
+ const newest=h.releases[0];
+ assert.equal(newest.mainSha,'2dd564328c8a863664ee89ff42f20e2b2b8ec2d7');
+ assert.equal(newest.prSha,'6640f59efde1c8bdefec8788104ec2d9b2be9871');
+ assert.equal(newest.mergedAt,'2026-12-26T08:03:01Z');
+ assert.deepEqual(newest.development.localTests,{passed:914,skipped:24,failed:0});
+ assert.deepEqual(newest.development.pullRequest.runs,{standard:'51918630490',browser:null});
+ assert.deepEqual(newest.development.push.runs,{standard:'51919147333',browser:null});
+ assert.equal(newest.development.push.status,'passed');
+ const latest=h.releases[1];
  assert.equal(latest.mainSha,'b4acb1701a20ed862b1d833b3d89e3e1b5476f44');
  assert.equal(latest.prSha,'067cc5cd71ec4d7548d7fc76ded3ff87eb69bba8');
  assert.equal(latest.mergedAt,'2026-12-26T07:23:45Z');
@@ -18,10 +26,10 @@ test('published project history preserves exact PR141–144 evidence, unknown in
  for(const c of [latest.development.pullRequest,latest.development.push]){
   assert.equal(c.status,'passed');assert.equal(c.tests,null);assert.equal(c.browser,'unknown');
  }
- const r143=h.releases[1];
+ const r143=h.releases[2];
  assert.equal(r143.mainSha,sha);
- assert.equal(h.releases[2].mainSha,'47dbfc46b7ac73c6ad2153c6c73ab16477529212');
- assert.equal(h.releases[3].mainSha,'6c1b95b00378b0ff7b0b5532e8373dc84fa0d5e8');
+ assert.equal(h.releases[3].mainSha,'47dbfc46b7ac73c6ad2153c6c73ab16477529212');
+ assert.equal(h.releases[4].mainSha,'6c1b95b00378b0ff7b0b5532e8373dc84fa0d5e8');
  assert.deepEqual(r143.development.localTests,{passed:850,skipped:24,failed:0});
  assert.equal(r143.development.pullRequest.tests,null);
  assert.equal(r143.development.pullRequest.browser,'passed');
@@ -29,7 +37,7 @@ test('published project history preserves exact PR141–144 evidence, unknown in
  assert.deepEqual(r143.development.push.runs,{standard:'51912705408',browser:'51912705455'});
  assert.equal(r143.development.push.browser,'passed');
  assert.equal(r143.development.push.tests,null);
- for(const r of h.releases.slice(2)){
+ for(const r of h.releases.slice(3)){
   assert.deepEqual(r.development.localTests,{passed:837,skipped:24,failed:0});
   for(const c of [r.development.pullRequest,r.development.push]){
    assert.equal(c.status,'passed');assert.equal(c.tests,null);
@@ -39,9 +47,9 @@ test('published project history preserves exact PR141–144 evidence, unknown in
   assert.deepEqual(r.installation,{status:'unknown',evidence:null});assert.deepEqual(r.gta,{status:'pending',evidence:null});
  }
  const ru=toRussianHistory(h);
- assert.equal(ru.length,4);assert.match(ru[0].developed,/Разработано/);
+ assert.equal(ru.length,5);assert.match(ru[0].developed,/Разработано/);
  assert.match(ru[0].installed,/Нет подтверждения/);assert.match(ru[0].gta,/Ожидается/);
- assert.match(ru[0].ci.push,/Пройдено/);assert.match(ru[0].localTests,/867 прошло/);
+ assert.match(ru[0].ci.push,/Пройдено/);assert.match(ru[0].localTests,/914 прошло/);
  assert.match(ru[0].ci.push,/число тестов не зафиксировано/);
  assert.ok(!ru[0].installed.includes('Установлено: подтверждено'));
 });
@@ -52,10 +60,10 @@ test('exact CI evidence never authorizes installed or GTA status; no cross-SHA c
  reject(r=>r.development.pullRequest.tests={passed:850,skipped:24,failed:1});
  reject(r=>r.installation.status='verified');
  reject(r=>r.gta.status='passed');
- reject(r=>{r.installation={status:'verified',evidence:{sha:r.prSha,observedAt:'2026-12-26T08:00:00Z',kind:'version-readback'}};});
- reject(r=>{r.gta={status:'passed',evidence:{sha:r.mainSha,observedAt:'2026-12-26T08:00:00Z',kind:'native-gta'}};});
+ reject(r=>{r.installation={status:'verified',evidence:{sha:r.prSha,observedAt:'2026-12-26T08:04:00Z',kind:'version-readback'}};});
+ reject(r=>{r.gta={status:'passed',evidence:{sha:r.mainSha,observedAt:'2026-12-26T08:04:00Z',kind:'native-gta'}};});
  const h=history(),r=h.releases[0];
- r.installation={status:'verified',evidence:{sha:r.mainSha,observedAt:'2026-12-26T08:00:00Z',kind:'version-readback'}};
+ r.installation={status:'verified',evidence:{sha:r.mainSha,observedAt:'2026-12-26T08:04:00Z',kind:'version-readback'}};
  r.gta={status:'partial',evidence:{sha:r.mainSha,observedAt:'2026-12-26T08:05:00Z',kind:'native-gta'}};
  assert.equal(validateHistory(h),true);
  const view=toRussianHistory(h)[0];assert.match(view.installed,/Подтверждено/);assert.match(view.gta,/Частично/);
@@ -74,10 +82,10 @@ test('public schema rejects extra metadata, duplicate or reordered history and p
 test('history extension keeps earlier entries and confirmed evidence rather than replacing or deleting them',()=>{
  const {validateExtension}=require('../tools/update-history.cjs');
  const old=history(),next=history();
- next.releases[0].development.push.tests={passed:867,skipped:24,failed:0};
+ next.releases[0].development.push.tests={passed:914,skipped:24,failed:0};
  assert.equal(validateExtension(old,next),true);
  const fresh=JSON.parse(JSON.stringify(next.releases[0]));
- fresh.pr=145;fresh.mainSha='1'.repeat(40);fresh.prSha='2'.repeat(40);fresh.mergedAt='2026-12-26T08:00:00Z';
+ fresh.pr=146;fresh.mainSha='1'.repeat(40);fresh.prSha='2'.repeat(40);fresh.mergedAt='2026-12-26T08:05:00Z';
  fresh.development.pullRequest.sha=fresh.prSha;fresh.development.push.sha=fresh.mainSha;fresh.development.push.runs={standard:null,browser:null};
  next.releases.unshift(fresh);assert.equal(validateExtension(old,next),true);
  const deleted=history();deleted.releases.pop();assert.throws(()=>validateExtension(old,deleted),/Недействительная история/);

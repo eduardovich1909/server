@@ -7,7 +7,7 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
   const sessions=new Map(), activeOwners=new Map();
   function send(player, s, status, extra) {
     if (sessions.get(player)!==s) return;
-    player.call(NS+'state',[JSON.stringify(Object.assign({status,characters:s.characters}, extra, status==='selected'&&cashHudAvailable()===true?{cashHud:true}:{}))]);
+    player.call(NS+'state',[JSON.stringify(Object.assign({status,characters:s.characters}, extra, status==='selected'&&cashHudAvailable(player)===true?{cashHud:true}:{}))]);
   }
   function ready(player) {
     if (sessions.has(player)) return;
