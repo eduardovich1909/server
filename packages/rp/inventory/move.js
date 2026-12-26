@@ -61,9 +61,24 @@ async function lockInventory(t,owner,id) {
   await t.query('INSERT INTO regal_inventory_heads(character_id,version) VALUES($1,0) ON CONFLICT DO NOTHING',[id]);
   return (await t.query('SELECT version::text FROM regal_inventory_heads WHERE character_id=$1 FOR UPDATE',[id])).rows[0].version;
 }
-async function moveStack(c,owner,id,key,version,from,to){
+async function moveStack(c,owner,id,key,version,from,to,active=()=>true){
   if(!validMove(key,version,from,to))return {code:'invalid'};
-  return c.tx(async t=>{
+  const revoked={};let lost=false;
+  function guard(){
+    if(!lost)try{if(active()===true)return;}catch(_){}
+    lost=true;throw revoked;
+  }
+  try{
+    guard();
+    return await c.tx(async raw=>{
+      guard();
+      const t={query:async(...args)=>{
+        guard();const result=await raw.query(...args);guard();return result;
+      }};
+      const result=await attempt(t);guard();return result;
+    });
+  }catch(error){if(error===revoked)return {code:'unavailable'};throw error;}
+  async function attempt(t){
     const current=await lockInventory(t,owner,id);
     if(current===null)return {code:'denied'};
     const prev=(await t.query('SELECT expected_version::text AS version,from_slot,to_slot FROM regal_inventory_moves WHERE character_id=$1 AND move_key=$2',[id,key])).rows[0];
@@ -76,6 +91,6 @@ async function moveStack(c,owner,id,key,version,from,to){
     await t.query('INSERT INTO regal_inventory_moves(character_id,move_key,expected_version,from_slot,to_slot) VALUES($1,$2,$3,$4,$5)',[id,key,version,from,to]);
     await t.query('DELETE FROM regal_inventory_moves WHERE character_id=$1 AND op_id IN (SELECT op_id FROM regal_inventory_moves WHERE character_id=$1 ORDER BY op_id DESC OFFSET 128)',[id]);
     return {code:'moved'};
-  });
+  }
 }
 module.exports={migrateMovement,snapshot,moveStack,validMove,lockInventory};

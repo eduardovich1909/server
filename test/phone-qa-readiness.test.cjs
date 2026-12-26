@@ -11,7 +11,7 @@ function fixture({accepted=true,env=qa,config=qaConfig}={}){
  const p={id:1,health:100,call:(n,args)=>out.push([1,n,...args])},q={id:2,health:100,call:(n,args)=>out.push([2,n,...args])};
  const f={a,b,other,p,q,out,queries,now:1000,selected:a,row:{phoneId:identifier},getStoreCalls:0};
  const connection={query(sql,params){queries.push([sql,params]);assert.match(sql,/^SELECT p\.phone_id/);assert.match(sql,/WHERE ch.owner_id=\$1 AND ch.id=\$2$/);return f.delayQuery?f.delayQuery():Promise.resolve({rows:f.row?[f.row]:[]});},tx(){throw Error('readiness must not use transaction/DDL');}};
- const mp={events:{add:(n,fn)=>events.set(n,fn)},players:{at:i=>i===p.id?(f.poolReplacement||p):i===q.id?q:null,exists:v=>v===p||v===q}};
+ const mp={events:{add:(n,fn)=>events.set(n,fn)},players:{at:i=>{f.atCalls=(f.atCalls||0)+1;f.onAt?.();return i===p.id?(f.poolReplacement||p):i===q.id?q:null;},exists:v=>v===p||v===q}};
  f.installed=install(mp,{env,config,getIdentity:v=>{f.onIdentity?.(v);return v===p?f.selected:b;},getStore:()=>{f.getStoreCalls++;return f.delayStore?f.delayStore():{connection};},now:()=>f.now,identityReadinessQaAccepted:accepted});
  f.open=(actor=p)=>{events.get(NS+'open')(actor,'req1');return out.at(-1)?.[3];};
  f.read=(token,seq=1,actor=p,...extra)=>events.get(NS+'read')(actor,token,seq,'identityReadiness',...extra);
@@ -84,4 +84,15 @@ test('original numeric ID with a replacement pool object revokes readiness even 
  f.poolReplacement={id:1,health:100};await f.read(token);assert.equal(f.getStoreCalls,0);
  f.poolReplacement=null;f.now+=500;await f.read(token);assert.equal(f.getStoreCalls,0);
  const fresh=f.open();await f.read(fresh);assert.equal(f.out.at(-1)[4],'identityReady');
+});
+
+test('QA readiness final native boundary cannot send after actor death or selected identity replacement',async()=>{
+ const baseline=fixture(),token=baseline.open();baseline.atCalls=0;await baseline.read(token);const finalAt=baseline.atCalls;
+ assert.equal(baseline.out.length,2);
+ for(const change of [f=>f.death(),f=>{f.selected=f.b;},f=>{f.a.characterId='3';}]){
+  const f=fixture(),token=f.open();f.atCalls=0;f.onAt=()=>{if(f.atCalls===finalAt)change(f);};
+  await f.read(token);assert.equal(f.out.length,1);
+  f.onAt=null;f.selected=f.a;f.a.characterId='1';f.now+=500;await f.read(token,2);assert.equal(f.out.length,1);
+  const fresh=f.open();assert.notEqual(fresh,token);await f.read(fresh);assert.equal(f.out.at(-1)[4],'identityReady');
+ }
 });

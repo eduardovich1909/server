@@ -272,3 +272,60 @@ test('active handset client closes only local death/spawn and invalidates pendin
  now+=500;const third=open();ce.get('regal:characters:state')?.(JSON.stringify({status:'selected',characterId:'2'}));assert.equal(third.destroyed,true);
  now+=500;const fourth=open();ce.get('regal:appearance:open')?.();assert.equal(fourth.destroyed,true);
 });
+
+test('Garage read never delivers after native actor rekey during ownership SELECT; old token cannot revive',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());
+ let pause=false,entered,release;
+ const c={query:async(sql,...args)=>{
+  const result=await db.query(sql,...args);
+  if(pause&&sql.includes('LEFT JOIN regal_owned_vehicles')){pause=false;await new Promise(r=>{release=r;entered();});}
+  return result;
+ },tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership');
+ await migrate(c);await prepareOwnership(c);const store=new Store(c);
+ const scope=Object.freeze({owner:'alice',characterId:(await store.create('alice','a','Анна','Зорина')).id});
+ await recordAcquisition(c,{...scope,acquisitionKey:'fixture:one',model:'blista'});
+ let now=1000;const ev=new Map(),out=[],p={id:1,health:100,call:(n,args)=>out.push([n,...args])};
+ const mp={events:{add:(n,f)=>ev.set(n,f)},players:{at:id=>id===p.id?p:null,exists:v=>v===p||v===p.id}};
+ require('../packages/rp/phone/preview-session').install(mp,{env,config,getStore:()=>store,getIdentity:()=>scope,now:()=>now});
+ const open=ev.get(NS+'open'),read=ev.get(NS+'read');
+ open(p,'req1');const token=out[0][2];
+ const reached=new Promise(r=>entered=r);pause=true;
+ const pending=read(p,token,1,'garage');await reached;
+ p.id=2;release();await pending;
+ assert.equal(out.length,1,'old native actor may not receive a Garage page');
+ p.id=1;now+=500;await read(p,token,2,'garage');assert.equal(out.length,1,'observed rekey permanently retires token');
+ now+=500;open(p,'req2');const fresh=out.at(-1)[2];assert.notEqual(fresh,token);
+ await read(p,fresh,1,'garage');assert.deepEqual(JSON.parse(out.at(-1)[3]).vehicles,[{model:'blista',label:'Blista',registryState:'unknown'}]);
+});
+
+test('final Garage native callback cannot deliver after lifecycle or selected identity changes',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership');
+ await migrate(c);await prepareOwnership(c);const store=new Store(c);
+ const a={owner:'alice',characterId:(await store.create('alice','a','Анна','Зорина')).id},b={owner:'bob',characterId:(await store.create('bob','b','Борис','Денисов')).id};
+ await recordAcquisition(c,{...a,acquisitionKey:'fixture:a',model:'blista'});
+ await recordAcquisition(c,{...b,acquisitionKey:'fixture:b',model:'sultan'});
+ function fixture(){
+  const ev=new Map(),out=[],p={id:1,health:100,call:(n,args)=>out.push([n,...args])};
+  const f={scope:{...a},at:0,out,ev,p,now:1000};
+  const mp={events:{add:(n,g)=>ev.set(n,g)},players:{at:id=>{f.at++;f.onAt?.();return id===1?p:null;},exists:v=>v===p}};
+  require('../packages/rp/phone/preview-session').install(mp,{env,config,getStore:()=>store,getIdentity:()=>f.scope,now:()=>f.now});
+  f.open=()=>{ev.get(NS+'open')(p,'req1');return out.at(-1)?.[2];};
+  f.read=(token,seq=1)=>ev.get(NS+'read')(p,token,seq,'garage');
+  return f;
+ }
+ const baseline=fixture();const token=baseline.open(),openCount=baseline.at;baseline.at=0;await baseline.read(token);const readCount=baseline.at;
+ assert.equal(baseline.out.length,2);
+ for(const mutate of [f=>f.ev.get('playerDeath')(f.p),f=>f.ev.get('playerSpawn')(f.p),f=>{f.scope=b;},f=>Object.assign(f.scope,b)]){
+  const f=fixture(),token=f.open();f.at=0;f.onAt=()=>{if(f.at===readCount)mutate(f);};
+  await f.read(token);assert.equal(f.out.length,1,'final native boundary lost selected actor');
+  f.onAt=null;f.scope={...a};f.now+=500;await f.read(token,2);assert.equal(f.out.length,1);
+  f.now+=500;const fresh=f.open();assert.notEqual(fresh,token);await f.read(fresh);assert.equal(f.out.length,3);
+ }
+ for(const mutate of [f=>f.ev.get('playerDeath')(f.p),f=>f.ev.get('playerSpawn')(f.p),f=>{f.scope=b;},f=>Object.assign(f.scope,b)]){
+  const f=fixture();f.onAt=()=>{if(f.at===openCount)mutate(f);};
+  const stale=f.open();assert.ok(!stale,'cannot arm token after final native opening boundary');
+  f.onAt=null;f.scope={...a};f.now+=500;const fresh=f.open();assert.match(fresh,/^[a-f0-9]{32}$/);await f.read(fresh);assert.equal(JSON.parse(f.out.at(-1)[3]).vehicles[0].model,'blista');
+ }
+});

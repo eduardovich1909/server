@@ -19,7 +19,7 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
  const readinessAccepted=!!qa&&identityReadinessQaAccepted===true;
  if(!qa&&!ordinaryEnabled(env,config))return null;
  if(typeof getStore!=='function'||typeof getIdentity!=='function')throw TypeError('Invalid phone preview contract');
- const sessions=new WeakMap(),lastOpen=new WeakMap(),retired=new WeakSet(),active=new Set(),lastProbe=new WeakMap();
+ const sessions=new WeakMap(),opening=new WeakMap(),lastOpen=new WeakMap(),retired=new WeakSet(),active=new Set(),lastProbe=new WeakMap();
  let prepared=null;
  function prepare(db){
   if(prepared?.db===db)return prepared.promise;
@@ -36,44 +36,61 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
    return (exists||mp.players.exists(p.id)===true)&&mp.players.at(p.id)===p;
   }catch(_){return false;}
  }
- function selected(p){
-  if(!member(p))return {reason:'pool'};
+ function selected(p,nativeId){
+  if(nativeId===undefined?!member(p):!exactMember(p,nativeId))return {reason:'pool'};
   try{
    if(!Number.isFinite(p.health)||p.health<=0)return {reason:'health'};
-   const scope=getIdentity(p);return isScope(scope)&&getIdentity(p)===scope&&(!qa||qa.allows(scope.owner))?{scope}:{reason:'selection'};
+   const scope=getIdentity(p);if(!isScope(scope))return {reason:'selection'};
+   const readScope=Object.freeze({owner:scope.owner,characterId:scope.characterId});
+   if(getIdentity(p)!==scope||!sameFields(scope,readScope)||qa&&!qa.allows(readScope.owner))return {reason:'selection'};
+   if(nativeId!==undefined&&!exactMember(p,nativeId))return {reason:'pool'};
+   // Native callbacks may retire or change the selected generation. Re-read
+   // the identity after the last native check; the caller then checks its
+   // plain lifecycle/session record without further external calls. This
+   // bounded pair is not atomic: the host must synchronously signal lifecycle
+   // invalidation rather than silently replace native/selected context.
+   if(nativeId!==undefined&&(p.id!==nativeId||!Number.isFinite(p.health)||p.health<=0))return {reason:'pool'};
+   return getIdentity(p)===scope&&sameFields(scope,readScope)&&(nativeId===undefined||p.id===nativeId)?{scope,readScope}:{reason:'selection'};
   }catch(_){return {reason:'selection'};}
  }
+ const sameFields=(a,b)=>a.owner===b.owner&&a.characterId===b.characterId;
  const identity=p=>selected(p).scope||null;
- // QA freezes the exact observed owner/character fields independently of
- // the live selected object, so even a mutable adapter cannot widen scope.
- const matches=(p,s)=>{const scope=identity(p);return scope===s.scope&&(!qa||scope.owner===s.readScope.owner&&scope.characterId===s.readScope.characterId);};
- // Only the explicitly accepted QA readiness capability binds an exact
- // original native numeric ID. A wrapper re-key cannot inherit that token.
- function readinessMember(p,id){
+ // Every Garage token pins the exact native ID and selected generation.
+ // An observed loss permanently revokes it, even if the old ID returns.
+ const matches=(p,s)=>{
+  if(s.revoked)return false;
+  const {scope,readScope}=selected(p,s.nativeId);
+  if(scope!==s.scope||!sameFields(readScope,s.readScope)||sessions.get(p)!==s){s.revoked=true;return false;}
+  return true;
+ };
+ // Pin the original numeric ID as well as the pool wrapper. A wrapper
+ // re-key cannot inherit a Garage or QA readiness token.
+ function exactMember(p,id){
   try{
    if(!Number.isSafeInteger(id)||id<0||retired.has(p)||p.id!==id||mp.players.at(id)!==p||p.id!==id)return false;
    let exists=false;try{exists=mp.players.exists(p)===true;}catch(_){}
    return p.id===id&&(exists||mp.players.exists(id)===true)&&p.id===id&&mp.players.at(id)===p&&p.id===id;
   }catch(_){return false;}
  }
- function readinessNativeId(p){try{const id=p.id;return readinessMember(p,id)?id:null;}catch(_){return null;}}
+ function observedNativeId(p){try{const id=p.id;return exactMember(p,id)?id:null;}catch(_){return null;}}
  function readinessMatches(p,s){
   if(s.readinessRevoked)return false;
-  if(!readinessMember(p,s.readinessNativeId)){s.readinessRevoked=true;return false;}
-  const match=matches(p,s);
-  if(!readinessMember(p,s.readinessNativeId)){s.readinessRevoked=true;return false;}
-  return match;
+  if(!matches(p,s)){s.readinessRevoked=true;return false;}
+  return true;
  }
  function time(){const v=now();return Number.isSafeInteger(v)&&v>=0?v:null;}
  function reply(p,event,args){try{p.call(NS+event,args);}catch(_){}}
  function open(p,...args){
   if(!p||typeof p!=='object'||retired.has(p)||args.length!==1||!correlation(args[0]))return;
+  const attempt={};opening.set(p,attempt);
   const t=time(),prev=lastOpen.get(p);if(t===null||prev!==undefined&&(t<prev||t-prev<500))return;
   lastOpen.set(p,t);
-  const nativeId=readinessAccepted?readinessNativeId(p):null;
-  const {scope,reason}=selected(p);if(!scope){if(!qa)reply(p,'opened',[args[0],'',reason]);return;}
-  try{const s={scope,readScope:qa?Object.freeze({owner:scope.owner,characterId:scope.characterId}):scope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
-   if(readinessAccepted){s.readinessNativeId=nativeId;s.readinessRevoked=!readinessMember(p,nativeId);}
+  const nativeId=observedNativeId(p);
+  const {scope,readScope,reason}=selected(p,nativeId);if(opening.get(p)!==attempt||retired.has(p))return;
+  if(!scope){if(!qa)reply(p,'opened',[args[0],'',reason]);return;}
+  try{const s={scope,nativeId,revoked:false,readScope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
+   if(opening.get(p)!==attempt||retired.has(p))return;
+   if(readinessAccepted)s.readinessRevoked=false;
    sessions.set(p,s);reply(p,'opened',[args[0],s.token,...(qa&&settingsQaAccepted===true?['qa-settings-v1']:[])]);
   }catch(_){reply(p,'opened',[args[0],'','unavailable']);}
  }
@@ -89,10 +106,9 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
   s.seq=seq;s.last=t;s.pending=true;active.add(p);
   let high=t,revoked=false;
   const current=()=>{const n=time(),valid=n!==null&&n>=t&&n-t<WAIT&&n-s.at<LIFE&&sessions.get(p)===s;
-   if(!readiness)return valid&&matches(p,s);
-   const scopeValid=sessions.get(p)===s&&readinessMatches(p,s);
+   const scopeValid=valid&&(readiness?readinessMatches(p,s):matches(p,s))&&sessions.get(p)===s;
    if(!valid||!scopeValid||n<high)revoked=true;
-   if(revoked)return false;high=n;return true;
+   if(revoked||sessions.get(p)!==s)return false;high=n;return true;
   };
   if(readiness){
    let result='unavailable';
@@ -133,8 +149,8 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
   lastProbe.set(p,t);reply(p,'profile',[true]);
  });
  mp.events.add(NS+'open',open);mp.events.add(NS+'read',read);
- mp.events.add('playerQuit',p=>{retired.add(p);sessions.delete(p);lastOpen.delete(p);lastProbe.delete(p);});
- for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>sessions.delete(p));
+ mp.events.add('playerQuit',p=>{retired.add(p);opening.delete(p);sessions.delete(p);lastOpen.delete(p);lastProbe.delete(p);});
+ for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{opening.delete(p);sessions.delete(p);});
  return true;
 }
 module.exports={enabled,install};

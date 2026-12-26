@@ -159,11 +159,17 @@ test('QA nearby preview boot is explicit, never registers ground writes, and mis
  const preview={...qaEnv,REGAL_QA_GROUND_ENABLED:'0',REGAL_QA_GROUND_PREVIEW_ENABLED:'1'};
  const prefix='regal:inventory:';
  for(const [e,c,pool,wanted] of [[preview,qaConfig,true,true],[preview,qaConfig,false,false],[{...preview,REGAL_QA_GROUND_ENABLED:'1'},qaConfig,true,false],[{...preview,REGAL_QA_GROUND_PREVIEW_ENABLED:'0'},qaConfig,true,false],[{...preview,REGAL_QA_BOOT_ID:'bad'},qaConfig,true,false],[preview,{...qaConfig,announce:true},true,false],[{...env,REGAL_INVENTORY_ENABLED:'1',REGAL_QA_GROUND_PREVIEW_ENABLED:'1'},config,true,false]]){
-  const b=boot(e,c,null,'account:7',pool);
-  assert.equal(b.events.has(prefix+'requestOpen'),true);
-  assert.equal(b.events.has(prefix+'close'),wanted);
-  for(const name of ['groundDrop','groundPick'])assert.equal(b.events.has(prefix+name),false);
-  assert.deepEqual(b.connections,[]);
+  for(const move of ['0','1']){
+   const b=boot({...e,REGAL_INVENTORY_MOVE_ENABLED:move},c,null,'account:7',pool);
+   assert.equal(b.events.has(prefix+'requestOpen'),true);
+   // Close is also used to revoke an active personal move. Test the preview
+   // entitlement independently with personal movement disabled, and keep
+   // the actual ground write endpoints absent in both cases.
+   assert.equal(b.events.has(prefix+'close'),wanted||move==='1');
+   assert.equal(b.events.has(prefix+'move'),move==='1');
+   for(const name of ['groundDrop','groundPick'])assert.equal(b.events.has(prefix+name),false);
+   assert.deepEqual(b.connections,[]);
+  }
  }
 });
 
