@@ -106,6 +106,24 @@ test('real PostgreSQL: message exact replay, reciprocal and disjoint-key races, 
     await m.sendMessage(e,send(b,1,126));
     assert.deepEqual(await view.acknowledge(player,again.viewId),{code:'advanced',seenThrough:lastUnseen});
     assert.deepEqual(await r.readUnread(e,a,id(2)),{seenThrough:lastUnseen,unreadCount:1,unreadOverflow:false});
+    // Real selected presenter accepts only exact current displayed page;
+    // revoking actual presentation mid-marker SQL rolls back, and a lost
+    // COMMIT is reconciled only by read-only exact marker recovery.
+    let displayed=null,accepted=false,revokeProof=false,loseMarker=false,writes=0;
+    const proofDb={query:(...args)=>c.query(...args),tx:async fn=>{const out=await c.tx(tx=>fn({query:async(...args)=>{
+      const result=await tx.query(...args);if(args[0].startsWith('INSERT INTO regal_phone_message_reads')){writes++;if(revokeProof)accepted=false;}return result;
+    }}));if(loseMarker)throw Error('lost presentation COMMIT');return out;}};
+    const player2={},generation={},events=[],phone=require('../packages/rp/phone/lifecycle').createPhoneLifecycle({db:proofDb,messagePresentationAccepted:true,getSelectedIdentity:()=>a,getPlayerGeneration:()=>generation,isPhoneAllowed:()=>true,now:()=>now,
+      hasPresented:(p,t,proof)=>accepted&&t===displayed?.ticket&&proof.messages.slice().reverse().every((m,i)=>m.text===displayed.messages[i].text&&m.timestamp===displayed.messages[i].timestamp&&m.direction===displayed.messages[i].direction)});
+    const presenter=require('../packages/rp/phone/garage-presenter').createGaragePresenter({host:phone,player:player2,current:()=>true,now:()=>now,emit:(...event)=>events.push(event)});
+    await presenter.start();const pg=events[0][1],state=()=>events.filter(q=>q[0]==='state').at(-1)[2],act=(name,...args)=>presenter.action(pg,state().seq,name,...args);
+    await act('unlock');await act('messages');await act('thread',0);displayed=presenter.captureDialoguePresentation(pg,state().seq);
+    assert.equal(displayed.code,'presentation');assert.deepEqual(await presenter.acknowledgeDialogue(pg,state().seq,displayed.ticket),{code:'denied'});assert.equal(writes,0);
+    accepted=true;revokeProof=true;assert.deepEqual(await presenter.acknowledgeDialogue(pg,state().seq,displayed.ticket),{code:'denied'});assert.equal(writes,1);assert.equal((await r.readUnread(e,a,id(2))).unreadCount,1);
+    now+=1000;await act('back');now+=1000;await act('thread',0);displayed=presenter.captureDialoguePresentation(pg,state().seq);accepted=true;revokeProof=false;loseMarker=true;
+    assert.deepEqual(await presenter.acknowledgeDialogue(pg,state().seq,displayed.ticket),{code:'unknown'});assert.equal(writes,2);
+    assert.deepEqual(await presenter.acknowledgeDialogue(pg,state().seq,displayed.ticket),{code:'unknown'});assert.equal(writes,2);
+    accepted=false;assert.deepEqual(await presenter.recoverDialogueAcknowledgement(pg,state().seq,displayed.ticket),{code:'settled'});assert.equal((await r.readUnread(e,a,id(2))).unreadCount,0);assert.equal(writes,2);presenter.invalidate();
     // Additive durable intent migration last: legacy seeded messages remain
     // readable but all new writes now require an original reservation.
     const durable=require('../packages/rp/phone/message-intents');

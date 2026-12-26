@@ -111,11 +111,14 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.deepEqual(await paid.recoverTypedStationReceipt(a.connection,typedMine,'a'.repeat(32)),typedReceipt);
     assert.equal(await paid.recoverTypedStationReceipt(a.connection,typedOther,'a'.repeat(32)),null);
     const {createTypedRefuelIntents}=require('../packages/rp/vehicles/typed-refuel-intents');
-    const recovery=createTypedRefuelIntents(a.connection),discovered=await recovery.discover(typedMine,()=>true);
+    let initialRead=true;const recovery=createTypedRefuelIntents(a.connection),discovered=await recovery.discover(typedMine,()=>initialRead);
     assert.equal(discovered.code,'discovered');assert.equal(discovered.pending,false);
     const recovered=await recovery.recoverDiscovered(typedMine,discovered.recovery,()=>true);
     assert.equal(recovered.code,'settled');assert.deepEqual(recovered.receipt,durableReceipt);
     assert.equal((await recovery.recoverDiscovered(typedOther,discovered.recovery,()=>true)).code,'denied');
+    initialRead=false;assert.equal((await recovery.recoverDiscovered(typedMine,discovered.recovery,()=>true)).code,'denied');
+    assert.equal((await recovery.recoverOriginal(typedOther,discovered.recovery,()=>true)).code,'denied');
+    assert.deepEqual(await recovery.recoverOriginal(typedMine,discovered.recovery,()=>true),recovered);
 
   }finally{await z.close();}
 });

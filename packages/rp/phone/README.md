@@ -392,3 +392,53 @@ Actual PGlite + existing installer native doubles in
 accepted closure only, raw IDs/forged tickets denied, uncertain result
 lock, read-only refresh, focus/host replacement and late revoked ACK.
 No migration, no vehicle-domain edits or live GTA/native activation.
+
+### Private Messages A actual-page acceptance and recipient marker (09:00)
+Explicit opt-in `messagePresentationAccepted:true` on the private
+lifecycle/native host enables the owning presenter's **host-only**
+`captureDialoguePresentation(generation,seq)`,
+`acknowledgeDialogue(generation,seq,ticket)` and
+`recoverDialogueAcknowledgement(generation,seq,ticket)`. Capture is
+only the exact currently supplied actual history page (immutable
+chronological display DTOs, nickname, paging flag, opaque lifecycle
+ticket); **it is not proof of rendering, scrolling, visibility or
+acceptance**. The separately trusted existing `hasPresented` callback
+must prove that entire exact page was actually presented and explicitly
+accepted for that owner/generation/lease. It must remain stable evidence
+through the guarded operation, not a consumed browser boolean. Neither
+capture nor ACK methods are routed through the browser action dispatcher.
+No IDs/peer/key/ticket go in CEF DTOs, no automatic ACK on emit, unlock,
+open, scrolling, pagination, compose, receipt projection or send.
+Only an actual history read mints a presenter page; any state/sequence
+change, expiry, close, conversation switch or focus loss invalidates it.
+
+The lifecycle combines the exact presenter page/lifetime guard with
+actual trusted presentation/selected identity/generation at every
+awaited proof boundary and before/after marker SQL and COMMIT. The
+existing recipient-side monotonic contiguous-prefix proof remains:
+the newest page alone cannot accept omitted older incoming messages;
+explicitly present/accept older page(s), read latest again and explicitly
+accept that fresh page. No implicit cumulative or mark-all claim.
+Definite gap/accepted/unchanged/refused attempt is not replayed; if
+presentation has not yet been proven, a later explicit actual acceptance
+may use that still-current page. Unknown COMMIT locks further ACK of
+that exact page and permits only its read-only `recoverView` marker
+check (positive seen-through proof only; absent remains unknown).
+Host receives sanitized codes only, no raw marker or message IDs.
+Navigating away discards old page recovery authority; the fresh own
+thread list re-reads authoritative unread proof and only then updates
+the approved blue dot. This is **recipient-side** evidence, not a
+sender-visible delivery/read receipt.
+
+Tests: `test/phone-lifecycle.test.cjs` actual PGlite 26-message newest
+gap→older page→fresh latest→authoritative list dot and trusted native
+host doubles for explicit exact capture/acceptance, proof revocation
+during marker SQL rollback, lost COMMIT, exact read-only recovery and
+no receipt-projection ACK. Existing tests retain false-default gate,
+scope/expiry/foreign page and unread marker behavior. Extended
+`REGAL_DISPOSABLE_MESSAGES_PG_URL node --test
+test/phone-messages-postgres.test.cjs` real isolated two-connection
+proof-revocation and unknown COMMIT fixture. Existing 148 approved
+Chrome captures/CEF layouts unchanged. No migration, native presentation
+provider/actual focus activation, public ACK event, new layout, SIM,
+number, sender read/delivery or live GTA acceptance installed.

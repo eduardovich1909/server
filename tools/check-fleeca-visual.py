@@ -29,7 +29,7 @@ with sync_playwright() as pw:
         assert p.locator("#balance").inner_text().endswith("—")
         assert p.locator("#primary").is_enabled()
         p.locator("#primary").click()
-        assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"refresh"]
+        assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"refresh",2]
         draw(dict(revision=1,kind="atm",payable=False))
         assert p.locator("#title").inner_text()=="Перевод выполнен"
         draw(dict(revision=3,kind="receipt",payable=False,amount="10",fee="2",total="11",recipient="Fixture",account="2"))
@@ -38,26 +38,16 @@ with sync_playwright() as pw:
         draw(dict(revision=4,kind="receipt",payable=False,amount="9007199254740990",fee="1",total="9007199254740991",recipient="Очень длинное имя "*6,account="1234567890123456"))
         assert p.locator("#total").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
         assert p.locator("#recipient").evaluate("e=>e.scrollWidth<=e.clientWidth+1")
-        p.keyboard.press("Escape")
-        assert p.locator("#stage").is_hidden()
-        draw(dict(revision=5,kind="receipt",payable=False))
-        assert p.locator("#stage").is_hidden()
-        # Design fixture labels only, independently injected into DOM; no runtime
-        # fixture mode, balance source, payable quote or synthetic receipt API.
+        # Actual production renderer, mocked local state transport only. The
+        # preview canvas/label are harness decorations, not a runtime overlay.
         p.evaluate("""()=>{document.body.style.background='#0b100e';
-            const tag=document.createElement('div');tag.textContent='ПРИМЕР ДАННЫХ · НЕ LIVE';
+            const tag=document.createElement('div');tag.id='fixture-label';tag.textContent='ТЕСТ CEF · НЕ LIVE';
             tag.style.cssText='position:fixed;top:8px;left:12px;color:#abb7b0;font:13px RegalInter,Arial';document.body.append(tag)}""")
-        for i,f in enumerate(FIXTURES):
-            p.evaluate("""f=>{const ids=['balance','caption','title','label','recipient','account','amount-label','amount','total-label','total','unused','summary','unused','fee','hint','status','back','primary'];
-             ids.forEach((id,i)=>{const e=document.getElementById(id);if(e){e.textContent=f.labels[i];e.style.fontSize='';}});
-             document.getElementById('icon').src='assets/'+f.icon+'.svg';
-             const btn=document.getElementById('primary');btn.className=f.cta;btn.disabled=true;
-             document.getElementById('back').disabled=f.node==='8:247';
-             document.getElementById('stage').hidden=false;}""",f)
-            scale=min(w/1920,h/1080);ox=w/2-960*scale;oy=h/2-540*scale
+        scale=min(w/1920,h/1080);ox=w/2-960*scale;oy=h/2-540*scale
+        def geometry(label):
             def bounds(sel,x,y,ww,hh):
                 box=p.locator(sel).bounding_box()
-                assert box and all(abs(box[k]-v)<1.5 for k,v in zip(["x","y","width","height"],[ox+x*scale,oy+y*scale,ww*scale,hh*scale])),(f["node"],w,h,sel,box)
+                assert box and all(abs(box[k]-v)<1.5 for k,v in zip(["x","y","width","height"],[ox+x*scale,oy+y*scale,ww*scale,hh*scale])),(label,w,h,sel,box)
             bounds("#panel",460,245,1000,590)
             bounds("#left",488,421,538,278);bounds("#right",1050,421,382,278)
             bounds("#logo",484,265,144.9,40.572);bounds("#icon",488,361,46.464,46.464)
@@ -67,7 +57,42 @@ with sync_playwright() as pw:
             for sel in ["#logo","#icon"]:
                 assert p.locator(sel).evaluate("e=>e.complete&&e.naturalWidth>0")
             for sel in ["#recipient","#total","#amount","#status"]:
-                assert p.locator(sel).evaluate("e=>e.scrollWidth<=e.clientWidth+1"),(f["node"],sel)
+                assert p.locator(sel).evaluate("e=>e.scrollWidth<=e.clientWidth+1"),(label,sel)
+        def unknown_shot(recoverable):
+            label="runtime-unknown-recoverable" if recoverable else "runtime-unknown-nonrecoverable"
+            geometry(label)
+            assert p.locator("#title").inner_text()=="Результат неизвестен"
+            assert p.locator("#balance").inner_text().endswith("—")
+            for field in ["#amount","#summary","#fee","#total"]:
+                assert p.locator(field).inner_text()=="—"
+            assert p.locator("#back").is_enabled()
+            assert p.locator("#primary").is_enabled()==recoverable
+            assert p.locator("#primary").inner_text()==("Проверить результат" if recoverable else "Операции недоступны")
+            p.screenshot(path=str(OUT/f"{label}-{w}x{h}.png"))
+        draw(dict(revision=5,kind="unknown",payable=False,canRecover=True))
+        assert p.locator("#primary").is_enabled() and p.locator("#total").inner_text()=="—"
+        unknown_shot(True)
+        p.locator("#primary").click()
+        assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"recover",5]
+        assert p.locator("#primary").is_disabled()
+        draw(dict(revision=6,kind="unknown",payable=False,canRecover=False))
+        assert p.locator("#primary").is_disabled()
+        unknown_shot(False)
+        p.keyboard.press("Escape")
+        assert p.locator("#stage").is_hidden()
+        draw(dict(revision=7,kind="receipt",payable=False))
+        assert p.locator("#stage").is_hidden()
+        # Design fixture labels only, independently injected into DOM; no runtime
+        # fixture mode, balance source, payable quote or synthetic receipt API.
+        p.evaluate("document.getElementById('fixture-label').textContent='ПРИМЕР ДАННЫХ · НЕ LIVE'")
+        for i,f in enumerate(FIXTURES):
+            p.evaluate("""f=>{const ids=['balance','caption','title','label','recipient','account','amount-label','amount','total-label','total','unused','summary','unused','fee','hint','status','back','primary'];
+             ids.forEach((id,i)=>{const e=document.getElementById(id);if(e){e.textContent=f.labels[i];e.style.fontSize='';}});
+             document.getElementById('icon').src='assets/'+f.icon+'.svg';
+             const btn=document.getElementById('primary');btn.className=f.cta;btn.disabled=true;
+             document.getElementById('back').disabled=f.node==='8:247';
+             document.getElementById('stage').hidden=false;}""",f)
+            geometry(f["node"])
             assert p.locator("#primary").is_disabled()
             pending=f["node"]=="8:247"
             assert p.locator("#back").is_disabled()==pending
@@ -81,4 +106,4 @@ with sync_playwright() as pw:
         assert not errors,errors
         p.close()
     br.close()
-print("44 synthetic Fleeca A2 browser frames; no live authority")
+print("52 Fleeca A2 browser frames (44 design fixtures + 8 actual renderer unknown states); no live authority")

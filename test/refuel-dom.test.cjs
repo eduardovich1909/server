@@ -66,3 +66,13 @@ test('payment state labels and bounds do not imply a fresh payable quantity',()=
   const full={...snapshot,tank:{...snapshot.tank,remainingMl:5000},fuels:snapshot.fuels.map(f=>f.type==='Regular'?{...f,canQuote:false,bounds:{headroomMl:0,stepMl:1000,maxQuantityMl:0,maxCost:'0',full:false}}:f)};
   draw('ready',{snapshot:full,quote:null});e.fuels.children[0].click();assert.equal(e.primary.textContent,'Бак заполнен');assert.equal(e.primary.disabled,true);
 });
+test('historical reconnect receipt has no current tank or payable amount, explicit refresh only',()=>{
+  const {elements:e,handlers:h,sent}=dom(),ns='regal:refuelUI:',g='a'.repeat(32),quote={revision:'1',type:'Regular',quantityMl:2000,pricePerLitre:'21',expectedCost:'42',remainingMs:0};
+  h[ns+'bind'](g);const draw=(kind,extra={})=>h[ns+'state'](g,JSON.stringify({kind,snapshot:null,quote,...extra}));
+  draw('unknown');assert.equal(e.total.textContent,'$42');assert.equal(e.capacity.textContent,'—');
+  e.primary.click();assert.deepEqual(sent.at(-1),[ns+'command',g,'recover','1']);
+  draw('settled',{historical:true,receipt:{type:'Regular',quantityMl:2000,pricePerLitre:'21',cost:'42',capacityMl:5000,remainingMl:2500,balanceAfter:'58'}});
+  assert.equal(e.capacity.textContent,'—');assert.equal(e['fuel-level']['stroke-dasharray'],'0 100');assert.equal(e.message.textContent,'Историческая квитанция');assert.equal(e['total-label'].textContent,'Списано наличными');
+  e.primary.click();assert.deepEqual(sent.at(-1),[ns+'command',g,'refresh']);
+  draw('rejected',{historical:true});assert.equal(e.min.textContent,'—');assert.equal(e.max.textContent,'—');assert.equal(e['limit-label'].textContent,'—');assert.equal(e['total-label'].textContent,'Сумма запроса');assert.equal(e.message.textContent,'Оплата отклонена');assert.equal(e.primary.textContent,'Обновить данные');
+});

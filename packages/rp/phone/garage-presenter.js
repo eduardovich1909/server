@@ -15,6 +15,7 @@ const dto=r=>Object.freeze({model:r.model,label:r.label,registryState:r.registry
 function createGaragePresenter({host,player,current,emit,now=clock}={}){
   if(!object(player)||[current,emit,now].some(f=>typeof f!=='function')||!host||['open','close','openGarage','refreshGarage','leaveGarage','nextGaragePage','inspectGarageRow'].some(k=>typeof host[k]!=='function'))throw TypeError('Invalid phone presenter');
   const messagesEnabled=['openMessageThreads','olderThreads','leaveThreads','targetFromThread','select','read','older','leave'].every(k=>typeof host[k]==='function');let threads=null,threadPage=null,conversation=null,ticket=null,nickname=null,hasOlder=false;
+  const presentationEnabled=messagesEnabled&&host.messagePresentationEnabled===true&&typeof host.acknowledgePresentedAt==='function'&&typeof host.recoverView==='function';let presentation=null;
   const senderEnabled=messagesEnabled&&['issueMessage','sendMessage','recoverMessage'].every(k=>typeof host[k]==='function');let dialogueRows=[],latestDialogue=false,sendAttempt=null,refreshDialogue=false,sendRejected=false;
   const durableDiscovery=messagesEnabled&&host.messageRecoveryDiscoveryEnabled===true&&['openMessageRecovery','leaveMessageRecovery','recoverMessageRow','resumeMessageRecovery'].every(k=>typeof host[k]==='function');let discovery=null;
   const routeEnabled=host.garageRouteEnabled===true&&typeof host.requestGarageRoute==='function';let routeSelection=null,routeUncertain=false;
@@ -23,8 +24,8 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
   const generation=randomBytes(16).toString('hex');let active=true,started=false,handle=null,garage=null,page=null,state=null,seq=0,busy=false,last=0,expires=0;
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-TTL)return null;last=t;return t;}catch(_){return null;}}
   function live(){try{return active&&current()===true&&time()!==null;}catch(_){return false;}}
-  function invalidate(){if(!active)return;active=false;page=null;state=null;routeSelection=null;dialogueRows=[];sendAttempt=null;discovery=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
-  function publish(kind,fields={}){if(!live()){invalidate();return false;}state=Object.freeze({kind,seq:++seq,...fields});try{emit('state',generation,state);return true;}catch(_){invalidate();return false;}}
+  function invalidate(){if(!active)return;active=false;page=null;state=null;presentation=null;routeSelection=null;dialogueRows=[];sendAttempt=null;discovery=null;if(handle){try{host.close(player,handle);}catch(_){}handle=null;}try{emit('hide',generation);}catch(_){}}
+  function publish(kind,fields={}){presentation=null;if(!live()){invalidate();return false;}state=Object.freeze({kind,seq:++seq,...fields});try{emit('state',generation,state);return true;}catch(_){invalidate();return false;}}
   async function start(){if(started||!live())return false;started=true;let result;try{result=await host.open(player);}catch(_){invalidate();return false;}
     if(!result||result.code!=='opened'){invalidate();return false;}if(!live()){try{host.close(player,result.handle);}catch(_){}invalidate();return false;}
     handle=result.handle;try{emit('bind',generation);}catch(_){invalidate();return false;}return publish('lock');}
@@ -41,7 +42,46 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
   function publishDialogue(){return publish('dialogue',{nickname,messages:dialogueDto(),hasOlder,remainingMs:Math.max(1,expires-time()),...(senderEnabled&&latestDialogue?{sendEnabled:true}:{}),...(refreshDialogue?{refreshEnabled:true}:{}),...(sendRejected?{sendRejected:true}:{})});}
   function acceptDialogue(r,latest=true,compose=false){if(!live()){invalidate();return false;}if(r?.code!=='view'||!object(r.ticket)||!Array.isArray(r.messages)||r.messages.length>25||!r.messages.every(validMessage)||typeof r.hasOlder!=='boolean')return messageError();
     ticket=r.ticket;hasOlder=r.hasOlder;dialogueRows=r.messages.map(m=>Object.freeze({id:m.id,...messageDto(m)}));latestDialogue=latest;refreshDialogue=!latest;sendRejected=false;expires=time()+TTL;
-    return compose?publish('compose',{nickname,sendEnabled:senderEnabled,remainingMs:TTL}):publishDialogue();}
+    if(compose)return publish('compose',{nickname,sendEnabled:senderEnabled,remainingMs:TTL});
+    const shown=publishDialogue();
+    // Only a real exact history read, not a pending draft, a receipt-only
+    // projection, compose screen or arbitrary browser-supplied messages.
+    if(shown&&presentationEnabled&&live()&&state?.kind==='dialogue'){
+      presentation={seq:state.seq,ticket,conversation,expiresAt:expires,status:'ready',display:Object.freeze([...state.messages].reverse()),nickname:state.nickname,hasOlder:state.hasOlder};
+    }
+    return shown;}
+  function presentationLive(p){if(!p||presentation!==p||!live())return false;const t=time();return t!==null&&t<p.expiresAt&&state?.kind==='dialogue'&&state.seq===p.seq&&conversation===p.conversation&&ticket===p.ticket;}
+  // Host-only capture tells the owning verified display system what exact
+  // page was supplied. It is NOT evidence that any part was actually seen.
+  function captureDialoguePresentation(g,s,...extra){
+    const p=presentation;
+    if(extra.length||!presentationEnabled||busy||g!==generation||s!==p?.seq||!presentationLive(p))return {code:'denied'};
+    return Object.freeze({code:'presentation',ticket:p.ticket,generation,seq:p.seq,nickname:p.nickname,messages:p.display,hasOlder:p.hasOlder});
+  }
+  async function acknowledgeDialogue(g,s,t,...extra){
+    const p=presentation;
+    if(extra.length||!presentationEnabled||busy||g!==generation||!p||s!==p.seq||t!==p.ticket||!presentationLive(p))return {code:'denied'};
+    if(p.status!=='ready')return {code:p.status==='unknown'?'unknown':'denied'};
+    busy=true;
+    try{const result=await host.acknowledgePresentedAt(player,p.conversation,p.ticket,()=>presentationLive(p));
+      if(!live()){invalidate();return {code:'unknown'};}
+      if(!presentationLive(p))return {code:'unknown'};
+      const code=result?.code;if(code==='notPresented')return {code:'denied'};if(['rate','busy'].includes(code))return {code};if(code==='denied'){p.status='finished';return {code};}
+      if(['advanced','unchanged','gap','no-incoming','unavailable'].includes(code)){p.status='finished';return {code};}
+      p.status='unknown';return {code:'unknown'};
+    }catch(_){p.status='unknown';if(!live())invalidate();return {code:'unknown'};}finally{busy=false;}
+  }
+  async function recoverDialogueAcknowledgement(g,s,t,...extra){
+    const p=presentation;
+    if(extra.length||!presentationEnabled||busy||g!==generation||!p||s!==p.seq||t!==p.ticket||p.status!=='unknown'||!presentationLive(p))return {code:'denied'};
+    busy=true;
+    try{const result=await host.recoverView(player,p.conversation,p.ticket);
+      if(!live()){invalidate();return {code:'unknown'};}
+      if(!presentationLive(p))return {code:'unknown'};
+      if(result?.code==='settled'){p.status='finished';return {code:'settled'};}
+      return {code:['denied','rate','busy'].includes(result?.code)?result.code:'unknown'};
+    }catch(_){if(!live())invalidate();return {code:'unknown'};}finally{busy=false;}
+  }
   function attemptState(kind,checking=false){if(!live()){invalidate();return false;}if(time()>=expires)dialogueRows=[];return publish(kind,{nickname,messages:dialogueDto(),draft:sendAttempt.text,remainingMs:Math.max(1,expires-time()),...(checking?{checking:true}:{})});}
   function acceptReceipt(result,expected){if(!live()){invalidate();return false;}
     const r=result?.receipt,record={id:r?.id,text:sendAttempt.text,timestamp:r?.timestamp,direction:'outgoing'};
@@ -241,6 +281,6 @@ function createGaragePresenter({host,player,current,emit,now=clock}={}){
     const snapshot=page?.snapshot;busy=true;publish('loading');
     try{const result=await (open||!garage?host.openGarage(player,handle):next?host.nextGaragePage(player,garage,snapshot):host.refreshGarage(player,garage));return accept(result);}
     catch(_){return active?error():false;}finally{busy=false;}}
-  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread,composeFromThread,showMessageRecovery,requestCurrentGarageRoute});
+  return Object.freeze({start,action,invalidate,pulse,offerContactFromThread,composeFromThread,showMessageRecovery,requestCurrentGarageRoute,captureDialoguePresentation,acknowledgeDialogue,recoverDialogueAcknowledgement});
 }
 module.exports={createGaragePresenter};

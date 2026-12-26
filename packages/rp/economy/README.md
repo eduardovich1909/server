@@ -271,3 +271,30 @@ Run `python tools/check-fleeca-visual.py` with isolated Chromium to generate
 11 × 4 labelled fixture frames and check geometry/assets, stale state,
 disabled action and historical-only balance. Local browser executable and
 download unavailable; Chromium workflow verification still required.
+
+### Explicit private A2 host lifecycle
+`createFleecaUiBinding` accepts an existing native host, exact player and site,
+an externally acquired focus lease plus observer, explicit `uiAccepted:true`,
+and a private emitter. It never creates a browser, takes focus, registers a
+remote, or turns on gameplay. `open()` emits only the generation binding;
+`ready(generation)` performs the actual host read and emits a non-payable
+revisioned view. Host `bindPresentation` captures the exact native selected
+identity, native access lease, location and NPC/time gate. The transport
+checks the external focus lease and native capability before/after reads;
+native invalidation emits the same-generation invalidation immediately.
+Call `check()` when the external focus observer changes (and as appropriate
+while visible), or `close()` on transport teardown. Each binding is one-shot;
+new access requires a fresh lease/binding. No raw operation keys, attempt
+tokens, or ownership data reach CEF.
+When an actual owned pending transfer intent exists (migration 113 explicitly
+prepared), the host captures original persisted terms in a server-only
+recovery closure. CEF receives only an unknown-result read action, never
+payment authority. `command(generation,'recover',revision)` performs exact
+read-only recovery; absent receipt remains unknown, and a genuine settled
+receipt alone yields the historical view with no current balance. Fresh
+refresh re-reads the real account. A trusted surrounding navigation can use
+`history()` and `selectReceipt(generation,opaqueToken)` to open an exact
+historical outgoing receipt; the approved A2 panel has no history list.
+Existing A2 artwork and fixture geometry are unchanged. This is a closed
+transport contract, not live GTA/CEF registration, and no fee/card policy or
+payment operation is exposed.

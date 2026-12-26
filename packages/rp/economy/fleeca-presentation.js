@@ -37,6 +37,7 @@ function createFleecaPresentation(host){
       recipient:row.counterpartyName,account:row.counterpartyAccountNumber});
   }
   function invalidate(player){if(object(player)){sessions.delete(player);host.invalidate(player);}}
-  return Object.freeze({open,receipt,invalidate});
+  function account(player){const s=sessions.get(player);return s&&s.account||null;}
+  return Object.freeze({open,receipt,invalidate,account});
 }
 module.exports={createFleecaPresentation};

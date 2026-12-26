@@ -115,11 +115,11 @@ function createTypedRefuelIntents(db){
     const recovery=Object.freeze({});discoveries.set(recovery,{p:terms(r.original),current});
     return {code:'discovered',recovery,pending:r.original.state==='pending',quote:quote(r.original)};
   }
-  async function recoverDiscovered(input,recovery,current,...extra){
+  async function readOriginal(input,recovery,current,renewed,...extra){
     if(extra.length||!scope(input)||!recovery||typeof recovery!=='object'||typeof current!=='function')return {code:'invalid'};
     const cap=discoveries.get(recovery),p=cap?.p;
-    if(!p||input.owner!==p.owner||input.characterId!==p.characterId||!live(cap.current)||!live(current))return {code:'denied'};
-    return guarded(db,()=>live(current)&&live(cap.current),async t=>{
+    if(!p||input.owner!==p.owner||input.characterId!==p.characterId||(!renewed&&!live(cap.current))||!live(current))return {code:'denied'};
+    return guarded(db,()=>live(current)&&(renewed||live(cap.current)),async t=>{
       if(!await selected(t,p))return {code:'denied'};
       const row=(await t.query('SELECT '+columns+' FROM regal_typed_refuel_intents WHERE operation_key=$1 AND owner_id=$2 AND character_id=$3 AND vehicle_id=$4::bigint',[p.operationKey,p.owner,p.characterId,p.vehicleId])).rows[0];
       if(!row||!same(row,p))return {code:'unknown'};
@@ -129,6 +129,9 @@ function createTypedRefuelIntents(db){
       return exactReceipt(p,r)?{code:'settled',historical:true,operationKey:p.operationKey,receipt:r}:{code:'unknown'};
     });
   }
-  return Object.freeze({reserve,pay,pending,discover,recoverDiscovered});
+  // Renewal is exact original capability only; never rediscover latest by matching amounts.
+  const recoverDiscovered=(input,row,current,...extra)=>readOriginal(input,row,current,false,...extra);
+  const recoverOriginal=(input,row,current,...extra)=>readOriginal(input,row,current,true,...extra);
+  return Object.freeze({reserve,pay,pending,discover,recoverDiscovered,recoverOriginal});
 }
 module.exports={prepareTypedRefuelIntents,createTypedRefuelIntents};
