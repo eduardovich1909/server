@@ -4,6 +4,57 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 165,
+      "mainSha": "0dcb139389de60817953707dfecfabfd0f675e0c",
+      "prSha": "993c03e91e7386347f46138188b12769a77e0669",
+      "mergedAt": "2026-12-26T17:59:11Z",
+      "title": "Первоначальное чтение жажды после позднего спавна",
+      "changes": [
+        "Воспроизведён путь позднего playerSpawn, при котором первое чтение откладывалось на полную минуту. Чтение и расход разделены; отзыв незавершённых запросов, retry и строгий native guard сохранены.",
+        "Зафиксирован повторный реальный QA PR164: 5 из 18, отсутствует индикатор жажды, спидометр не проверен. Новая правка требует повторного игрового прогона без изменения критерия."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "993c03e91e7386347f46138188b12769a77e0669",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51985612699",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "0dcb139389de60817953707dfecfabfd0f675e0c",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51986307006",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1244,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "0dcb139389",
+          "observedAt": "2026-12-26T18:04:20Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 164,
       "mainSha": "d2d06afe018ec8f2e609971dcea69ef5604fc9a5",
       "prSha": "e94dd9a57be644c5ddfc18df71512b46cc769fb2",
