@@ -40,6 +40,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
+require('./regal/phone/preview-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone')});
 const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createPreview:(m,o)=>require('./regal/dealer-preview.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene}),createSession:(m,o)=>require('./regal/dealer-client.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene})});
 // One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{

@@ -60,7 +60,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView, ownedCarsView, phonePreviewView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   player.model=mp.joaat('mp_m_freemode_01');
@@ -163,6 +163,14 @@ if(testUrl) {
       if(!cashView)
         throw new Error('Cash snapshot profile not ready');
     }catch(_){console.warn('[Regal] Баланс HUD выключен: нужен закрытый профиль.');}
+    if(process.env.REGAL_OWNED_CARS_READ_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_OWNED_CARS_READ_ENABLED===true)try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      ownedCarsView=require('./vehicles/owned-cars-command').install(mp,{env:process.env,config,getStore,getContext:flow.selectedContext,getIdentity:flow.selectedIdentity});
+    }catch(_){console.warn('[Regal] Личные автомобили: чтение недоступно в текущем профиле.');}
+    if(process.env.REGAL_PHONE_PREVIEW_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_PHONE_PREVIEW_ENABLED===true)try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      phonePreviewView=require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
+    }catch(_){console.warn('[Regal] Телефон: чтение недоступно в текущем профиле.');}
     let sharedActivities;
     if(jobsRequested&&schoolRequested&&process.env.REGAL_SHARED_ACTIVITIES_ENABLED==='1')try{
       const combined=require('./vehicles/shared-activities');
@@ -298,6 +306,8 @@ mp.events.addCommand('help',p=>reply(p,'help',
   testUrl && spawnSelection?'Место входа: аэропорт Лос-Сантоса или площадь Легиона в меню персонажа.':'Место входа: аэропорт Лос-Сантоса.',
   commandHint('inv',inventoryEnabled,p,'Открыть личный инвентарь: I.'),
   commandHint('style',appearanceEnabled,p,'Открыть редактор внешности.'),
+  ...(ownedCarsView?['/mycars: '+(selectedContext(p)?'Список личных автомобилей.':'Сначала выберите персонажа.')]:[]),
+  ...(phonePreviewView?[selectedContext(p)?'Телефон: стрелка вверх. Личный гараж — только просмотр.':'Телефон: сначала выберите персонажа.']:[]),
   welcomeEnabled
     ?(selectedContext(p)?'Пункт прибытия: клавиша E у места спавна в аэропорту, пешком. Награда один раз на персонажа.':'Пункт прибытия: сначала выберите персонажа.')
     :'Пункт прибытия: выключен на этом сервере.',

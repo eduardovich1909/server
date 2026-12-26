@@ -355,3 +355,38 @@ original synthetic fixtures, eight prior unknown renderer frames and adds
 16 actual-renderer test frames (deposit/withdraw pending/settled at four
 viewports), visibly marked non-live. Chrome CI verification remains
 separate from native/game acceptance.
+
+### Private playable read command (not wired or enabled)
+`fleeca-read-command.js` provides an actual RAGE:MP `/bank` server
+command, not a client-supplied account lookup. The coordinator may install
+it within the existing authenticated boot branch after confirming the
+real site profile:
+```js
+require('./economy/fleeca-read-command').install(mp, {
+  env: process.env, config, locations: verifiedFleecaLocations,
+  getStore, getSelectedIdentity: flow.selectedIdentity,
+  getBranchNpc: verifiedNativeNpcLookup,
+  readGameTime: verifiedServerGameClock,
+  nativeReadAccepted: true // only after accepting actual native contract
+});
+```
+Requires explicit `REGAL_FLEECA_READ_ENABLED=1`, authenticated private
+local non-QA `regal_test` (bind 127.0.0.1, announce false), explicit
+nonoverlapping branch+ATM sites with points, dimensions and radii, actual
+native player/ped registry and live NPC/server game-clock observers. No
+default coordinates, NPC, time, policy or card access. Missing/invalid
+configuration returns null and registers no command; the server manifest
+must keep the new switch false until actual site profile is verified.
+The command accepts no arguments and reads only the current selected
+character. It emits private `player.outputChatBox` lines to that requesting
+player: actual paid-account bank balance and most recent committed
+receipt (principal, historical kind, explicit fee or dash); raw journal
+key, recipient identity and other account details are not printed.
+Closed/offsite/invalid/death/vehicle contexts do not read; stale identity,
+NPC or late result is discarded. Lazy `getStore().connection` uses the
+existing prepared Fleeca schema (through 61, optional 119); **no schema
+migration, money mutation, open-card or payment call** is performed by
+the command. PGlite entry-point tests use actual registered command and
+private player outputs; no native GTA acceptance or actual site coordinates.
+This read-only diagnostic is not replacement for approved A2 CEF, which
+still requires actual native site/focus/browser wiring.

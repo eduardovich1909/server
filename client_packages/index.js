@@ -2265,7 +2265,251 @@ module.exports=function installCashHud(mp,{now=Date.now,available=()=>false}={})
  return {sample,suspend};
 };
   };
+  factories["./regal/phone/preview-client.js"]=function(module,exports,require){
+'use strict';
+// Real Arrow Up entry for the explicitly installed private read-only server.
+// The global CEF action event is ONLY a local, untrusted navigation request.
+// Never pass it to the provenance-requiring native owner's command() or to
+// the trusted phone mutation/presentation lifecycle.
+const {createPhoneClientOwner}=require('./native-client');
+const {parse,token}=require('./state-wire');
+const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
+module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
+ if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
+ let request=null,active=null,counter=0,owner;
+ const clock=()=>{const t=now();return Number.isSafeInteger(t)&&t>=0?t:null;};
+ const alive=()=>{try{return mp.players.local.health>0&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
+ const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive();};
+ const close=()=>{request=null;const a=active;if(!a)return;active=null;if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
+ const show=(a,s)=>{
+  if(!valid(a)||!a.opened)return false;
+  const frame={...s,seq:a.seq+1};
+  if(!parse(JSON.stringify(frame))||!owner.deliver(a.opened.lease,a.opened.endpoint,UI+'state',a.g,JSON.stringify(frame))){close();return false;}
+  a.seq=frame.seq;a.state=frame;return true;
+ };
+ owner=createPhoneClientOwner(mp,{clientUiAccepted:true,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
+  onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
+   return owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});},
+  // Untrusted global CEF cannot invoke this provenance-bearing callback.
+  forwardCommand:()=>false,onRetire:(lease,b)=>{if(active?.opened?.lease===lease&&active.opened.endpoint===b)active=null;}
+ });
+ function toggle(){
+  if(active){close();return;}
+  const t=clock();if(t===null||!alive()||isMenuOpen()!==false||mp.gui.cursor.visible!==false)return;
+  if(request&&t>=request.at&&t-request.at<WAIT)return;
+  const id=t.toString(36)+(++counter).toString(36);request={id,at:t,player:mp.players.local};
+  try{mp.events.callRemote(NS+'open',id);}catch(_){request=null;}
+ }
+ function opened(...args){
+  if(args.length!==2||!request||args[0]!==request.id)return;
+  const r=request;request=null;const t=clock(),g=args[1];
+  if(!token(g)||t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player||!alive()||isMenuOpen()!==false)return;
+  const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null};active=a;
+  a.opened=owner.open();if(!a.opened)close();
+ }
+ function read(a,kind){
+  if(a.pending)return;
+  const t=clock();if(t===null)return close();
+  a.pending={seq:++a.readSeq,at:t};
+  if(!show(a,{kind:'loading'}))return;
+  try{mp.events.callRemote(NS+'read',a.g,a.pending.seq,kind);}catch(_){close();}
+ }
+ function page(...args){
+  const a=active,t=clock();if(args.length!==3||!valid(a)||!a.pending||args[0]!==a.g||args[1]!==a.pending.seq)return;
+  const elapsed=t-a.pending.at;a.pending=null;
+  if(elapsed<0||elapsed>=WAIT)return close();
+  const s=parse(args[2]);if(!s||s.seq!==1||!['list','error'].includes(s.kind))return close();
+  if(s.kind==='list'){
+   const remainingMs=Math.min(s.remainingMs-elapsed,WAIT-elapsed,LIFE-(t-a.at));if(remainingMs<1)return close();
+   a.list={vehicles:s.vehicles,hasMore:s.hasMore,expires:t+remainingMs};show(a,{kind:'list',vehicles:s.vehicles,hasMore:s.hasMore,remainingMs});
+  }else{a.list=null;show(a,{kind:'error'});}
+ }
+ function action(g,seq,name,...args){
+  const a=active,t=clock();if(!valid(a)||!a.state||g!==a.g||seq!==a.seq||!owner.isReady(a.opened.lease,a.opened.endpoint))return;
+  if(name==='close'&&args.length===0)return close();
+  if(a.pending)return;
+  const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
+  if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
+  if(args.length!==0)return;
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error'].includes(k)||name==='back'&&['list','error'].includes(k)){a.list=null;return show(a,{kind:'home'});}
+  if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
+  if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
+  if(name==='back'&&k==='detail')return remaining>0?show(a,{kind:'list',vehicles:l.vehicles,hasMore:l.hasMore,remainingMs:remaining}):read(a,'garage');
+ }
+ mp.keys.bind(0x26,false,toggle);
+ mp.events.add(NS+'opened',opened);mp.events.add(NS+'page',page);
+ mp.events.add(UI+'action',action);
+ mp.events.add('browserDomReady',b=>owner.browserDomReady(b));
+ mp.events.add('browserLoadingFailed',b=>owner.browserLoadingFailed(b));
+ for(const event of ['regal:auth:open','regal:characters:open','regal:appearance:open','playerDeath'])mp.events.add(event,close);
+ mp.events.add('render',()=>{
+  const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false))request=null;
+  const a=active;if(!a)return;
+  if(!valid(a)||!owner.pulse()||a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT))return close();
+  if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
+ });
+ return Object.freeze({close});
+};
+  };
+  factories["./regal/phone/native-client.js"]=function(module,exports,require){
+'use strict';
+// Uninstalled local owner of the approved phone CEF. Uses the same actual
+// modal focus API and browser/cursor calls as the existing client entry.
+// No keys, public events, network registration or claimed server authority.
+const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000;
+const installed=new WeakSet();
+const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const {parse,token,validDraft}=require('./state-wire');
+const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
+function validAction(name,args){
+  if(simple.has(name))return args.length===0;
+  if(name==='sendMessage')return args.length===1&&validDraft(args[0]);
+  const max=name==='inspect'||name==='thread'?25:name==='contactRemove'?100:0;
+  return max>0&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&args[0]<max;
+}
+function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now=Date.now}={}){
+  if(clientUiAccepted!==true||!object(mp)||installed.has(mp)||typeof mp.browsers?.new!=='function'||typeof mp.gui?.cursor?.show!=='function'||
+    typeof mp.game?.ui?.isPauseMenuActive!=='function'||[focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,canUsePhone,onReady,forwardCommand,onRetire,now].some(f=>typeof f!=='function'))
+    throw TypeError('Missing accepted private phone client owner contract');
+  let active=null,disposed=false,last=0;
+  installed.add(mp);
+  function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-WAIT)return null;last=t;return t;}catch(_){return null;}}
+  function selected(){try{const p=mp.players.local,g=getSelectedGeneration();return object(p)&&object(g)&&Number.isFinite(p.health)&&p.health>0&&mp.game.ui.isPauseMenuActive()===false&&canUsePhone(p,g)===true&&mp.players.local===p&&getSelectedGeneration()===g&&Number.isFinite(p.health)&&p.health>0&&mp.game.ui.isPauseMenuActive()===false?{p,g}:null;}catch(_){return null;}}
+  function valid(a){
+    if(disposed||active!==a)return false;
+    try{const t=time(),s=selected();return t!==null&&(a.seq>0||t<a.deadline)&&s&&s.p===a.player&&s.g===a.selection&&ownsFocus()===true&&isMenuOpen()===true&&
+      (!a.browser||a.browser.inputEnabled===true&&a.browser.mouseInputEnabled===true&&a.browser.active!==false)&&
+      (a.cursorClaimed?mp.gui.cursor.visible===true:true);}catch(_){return false;}
+  }
+  function retire(a){
+    if(!a||active!==a)return false;
+    active=null;
+    const b=a.browser;let sole=false;
+    try{sole=ownsFocus()===true;}catch(_){}
+    // Hide/destroy exactly the original browser. Release only the phone's
+    // named modal; if another modal now owns focus never hide its cursor.
+    try{if(b){try{if(a.generation)b.call(NS+'hide',a.generation);}catch(_){}b.destroy();}}catch(_){}
+    try{if(a.cursorClaimed&&sole&&ownsFocus()===true&&mp.gui.cursor.visible===true)mp.gui.cursor.show(false,false);}catch(_){}
+    try{if(a.claimed)focusMenu(MENU,false);}catch(_){}
+    try{onRetire(a.lease,b);}catch(_){}
+    return true;
+  }
+  function check(a){if(valid(a))return true;retire(a);return false;}
+  function exact(lease,b){const a=active;return a&&a.lease===lease&&a.browser===b&&object(b)?a:null;}
+  function open(...extra){
+    if(extra.length||disposed||active)return null;
+    const s=selected(),t=time();if(!s||t===null)return null;
+    try{if(isMenuOpen()!==false||mp.gui.cursor.visible!==false)return null;}catch(_){return null;}
+    const a={player:s.p,selection:s.g,lease:Object.freeze({}),browser:null,claimed:false,cursorClaimed:false,dom:false,generation:null,seq:0,sentSeq:null,deadline:t+WAIT};
+    active=a;
+    try{
+      a.claimed=true;focusMenu(MENU,true);if(!check(a))return null;
+      a.browser=mp.browsers.new(URL);if(!object(a.browser)||typeof a.browser.call!=='function'||typeof a.browser.destroy!=='function')throw Error('Phone browser unavailable');
+      a.browser.inputEnabled=true;a.browser.mouseInputEnabled=true;
+      if(!check(a)||mp.gui.cursor.visible!==false){retire(a);return null;}
+      a.cursorClaimed=true;mp.gui.cursor.show(true,true);if(!check(a))return null;
+      return Object.freeze({lease:a.lease,endpoint:a.browser});
+    }catch(_){retire(a);return null;}
+  }
+  // Call solely from the existing owning browserDomReady/loadingFailed
+  // handlers using the actual native browser reference, not payload IDs.
+  function browserDomReady(b,...extra){
+    const a=active;if(extra.length||!object(b)||!a||a.browser!==b||a.dom||!check(a))return false;
+    a.dom=true;
+    try{if(onReady(a.lease,b)!==true||!check(a)){retire(a);return false;}return true;}catch(_){retire(a);return false;}
+  }
+  function browserLoadingFailed(b,...extra){const a=active;return !extra.length&&object(b)&&!!a&&a.browser===b&&retire(a);}
+  function endpoint(lease){const a=active;return a&&a.lease===lease&&a.dom&&check(a)?a.browser:null;}
+  function isReady(lease,b){return endpoint(lease)===b&&object(b);}
+  // The accepted external transport invokes this privately with its actual
+  // correlated local endpoint. Never register these as raw remote events.
+  function deliver(lease,b,event,...args){
+    const a=exact(lease,b);if(!a)return false;
+    if(event===NS+'hide'){
+      if(args.length!==1||!a.generation||args[0]!==a.generation)return false;
+      return retire(a);
+    }
+    if(!a.dom||!check(a))return false;
+    try{
+      if(event===NS+'bind'){
+        if(args.length!==1||!token(args[0])||a.generation!==null)return false;
+        a.generation=args[0];
+      }else if(event===NS+'state'){
+        if(args.length!==2||!a.generation||args[0]!==a.generation)return false;
+        const s=parse(args[1]);if(!s)throw Error('Invalid CEF state');
+        if(s.seq<=a.seq)return false;
+        if(s.seq!==a.seq+1)throw Error('Missing CEF state');
+        a.seq=s.seq;a.sentSeq=null;
+      }else return false;
+      b.call(event,...args);return check(a);
+    }catch(_){retire(a);return false;}
+  }
+  // Source must be the actual browser object supplied by a trusted owning
+  // dispatcher. Global mp.trigger args do not establish source provenance.
+  function command(lease,b,g,s,name,...args){
+    const a=exact(lease,b);
+    if(!a||!a.dom||!a.generation||g!==a.generation||!Number.isSafeInteger(s)||s!==a.seq||s<1||!validAction(name,args)||!check(a))return false;
+    if(name!=='close'&&a.sentSeq===s)return false;
+    a.sentSeq=s;
+    try{
+      // This only confirms accepted dispatch to the external transport,
+      // never server persistence or UI proof; do not automatically resend.
+      if(forwardCommand(lease,b,g,s,name,...args)!==true){retire(a);return false;}
+      if(name==='close'){retire(a);return true;}
+      return check(a);
+    }catch(_){retire(a);return false;}
+  }
+  function pulse(){const a=active;return !!a&&check(a);}
+  function close(lease,b,...extra){const a=exact(lease,b);return !extra.length&&!!a&&retire(a);}
+  function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
+  return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,pulse,close,dispose});
+}
+module.exports={createPhoneClientOwner};
+  };
+  factories["./regal/phone/state-wire.js"]=function(module,exports,require){
+'use strict';
+// One exact state-wire parser for the local native owner and the CEF receiver.
+// Dispatch acceptance is validation only, not proof of presentation.
+(function(){
+ const token=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v)&&v.length===32;
+ const validSeq=v=>Number.isSafeInteger(v)&&v>0;
+ const validVehicle=v=>v&&Object.keys(v).sort().join(',')==='label,model,registryState'&&typeof v.model==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(v.model)&&!/\s/.test(v.model)&&typeof v.label==='string'&&v.label.length>0&&v.label.length<=96&&['unknown','stored','active','busy','unavailable'].includes(v.registryState);
+ const contactKinds=Object.freeze(['contacts','contactsLoading','contactsError','contactConfirm','contactPending','contactRecovery','contactUnavailable','contactNoTarget']);
+ const messageKinds=Object.freeze(['threads','dialogue','compose','dialoguePending','dialogueUnknown','messagesError','messagesLoading']);
+ const validName=v=>typeof v==='string'&&v.length>0&&v.length<=96;
+ const validMsg=m=>m&&typeof m.text==='string'&&m.text.length>0&&m.text.length<=2048&&typeof m.timestamp==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(m.timestamp)&&['incoming','outgoing'].includes(m.direction);
+ const exact=(v,k)=>Object.keys(v).sort().join(',')===k;
+function validDraft(v){
+  if(typeof v!=='string'||v.length<1||v.length>2048||!v.trim()||/[\x00-\x09\x0b-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(v))return false;
+  try{if(v!==v.normalize('NFC'))return false;let bytes=0;for(const c of v){const n=c.codePointAt(0);bytes+=n<=0x7f?1:n<=0x7ff?2:n<=0xffff?3:4;if(bytes>2048)return false;}return true;}catch(_){return false;}
+}
+ function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
+   if(s.kind==='list'){if(Object.keys(s).sort().join(',')!=='hasMore,kind,remainingMs,seq,vehicles'||!Array.isArray(s.vehicles)||s.vehicles.length>25||!s.vehicles.every(validVehicle)||typeof s.hasMore!=='boolean')return null;}
+   else if(s.kind==='detail'||['routePending','routeUnknown'].includes(s.kind)){if(Object.keys(s).sort().join(',')!=='kind,remainingMs,seq,vehicle'||!(validVehicle(s.vehicle)||s.kind!=='detail'&&s.vehicle===null))return null;}
+   else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[])].sort().join(',')))return null;}
+   else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
+     if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
+     if(s.kind==='contactConfirm'&&(!exact(s,'contacts,kind,nickname,operation,remainingMs,seq')||!validName(s.nickname)||!['add','remove'].includes(s.operation)))return null;
+     if(s.kind==='contactRecovery'&&(!exact(s,'contacts,kind,reason,remainingMs,seq')||!['unknown','stale'].includes(s.reason)))return null;
+   }
+   else if(s.kind==='threads'){if(!exact(s,['hasOlder','kind','remainingMs','seq','threads',...(s.composeEnabled===true?['composeEnabled']:[])].sort().join(','))||!Array.isArray(s.threads)||s.threads.length>25||!s.threads.every(m=>validMsg(m)&&validName(m.nickname)&&exact(m,'direction,nickname,text,timestamp,unread')&&[true,false,null].includes(m.unread))||typeof s.hasOlder!=='boolean')return null;}
+   else if(['dialogue','dialogueUnknown','dialoguePending'].includes(s.kind)){
+     if(!validName(s.nickname)||!Array.isArray(s.messages)||s.messages.length>25||!s.messages.every(m=>validMsg(m)&&exact(m,'direction,text,timestamp')))return null;
+     if(s.kind==='dialogue'){if(typeof s.hasOlder!=='boolean'||!exact(s,['hasOlder','kind','messages','nickname','remainingMs','seq',...(s.sendEnabled===true?['sendEnabled']:[]),...(s.refreshEnabled===true?['refreshEnabled']:[]),...(s.sendRejected===true?['sendRejected']:[])].sort().join(','))||s.sendRejected===true&&(s.sendEnabled===true||s.refreshEnabled!==true))return null;}
+     else if(!validDraft(s.draft)||!exact(s,['draft','kind','messages','nickname','remainingMs','seq',...(s.kind==='dialoguePending'&&s.checking===true?['checking']:[])].sort().join(',')))return null;
+   }
+   else if(s.kind==='compose'){if(!exact(s,'kind,nickname,remainingMs,sendEnabled,seq')||typeof s.sendEnabled!=='boolean'||(s.nickname===null?s.sendEnabled:!validName(s.nickname)||!s.sendEnabled))return null;}
+   else if(Object.keys(s).sort().join(',')!=='kind,seq')return null;
+   if(['list','detail','routePending','routeUnknown','threads','dialogue','compose','dialogueUnknown','dialoguePending','contacts','contactConfirm','contactRecovery'].includes(s.kind)&&(!Number.isInteger(s.remainingMs)||s.remainingMs<1||s.remainingMs>8000))return null;
+   return s;
+ }catch(_){return null;}}
+ const api=Object.freeze({parse,token,validDraft,contactKinds,messageKinds});
+ if(typeof module==='object'&&module.exports)module.exports=api;
+ else window.regalPhoneStateWire=api;
+})();
+  };
   function load(id){
+    if(id==='./native-client'||id==='./state-wire')id='./regal/phone/'+id.slice(2)+'.js';
     if(!factories[id])throw new Error('Unknown bundled Regal client module: '+id);
     if(cache[id])return cache[id].exports;
     const module={exports:{}};
@@ -2316,6 +2560,7 @@ const nearWelcome=require('./regal/welcome-client.js')(mp,Date.now,false);
 const nearGarage=require('./regal/garage-client.js')(mp,focusMenu,()=>locked);
 require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
+require('./regal/phone/preview-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone')});
 const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createPreview:(m,o)=>require('./regal/dealer-preview.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene}),createSession:(m,o)=>require('./regal/dealer-client.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene})});
 // One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{

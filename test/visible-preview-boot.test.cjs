@@ -1,0 +1,45 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {PGlite}=require('@electric-sql/pglite'),{Store,migrate}=require('../packages/rp/characters/store');
+const root=path.join(__dirname,'../packages/rp'),NS='regal:phonePreview:',UI='regal:phoneUI:';
+const env={REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_test',REGAL_OWNED_CARS_READ_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_CASH_HUD_ENABLED:'1'};
+const config={bind:'127.0.0.1',announce:false,port:22005};
+function boot(e,conf,store,identity='alice'){
+ const events=new Map(),commands=new Map(),output=[],chat=[],remote=[],clientEvents=new Map(),keys=new Map(),browsers=[];let now=100000;
+ class Clock extends Date{static now(){return now;}}
+ const emit=(n,...a)=>{for(const f of clientEvents.get(n)||[])f(...a);};
+ const player={id:1,rgscId:'6062',health:100,dimension:0,position:{x:0,y:0,z:30},vehicle:null,spawn(){},outputChatBox:s=>chat.push(s),call:(n,a)=>{output.push([n,...a]);emit(n,...a);}};
+ const mp={events:{add(n,f){events.set(n,[...(events.get(n)||[]),f]);},addCommand(n,f){commands.set(n,f);}},players:{exists:p=>p===player,at:id=>id===1?player:null},Vector3:class{},joaat:()=>101};
+ vm.runInNewContext(fs.readFileSync(path.join(root,'index.js'),'utf8'),{mp,process:{env:e},Date:Clock,console:{warn(){},error(){}},require:k=>{
+  if(k==='fs')return {readFileSync:()=>JSON.stringify(conf)};if(k==='path')return path;
+  if(k==='./characters/database')return {connect:()=>{assert.ok(store,'boot must not query DB');return {store:async()=>store};}};
+  if(k==='./accounts/store')return {loader:()=>async()=>({login:async()=>identity})};
+  const real=require(path.join(root,k));
+  if(k==='./phone/preview-session'||k==='./vehicles/owned-cars-command')return {...real,install:(m,o)=>real.install(m,{...o,now:()=>now})};
+  return real;
+ },setInterval:()=>1,clearInterval(){}});
+ const fire=async(n,...a)=>{for(const f of events.get(n)||[])await f(player,...a);};
+ const cursor={visible:false,show(_,v){this.visible=v;}},native={players:{local:player},events:{add(n,f){clientEvents.set(n,[...(clientEvents.get(n)||[]),f]);},callRemote(...a){remote.push(a);}},keys:{bind(k,down,f){keys.set(k,f);}},gui:{cursor,chat:{push(){}}},game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(url){const b={url,calls:[],inputEnabled:false,mouseInputEnabled:false,call(...a){this.calls.push(a);},destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
+ let timer=0;
+ function startClient(){vm.runInNewContext(fs.readFileSync(path.join(root,'../../client_packages/index.js'),'utf8'),{mp:native,Date:Clock,setTimeout:()=>++timer,clearTimeout(){},setInterval:()=>++timer,clearInterval(){}});}
+ const drain=async()=>{while(remote.length){const [n,...a]=remote.shift();await fire(n,...a);}};
+ return {player,mp,events,commands,output,chat,remote,keys,browsers,cursor,emit,fire,startClient,drain,advance:ms=>now+=ms};
+}
+test('closed preview flags require existing private auth profile and do not advertise uninstalled capabilities',()=>{
+ for(const [e,c,expected] of [[env,config,true],[{...env,REGAL_OWNED_CARS_READ_ENABLED:'0',REGAL_PHONE_PREVIEW_ENABLED:'0'},config,false],[{...env,REGAL_AUTH_ENABLED:'0'},config,false],[env,{...config,announce:true},false],[{...env,REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/postgres'},config,false],[{...env,REGAL_QA_DIAGNOSTICS_ENABLED:'1'},config,false]]){
+  const b=boot(e,c,null);assert.equal(b.commands.has('mycars'),expected);assert.equal(b.events.has(NS+'open'),expected);
+  b.commands.get('help')(b.player);assert.equal(b.chat.some(x=>x.startsWith('/mycars:')),expected);assert.equal(b.chat.some(x=>x.startsWith('Телефон:')),expected);
+ }
+});
+test('actual boot plus generated client opens approved phone only after auth, lists real owned cars and releases focus',async t=>{
+ const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};await migrate(c);const store=new Store(c);
+ const a=(await store.create('alice','a','Анна','Зорина')).id;const b=boot(env,config,store);b.startClient();
+ b.keys.get(0x26)();await b.drain();assert.equal(b.browsers.some(x=>x.url.includes('/phone/')),false);
+ b.advance(1000);await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture','fixture-pass-123');b.emit('regal:ui:ready');await b.drain();await b.fire('regal:characters:select','select',a);b.emit('render');await b.drain();
+ b.advance(1000);b.keys.get(0x26)();await b.drain();const phone=b.browsers.find(x=>x.url.includes('/phone/'));assert.ok(phone,'approved phone browser actually created by generated client');b.emit('browserDomReady',phone);
+ const state=()=>{const [,g,raw]=phone.calls.filter(x=>x[0]===UI+'state').at(-1);return {g,...JSON.parse(raw)};};
+ const action=async(name,...args)=>{const s=state();b.emit(UI+'action',s.g,s.seq,name,...args);await b.drain();};
+ assert.equal(state().kind,'lock');await action('unlock');assert.equal(state().kind,'home');await action('garage');assert.equal(state().kind,'list');assert.deepEqual(state().vehicles,[]);await action('close');b.emit('render');assert.equal(phone.destroyed,true);assert.equal(b.cursor.visible,false);
+ b.advance(1000);await b.commands.get('mycars')(b.player,'');assert.ok(b.chat.includes('Нет личных автомобилей.'));
+ assert.equal(b.events.has('regal:phoneUI:command'),false);assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,0);
+});
