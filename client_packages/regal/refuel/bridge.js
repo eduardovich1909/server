@@ -10,7 +10,7 @@ function createRefuelBridge({station,player,identity,now,emit,durableRecovery=fa
   function same(){try{return !!selected&&identity(player)===selected;}catch(_e){return false;}}
   const publish=(kind,extra={})=>emit({kind,snapshot,...extra});
   function close(){epoch++;closed=true;if(id)station.close(player,id);id=null;snapshot=null;if(!unknown)q=null;refreshRequired=false;publish('closed');}
-  function projected(){return q?{revision:q.revision,type:q.type,quantityMl:q.quantityMl,pricePerLitre:q.pricePerLitre,expectedCost:q.expectedCost,remainingMs:Math.max(0,Math.min(30000,q.expiresAt-last))}:null;}
+  function projected(){return q?{revision:q.revision,type:q.type,policyVersion:q.policyVersion,quantityMl:q.quantityMl,pricePerLitre:q.pricePerLitre,expectedCost:q.expectedCost,remainingMs:Math.max(0,Math.min(30000,q.expiresAt-last))}:null;}
   async function openFresh(skipDiscovery=false){
     if(pending)return false;
     // Reopening during an unresolved mutation must never issue a fresh station
@@ -61,7 +61,7 @@ function createRefuelBridge({station,player,identity,now,emit,durableRecovery=fa
         q=Object.freeze({...r,revision:String(++sequence)});publish('quoted',{quote:projected()});return true;
       }catch(_e){if(epoch===generation&&!closed&&same())publish('quoteError',{type,quantityMl});return false;}finally{pending=false;}
     }
-    if(action==='pay'&&args.length===1&&q&&args[0]===q.revision){
+    if(action==='pay'&&args.length===1&&q&&args[0]===q.revision&&quoteMatches(snapshot,q,q.type,q.quantityMl)){
       const t=clock();if(t===null||t>=q.expiresAt){publish('expired',{quote:projected()});q=null;return false;}
       pending=true;unknown=true;publish('paying',{quote:projected()});
       try{const r=await station.pay(player,id,q.quoteId);if(epoch!==generation||closed||!same())return false;

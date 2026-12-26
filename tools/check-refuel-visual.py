@@ -12,9 +12,9 @@ GEN="a"*32
 TYPES=["Regular","Plus","Premium","Diesel","Electro"]
 BOUNDS=dict(headroomMl=4500,stepMl=1000,maxQuantityMl=4000,maxCost="84",full=False)
 def fixture(remaining=500,balance="100",maximum=4000):
-    return dict(code="ready",station=dict(name="Станция · пример",displayNumber=1),vehicle=dict(name="Модель · пример",recommendedFuel="Regular"),tank=dict(kind="typed",type="Regular",policyVersion="fixture",capacityMl=5000,remainingMl=remaining),balance=balance,purchaseEnabled=False,fuels=[dict(type=t,available=t in TYPES[:3],pricePerLitre="21" if t=="Regular" else None,recommended=t=="Regular",eligible=t=="Regular",canQuote=t=="Regular" and maximum>0,bounds=dict(headroomMl=5000-remaining,stepMl=1000,maxQuantityMl=maximum,maxCost=str(maximum*21//1000),full=maximum>0 and maximum==5000-remaining) if t=="Regular" else None) for t in TYPES])
+    return dict(code="ready",station=dict(name="Станция · пример",displayNumber=1),vehicle=dict(name="Модель · пример",recommendedFuel="Regular"),tank=dict(kind="typed",type="Regular",policyVersion="fixture",capacityMl=5000,remainingMl=remaining),balance=balance,purchaseEnabled=False,quotePolicyVersion="fixture",fuels=[dict(type=t,available=t in TYPES[:3],pricePerLitre="21" if t=="Regular" else None,recommended=t=="Regular",eligible=t=="Regular",canQuote=t=="Regular" and maximum>0,bounds=dict(headroomMl=5000-remaining,stepMl=1000,maxQuantityMl=maximum,maxCost=str(maximum*21//1000),full=maximum>0 and maximum==5000-remaining) if t=="Regular" else None) for t in TYPES])
 S=fixture()
-Q=dict(revision="1",type="Regular",quantityMl=2000,pricePerLitre="21",expectedCost="42",remainingMs=24000)
+Q=dict(revision="1",type="Regular",policyVersion="fixture",quantityMl=2000,pricePerLitre="21",expectedCost="42",remainingMs=24000)
 R=dict(type="Regular",quantityMl=2000,pricePerLitre="21",cost="42",capacityMl=5000,remainingMl=2500,balanceAfter="58",policyVersion="fixture")
 with sync_playwright() as pw:
     br=pw.chromium.launch(executable_path=os.environ.get("REGAL_CHROMIUM","/usr/bin/chromium"),args=["--no-sandbox","--disable-dev-shm-usage"])
@@ -38,6 +38,12 @@ with sync_playwright() as pw:
         assert p.locator(".fuel .sub").nth(1).inner_text()=="Бензин"
         assert p.locator(".station-logo").get_attribute("aria-label")=="Логотип АЗС не подтверждён"
         assert p.locator(".logo-slot").get_attribute("aria-label")=="Логотип марки не подтверждён"
+        # Same actual tank with an incompatible current policy must remain visible, with no purchase.
+        old={**S,"quotePolicyVersion":"fixture-new","fuels":[{**f,"canQuote":False,"bounds":None} for f in S["fuels"]]}
+        draw(dict(kind="ready",snapshot=old))
+        assert p.locator("#capacity").inner_text()=="5 л" and p.locator("#fuel-level").get_attribute("stroke-dasharray")=="10 100"
+        assert p.locator(".fuel:disabled").count()==5 and p.locator("#quantity").is_hidden();shot("policy-mismatch")
+        draw(dict(kind="ready",snapshot=S))
         p.locator(".fuel").first.click();assert p.locator("#full").is_disabled();assert p.locator("#range").get_attribute("max")=="4000"
         rng=p.locator("#range");rng.focus();rng.press("Home");assert rng.input_value()=="1000"
         rng.press("ArrowRight");assert rng.input_value()=="2000"

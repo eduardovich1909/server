@@ -4,7 +4,7 @@
 const {randomBytes}=require('crypto');
 const {testConfig}=require('../characters/domain');
 const {options:qaOptions}=require('../qa/features');
-const {isScope}=require('./identity');
+const {isScope,isPhoneId,readIdentity}=require('./identity');
 const {readGaragePage}=require('./garage-read');
 const {prepareOwnership}=require('../vehicles/ownership');
 const NS='regal:phonePreview:',LIFE=60000,WAIT=8000,LIMIT=4;
@@ -14,8 +14,9 @@ function ordinaryEnabled(env,config){
  try{testConfig(env.REGAL_TEST_DATABASE_URL,config);return true;}catch(_){return false;}
 }
 function enabled(env,config){return ordinaryEnabled(env,config)||!!qaOptions(env,config,'phone');}
-function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,now=Date.now}){
+function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,identityReadinessQaAccepted=false,now=Date.now}){
  const qa=qaOptions(env,config,'phone');
+ const readinessAccepted=!!qa&&identityReadinessQaAccepted===true;
  if(!qa&&!ordinaryEnabled(env,config))return null;
  if(typeof getStore!=='function'||typeof getIdentity!=='function')throw TypeError('Invalid phone preview contract');
  const sessions=new WeakMap(),lastOpen=new WeakMap(),retired=new WeakSet(),active=new Set(),lastProbe=new WeakMap();
@@ -46,25 +47,69 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,no
  // QA freezes the exact observed owner/character fields independently of
  // the live selected object, so even a mutable adapter cannot widen scope.
  const matches=(p,s)=>{const scope=identity(p);return scope===s.scope&&(!qa||scope.owner===s.readScope.owner&&scope.characterId===s.readScope.characterId);};
+ // Only the explicitly accepted QA readiness capability binds an exact
+ // original native numeric ID. A wrapper re-key cannot inherit that token.
+ function readinessMember(p,id){
+  try{
+   if(!Number.isSafeInteger(id)||id<0||retired.has(p)||p.id!==id||mp.players.at(id)!==p||p.id!==id)return false;
+   let exists=false;try{exists=mp.players.exists(p)===true;}catch(_){}
+   return p.id===id&&(exists||mp.players.exists(id)===true)&&p.id===id&&mp.players.at(id)===p&&p.id===id;
+  }catch(_){return false;}
+ }
+ function readinessNativeId(p){try{const id=p.id;return readinessMember(p,id)?id:null;}catch(_){return null;}}
+ function readinessMatches(p,s){
+  if(s.readinessRevoked)return false;
+  if(!readinessMember(p,s.readinessNativeId)){s.readinessRevoked=true;return false;}
+  const match=matches(p,s);
+  if(!readinessMember(p,s.readinessNativeId)){s.readinessRevoked=true;return false;}
+  return match;
+ }
  function time(){const v=now();return Number.isSafeInteger(v)&&v>=0?v:null;}
  function reply(p,event,args){try{p.call(NS+event,args);}catch(_){}}
  function open(p,...args){
   if(!p||typeof p!=='object'||retired.has(p)||args.length!==1||!correlation(args[0]))return;
   const t=time(),prev=lastOpen.get(p);if(t===null||prev!==undefined&&(t<prev||t-prev<500))return;
   lastOpen.set(p,t);
+  const nativeId=readinessAccepted?readinessNativeId(p):null;
   const {scope,reason}=selected(p);if(!scope){if(!qa)reply(p,'opened',[args[0],'',reason]);return;}
   try{const s={scope,readScope:qa?Object.freeze({owner:scope.owner,characterId:scope.characterId}):scope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
+   if(readinessAccepted){s.readinessNativeId=nativeId;s.readinessRevoked=!readinessMember(p,nativeId);}
    sessions.set(p,s);reply(p,'opened',[args[0],s.token,...(qa&&settingsQaAccepted===true?['qa-settings-v1']:[])]);
   }catch(_){reply(p,'opened',[args[0],'','unavailable']);}
  }
  async function read(p,...args){
   if(args.length!==3)return;
   const [token,seq,kind]=args,s=sessions.get(p),t=time();
-  if(!s||s.token!==token||!Number.isSafeInteger(seq)||seq!==s.seq+1||!['garage','next'].includes(kind)||t===null||t<s.last||t-s.at>=LIFE||!matches(p,s)||s.pending)return;
+  const readiness=kind==='identityReadiness'&&readinessAccepted;
+  if(!s||s.token!==token)return;
+  if(readiness&&!readinessMatches(p,s))return;
+  if(!Number.isSafeInteger(seq)||seq!==s.seq+1||(!readiness&&!['garage','next'].includes(kind))||t===null||t<s.last||t-s.at>=LIFE||(!readiness&&!matches(p,s))||s.pending)return;
   if(t-s.last<250||active.size>=LIMIT||active.has(p))return;
   if(kind==='next'&&s.cursor===null)return;
   s.seq=seq;s.last=t;s.pending=true;active.add(p);
-  const current=()=>{const n=time();return n!==null&&n>=t&&n-t<WAIT&&n-s.at<LIFE&&sessions.get(p)===s&&matches(p,s);};
+  let high=t,revoked=false;
+  const current=()=>{const n=time(),valid=n!==null&&n>=t&&n-t<WAIT&&n-s.at<LIFE&&sessions.get(p)===s;
+   if(!readiness)return valid&&matches(p,s);
+   const scopeValid=sessions.get(p)===s&&readinessMatches(p,s);
+   if(!valid||!scopeValid||n<high)revoked=true;
+   if(revoked)return false;high=n;return true;
+  };
+  if(readiness){
+   let result='unavailable';
+   try{
+    if(!current())return;
+    const store=await getStore();if(!current())return;
+    const db=store.connection;if(!current())return;
+    // No prepare/issue/migration. A missing schema, missing owned character
+    // or malformed identity is unavailable, never confirmed unissued.
+    const r=await readIdentity(db,s.readScope);if(!current())return;
+    if(r?.kind==='unissued')result='unissued';
+    else if(r?.kind==='identity'&&isPhoneId(r.phoneId))result='identityReady';
+   }catch(_){}
+   finally{active.delete(p);s.pending=false;}
+   if(current())reply(p,'identityReadiness',[token,seq,result]);
+   return;
+  }
   let frame={kind:'error',seq:1};
   try{
    const store=await getStore();if(!current())return;

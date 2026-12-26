@@ -4,6 +4,54 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 157,
+      "mainSha": "60b39e01e44d57d73f4f871af60d63d58b48d955",
+      "prSha": "24fdf7468e07074d37e9a6857ecd1b2461e26412",
+      "mergedAt": "2026-12-26T14:33:42Z",
+      "title": "Нижняя галерея персонажей, защита выдачи курьера и QA-подготовка",
+      "changes": [
+        "Восстановлена утверждённая нижняя композиция выбора персонажей с реальными слотами и точками входа. Игровая сцена остаётся видимой. Камера и создание персонажа не изменены.",
+        "Защищена атомарная выдача пробной доставки при утрате игрового контекста; действующие условия доставки сохранены.",
+        "Подготовлены отключённые измерения собственных QA-точек и операторский контракт миграции окружения. Закрытый маршрут Garage требует фактически подтверждённой остановки."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "24fdf7468e07074d37e9a6857ecd1b2461e26412",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51961194178",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "60b39e01e44d57d73f4f871af60d63d58b48d955",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51961855848",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1101,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 156,
       "mainSha": "05407c66ed6f1b4f8a964a05c76f38b3aa5c7536",
       "prSha": "025db4c56d0d64fa9d3d99558443363b79686867",

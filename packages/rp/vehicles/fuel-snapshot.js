@@ -69,7 +69,7 @@ function createSnapshot({catalog:raw,locations,policy:policyRaw,readDriver,db,no
           refuelBounds(tank.capacityMl-tank.remainingMl,f.pricePerLitre,balance):null;
         return {...f,recommended,bounds};
       });
-      return {code:'ready',station:{name,displayNumber,logoKey},vehicle,tank,balance,fuels,purchaseEnabled:false};
+      return {code:'ready',station:{name,displayNumber,logoKey},vehicle,tank,balance,fuels,purchaseEnabled:false,...(typed?{quotePolicyVersion:policy.version}:{})};
     }catch(_err){return {code:'unavailable'};}
     finally{if(requests.get(p)===s)requests.delete(p);pending.delete(p);actors.delete(actor);}
   }

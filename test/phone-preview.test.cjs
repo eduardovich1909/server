@@ -24,7 +24,7 @@ test('real private preview entry: Arrow Up -> authenticated owner -> approved lo
  now+=1000;identity=a;keys.get(0x26)();await drain();assert.equal(browsers.length,1);assert.equal(cursor.visible,true);cli.get('browserDomReady')(browsers[0]);
  const latest=()=>{const [_,g,raw]=calls.filter(x=>x[0]===UI+'state').at(-1);return {g,...JSON.parse(raw)};};
  const action=async(name,...args)=>{const {g,seq}=latest();cli.get(UI+'action')(g,seq,name,...args);await drain();};
- assert.equal(latest().kind,'lock');await action('unlock');assert.deepEqual(latest(),{g:latest().g,seq:2,kind:'home',weatherEnabled:true});
+ assert.equal(latest().kind,'lock');await action('unlock');assert.deepEqual(latest(),{g:latest().g,seq:2,kind:'home',weatherEnabled:true,calendarEnabled:true});
  await action('garage');assert.deepEqual(latest().vehicles,[{model:'blista',label:'Blista',registryState:'unknown'}]);assert.equal(latest().hasMore,false);
  const before=remotes.length;for(const name of ['sendMessage','contactApply','route','acknowledgeDialogue','messages','contacts'])await action(name,'spoof');assert.equal(remotes.length,before);
  await action('inspect',0);assert.equal(latest().kind,'detail');assert.equal(latest().vehicle.model,'blista');await action('close');assert.equal(cursor.visible,false);assert.equal(modals.size,0);assert.equal(browsers[0].destroyed,true);
@@ -184,23 +184,26 @@ test('preview timeout publishes only a fixed stage, not native data or exception
 });
 
 test('Arrow Up preview observes actual world native clock/weather/calendar, refreshes and clears missing data without server requests',()=>{
- const events=new Map(),keys=new Map(),frames=[],remote=[],modals=new Set();let now=1000,minute=5,unavailable=false,locked=false;
+ const events=new Map(),keys=new Map(),frames=[],remote=[],modals=new Set();let now=1000,minute=5,day=26,month=11,unavailable=false,locked=false;
  const cursor={visible:false,show:(_,v)=>cursor.visible=v},browser={inputEnabled:false,mouseInputEnabled:false,call:(...x)=>frames.push(x),destroy(){this.destroyed=true;}};
  const get=v=>()=>{if(unavailable)throw Error('unavailable');return v;};
- const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remote.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false},clock:{getHours:get(8),getMinutes:()=>get(minute)(),getDayOfMonth:get(26),getMonth:get(11),getYear:get(2013)},gameplay:{getPrevWeatherTypeHashName:get(0x54A69840),getNextWeatherTypeHashName:get(0x54A69840)}},gui:{cursor},browsers:{new:()=>browser}};
+ const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remote.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false},clock:{getHours:get(8),getMinutes:()=>get(minute)(),getDayOfMonth:()=>get(day)(),getMonth:()=>get(month)(),getYear:get(2013)},gameplay:{getPrevWeatherTypeHashName:get(0x54A69840),getNextWeatherTypeHashName:get(0x54A69840)}},gui:{cursor},browsers:{new:()=>browser}};
  require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,o)=>{if(o){modals.add(n);locked=true;}else modals.delete(n);},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
  keys.get(0x26)();const g='a'.repeat(32);events.get(NS+'opened')(remote[0][1],g);events.get('browserDomReady')(browser);
  const latest=()=>frames.filter(x=>x[0]===UI+'world').at(-1);
  assert.deepEqual(JSON.parse(latest()[2]),{clock:'08:05',weather:'rain',date:'26.12.2013'});
  const action=events.get(UI+'action'),screen=()=>JSON.parse(frames.filter(x=>x[0]===UI+'state').at(-1)[2]);
  action(g,1,'weather');assert.equal(screen().kind,'lock');
- action(g,1,'unlock');assert.deepEqual(screen(),{kind:'home',weatherEnabled:true,seq:2});
+ action(g,1,'unlock');assert.deepEqual(screen(),{kind:'home',weatherEnabled:true,calendarEnabled:true,seq:2});
  action('b'.repeat(32),2,'weather');action(g,1,'weather');assert.equal(screen().kind,'home');
  action(g,2,'weather');assert.deepEqual(screen(),{kind:'weather',seq:3});
  action(g,3,'garage');assert.equal(screen().kind,'weather');assert.equal(remote.length,1);
  minute=6;now+=1000;events.get('render')();assert.equal(JSON.parse(latest()[2]).clock,'08:06');
  unavailable=true;now+=1000;events.get('render')();assert.deepEqual(JSON.parse(latest()[2]),{});
- assert.equal(remote.length,1);action(g,3,'back');assert.equal(screen().kind,'home');action(g,4,'weather');assert.equal(screen().kind,'weather');action(g,5,'home');assert.equal(screen().kind,'home');action(g,6,'close');const count=frames.length;now+=1000;events.get('render')();assert.equal(frames.length,count);
+ assert.equal(remote.length,1);action(g,3,'back');assert.equal(screen().kind,'home');action(g,4,'weather');assert.equal(screen().kind,'weather');action(g,5,'home');assert.equal(screen().kind,'home');action(g,6,'calendar');assert.equal(screen().kind,'calendar');
+ action(g,7,'garage');assert.equal(screen().kind,'calendar');
+ unavailable=false;day=31;month=1;now+=1000;events.get('render')();assert.deepEqual(JSON.parse(latest()[2]),{clock:'08:06',weather:'rain'});
+ action(g,7,'back');assert.equal(screen().kind,'home');action(g,8,'calendar');assert.equal(screen().kind,'calendar');action(g,9,'home');assert.equal(screen().kind,'home');action(g,10,'close');const count=frames.length;now+=1000;events.get('render')();assert.equal(frames.length,count);
 });
 
 test('closed QA Settings proof and native explicit confirmation gate device-local brightness, no CEF write or new network',()=>{
@@ -235,6 +238,6 @@ test('ordinary profile true or missing native confirmation adapter cannot enable
   const mp={events:{add:(n,f)=>events.set(n,f),callRemote:(...x)=>remote.push(x)},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},game:{ui:{isPauseMenuActive:()=>false}},gui:{cursor},storage:{data:{},flush(){assert.fail('must not write');}},browsers:{new:()=>browser}};
   require('../client_packages/regal/phone/preview-client')(mp,{settingsQaAccepted:true,...(withAdapter?{nativeConfirm:{arm(){assert.fail('must not arm');}}}:{}),focusMenu:(n,o)=>{if(o){modals.add(n);locked=true;}else modals.delete(n);},isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>1000});
   const g='a'.repeat(32);events.get(NS+'profile')(true);keys.get(0x26)();events.get(NS+'opened')(remote[0][1],g,...(marker?['qa-settings-v1']:[]));events.get('browserDomReady')(browser);events.get(UI+'action')(g,1,'unlock');events.get(UI+'action')(g,2,'settings');
-  assert.deepEqual(JSON.parse(frames.filter(x=>x[0]===UI+'state').at(-1)[2]),{kind:'home',weatherEnabled:true,seq:2});assert.equal(frames.some(x=>x[0]===UI+'settingsFrame'),false);
+  assert.deepEqual(JSON.parse(frames.filter(x=>x[0]===UI+'state').at(-1)[2]),{kind:'home',weatherEnabled:true,calendarEnabled:true,seq:2});assert.equal(frames.some(x=>x[0]===UI+'settingsFrame'),false);
  }
 });
