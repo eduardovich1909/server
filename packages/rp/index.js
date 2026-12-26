@@ -34,7 +34,7 @@ function showIdentity(player, character, context) {
   }
   if(thirstEnabled && inventory && character && context) {
     const {tracker,selectedScope}=require('./inventory/hydration-session');
-    const current=selectedScope(mp,player,state.sessionId,p=>selectedIdentity(p),context.owner,character.id);
+    const current=selectedScope(mp,player,state.sessionId,p=>selectedIdentity(p),context.owner,character.id,{deferInitialPool:true});
     state.hydration=tracker(inventory,selectedContext,player,context.owner,character.id,Date.now,()=>{
       sampleHud(player,state,readOnline());
       try {player.call('regal:inventory:thirst',[state.hydration.value]);} catch (_) { /* Optional display. */ }

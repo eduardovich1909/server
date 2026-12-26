@@ -265,3 +265,50 @@ test('actual Calendar CEF derives current date, rollover and independent stale c
  cef.call(NS+'world',G,JSON.stringify({date:'29.02.2000'}));cef.expireWorld();assert.equal(cef.hidden('calendar-grid'),true);assert.equal(cef.children('calendar-grid').length,0);
  cef.click('calendar-back');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,3,'back']);send('home',4,{calendarEnabled:true});assert.equal(cef.hidden('calendar-app'),true);
 });
+
+test('active preview loopback drives real CEF Weather Calendar Garage controls, exact scoped read and modal release (synthetic native/DOM fixture)',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership');
+ await migrate(c);await prepareOwnership(c);const store=new Store(c);
+ const a=Object.freeze({owner:'fixture-a',characterId:(await store.create('fixture-a','a','Анна','Зорина')).id});
+ const b=Object.freeze({owner:'fixture-b',characterId:(await store.create('fixture-b','b','Борис','Денисов')).id});
+ await recordAcquisition(c,{...a,acquisitionKey:'fixture:own',model:'blista'});await recordAcquisition(c,{...b,acquisitionKey:'fixture:foreign',model:'sultan'});
+ const P='regal:phonePreview:',se=new Map(),ce=new Map(),keys=new Map(),modals=new Set(),remotes=[],pending=[],browsers=[];
+ let now=1000,locked=false,minute=5,day=31,month=11,year=2013,unknown=false,scope=a;
+ const player={id:1,health:100,call:(n,args)=>ce.get(n)?.(...args)};
+ const sv={events:{add:(n,f)=>se.set(n,f)},players:{at:id=>id===1?player:null,exists:p=>p===player}};
+ require('../packages/rp/phone/preview-session').install(sv,{env:{REGAL_AUTH_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_test'},config:{bind:'127.0.0.1',announce:false,port:22005},getStore:()=>store,getIdentity:()=>scope,now:()=>now});
+ const cursor={visible:false,show:v=>{cursor.visible=v;}},focusMenu=(n,on)=>{if(on){modals.add(n);locked=true;}else modals.delete(n);};
+ const read=v=>{if(unknown)throw Error('fixture unavailable');return v;};
+ const mp={events:{add:(n,f)=>ce.set(n,f),callRemote:(n,...args)=>{remotes.push([n,...args]);pending.push(Promise.resolve(se.get(n)?.(player,...args)));}},
+  keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},gui:{cursor},
+  game:{ui:{isPauseMenuActive:()=>false},clock:{getHours:()=>read(8),getMinutes:()=>read(minute),getDayOfMonth:()=>read(day),getMonth:()=>read(month),getYear:()=>read(year)},gameplay:{getPrevWeatherTypeHashName:()=>read(0x54A69840),getNextWeatherTypeHashName:()=>read(0x54A69840)}},
+  browsers:{new:()=>{const cef=cefFixture(),browser={cef,inputEnabled:false,mouseInputEnabled:false,call:(...args)=>cef.call(...args),destroy(){this.destroyed=true;}};browsers.push(browser);return browser;}}};
+ require('../client_packages/regal/phone/preview-client')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ const drain=async()=>{while(pending.length)await Promise.all(pending.splice(0));};
+ const tick=()=>{now+=1000;if(!modals.size)locked=false;ce.get('render')();};
+ const open=async()=>{keys.get(0x26)();await drain();const browser=browsers.at(-1);ce.get('browserDomReady')(browser);return browser;};
+ const dispatch=async browser=>{const commands=browser.cef.commands;while(commands.length){const [n,...args]=commands.shift();ce.get(n)(...args);await drain();}};
+ const click=async(browser,id)=>{browser.cef.click(id);await dispatch(browser);};
+ focusMenu('inventory',true);cursor.show(true);keys.get(0x26)();await drain();assert.equal(browsers.length,0);assert.equal(remotes.length,0);
+ focusMenu('inventory',false);cursor.show(false);tick();
+ const first=await open(),cef=first.cef;
+ assert.equal(cef.visible(),true);assert.equal(cef.hidden('lock'),false);assert.equal(cef.text('world-lock-clock'),'08:05');
+ await click(first,'unlock');assert.equal(cef.hidden('home'),false);assert.equal(cef.disabled('open-weather'),false);assert.equal(cef.disabled('calendar-preview'),false);
+ assert.equal(cef.disabled('open-messages'),true);assert.equal(cef.disabled('open-contacts'),true);
+ await click(first,'open-weather');assert.equal(cef.hidden('weather-app'),false);assert.equal(cef.text('weather-condition'),'Дождь');assert.equal(cef.text('weather-time'),'08:05');
+ minute=6;tick();assert.equal(cef.text('weather-time'),'08:06');await click(first,'weather-back');
+ await click(first,'calendar-preview');assert.equal(cef.hidden('calendar-app'),false);assert.equal(cef.text('calendar-month-title'),'Декабрь 2013');
+ day=1;month=0;year=2014;tick();assert.equal(cef.text('calendar-month-title'),'Январь 2014');assert.equal(cef.text('calendar-today-date'),'01.01.2014');
+ unknown=true;tick();assert.equal(cef.hidden('calendar-grid'),true);assert.equal(cef.text('calendar-today-title'),'Игровая дата недоступна');
+ await click(first,'calendar-back');assert.equal(remotes.length,1);
+ await click(first,'open-garage');assert.equal(cef.hidden('garage'),false);assert.equal(cef.children('rows').length,1);
+ const row=cef.children('rows')[0];assert.equal(row.children[1].textContent,'Blista');row.onclick();await dispatch(first);
+ assert.equal(cef.hidden('detail'),false);assert.match(cef.text('detail-copy'),/Маршрут не построен/);
+ await click(first,'close-detail');assert.equal(cef.children('rows').length,1);cef.escape();await dispatch(first);
+ assert.equal(first.destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);assert.equal(cef.visible(),false);
+ tick();scope=b;const second=await open();await click(second,'unlock');await click(second,'open-garage');assert.equal(second.cef.children('rows')[0].children[1].textContent,'Sultan');
+ focusMenu('inventory',true);tick();assert.equal(second.destroyed,true);assert.deepEqual([...modals],['inventory']);assert.equal(cursor.visible,true);assert.equal(second.cef.visible(),false);
+ assert.ok(remotes.every(([n])=>n===P+'open'||n===P+'read'));
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,2);
+});

@@ -4,6 +4,64 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 162,
+      "mainSha": "0805644db9532b29fdb53af7b002e7488562d152",
+      "prSha": "2fe0d9e418b24dd80c391ce5d401cfe011aa10cc",
+      "mergedAt": "2026-12-26T16:37:17Z",
+      "title": "Исправление спидометра и проверка облачной квитанции QA",
+      "changes": [
+        "Для видимости спидометра используется документированный клиентский метод проверки числа мест; подтверждается точный локальный водитель по handle или объекту и повторно после чтения телеметрии. Неизвестный контекст или пассажир скрывают прибор.",
+        "Проверка видимости нулевой и движущейся скорости в четырёх разрешениях не меняет утверждённый макет HUD.",
+        "Уточнена фактическая история PR160, добавлен отдельный строгий импорт сохранённой облачной квитанции Pulse 3.2 по точному ожидаемому прогону и сборке, без подмены нативного принятия."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "2fe0d9e418b24dd80c391ce5d401cfe011aa10cc",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51975829472",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "0805644db9532b29fdb53af7b002e7488562d152",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51976475437",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1227,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "0805644db9",
+          "observedAt": "2026-12-26T16:43:29Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "partial",
+        "evidence": {
+          "prefix": "0805644db9",
+          "observedAt": "2026-12-26T16:46:33Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T16:43:29Z",
+          "summary": "Изолированный нативный QA: создание и спавн персонажа, HUD даты и местоположения наблюдались. Отчёт fail, 5 из 18: индикатор жажды не появился за 30 секунд; до спидометра не дошли, native selected-actor отсутствует, снимки агента недоступны."
+        }
+      }
+    },
+    {
       "pr": 161,
       "mainSha": "332022c8598fea4fd3410c25f96b69855de474b1",
       "prSha": "b712f4fee6ed53be5a006d5d19d30b8d696f754c",
@@ -43,8 +101,12 @@
         }
       },
       "installation": {
-        "status": "unknown",
-        "evidence": null
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "332022c859",
+          "observedAt": "2026-12-26T16:39:16Z",
+          "kind": "version-prefix-readback"
+        }
       },
       "gta": {
         "status": "pending",
