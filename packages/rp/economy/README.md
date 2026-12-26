@@ -328,3 +328,30 @@ The persisted receipt also remains available via existing owner-scoped
 history. No new UI/native/public event/boot/activation. A future trusted
 resolution contract, actual card/fee/limit approval and positive-fee atomic
 ledger semantics remain necessary before gameplay enablement.
+
+### A2 exact cash-move recovery and historical receipt (119)
+No nonzero fee settlement was added: the existing cash/bank principal
+journals still have no verified fee recipient or funding/sink contract.
+The existing private A2 binding now also discovers an actual owner-scoped
+pending cash-move intent if migration 119 is installed. Its server-only
+closure retains the original immutable scoped terms; read-only recovery
+checks the exact linked receipt and original terms, without resending
+payment or inferring a refusal from missing evidence. The unknown view
+identifies deposit/withdraw but leaves all unknown monetary values blank
+(dashes). A genuine settled receipt displays historical principal and the
+explicit persisted zero fee on the original account, never a fresh balance.
+Bank history still returns null fee for legacy cash movements; only an
+exact settled intent linked to both cash and bank journals contributes
+its explicit zero fee and is eligible for an opaque historical selection.
+Both pending cash and outgoing transfer can coexist; the cash request is
+shown first as an explicit presentation order, not a claim of chronology.
+Trusted surrounding navigation can obtain the bounded `pendingOperations()`
+list and select an exact opaque pending token with `selectPending`, without
+raw keys, owner IDs, attempt tokens or payment. Existing CEF actions remain
+close, read-only recover and refresh; operation-specific historical titles
+and original authorized deposit/withdraw icons reuse the exact A2 grid,
+no new layout or gameplay activation. The visual harness keeps all 44
+original synthetic fixtures, eight prior unknown renderer frames and adds
+16 actual-renderer test frames (deposit/withdraw pending/settled at four
+viewports), visibly marked non-live. Chrome CI verification remains
+separate from native/game acceptance.

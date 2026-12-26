@@ -1,0 +1,121 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const NS='regal:phoneUI:',G='a'.repeat(32);
+function fixture(){
+ const modals=new Set(),calls=[],destroyed=[],ready=[],retired=[],forwarded=[],paths=[];
+ let locked=false,now=100,selection={},paused=false,eligible=true,forward=true,failCreate=false,failCall=false;
+ const player={health:100},cursor={visible:false,show:(visible,locked)=>{cursor.visible=visible;calls.push(['cursor',visible,locked]);}};
+ const mp={players:{local:player},game:{ui:{isPauseMenuActive:()=>paused}},gui:{cursor},browsers:{new:path=>{
+   paths.push(path);if(failCreate)throw Error('failed create');
+   return {inputEnabled:false,mouseInputEnabled:false,call(event,...args){if(failCall)throw Error('CEF call failed');calls.push([this,event,...args]);},destroy(){destroyed.push(this);}};
+ }}};
+ // Exact shared index.js focus contract: named claims, unlock on next render.
+ const focusMenu=(name,open)=>{if(!open){modals.delete(name);return;}modals.add(name);locked=true;};
+ const config={clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),
+   getSelectedGeneration:()=>selection,canUsePhone:()=>eligible,now:()=>now,onReady:(lease,b)=>{ready.push({lease,b});return true;},
+   forwardCommand:(lease,b,...args)=>{forwarded.push({lease,b,args});return forward;},onRetire:(lease,b)=>retired.push({lease,b})};
+ const make=extra=>require('../client_packages/regal/phone/native-client').createPhoneClientOwner(mp,{...config,...extra});
+ return {mp,player,cursor,calls,destroyed,ready,retired,forwarded,paths,modals,focusMenu,make,render:()=>{if(!modals.size)locked=false;},tick:n=>now+=n,switchSelection:()=>selection={},pause:v=>paused=v,eligible:v=>eligible=v,forward:v=>forward=v,failCreate:v=>failCreate=v,failCall:v=>failCall=v};
+}
+test('actual phone browser owner acquires shared focus, exact DOM readiness, local CEF bind/state and trusted endpoint command',()=>{
+ const f=fixture();assert.throws(()=>f.make({clientUiAccepted:false}));const ui=f.make();
+ const opened=ui.open();assert.ok(opened);const {lease,endpoint}=opened;
+ assert.deepEqual(f.paths,['http://package/regal/phone/index.html']);assert.equal(endpoint.inputEnabled,true);assert.equal(endpoint.mouseInputEnabled,true);assert.equal(f.cursor.visible,true);assert.deepEqual([...f.modals],['phone']);
+ assert.equal(ui.endpoint(lease),null);assert.equal(ui.browserDomReady({}),false);assert.equal(ui.deliver(lease,endpoint,NS+'bind',G),false);
+ assert.equal(ui.browserDomReady(endpoint),true);assert.equal(ui.endpoint(lease),endpoint);assert.deepEqual(f.ready,[{lease,b:endpoint}]);
+ assert.equal(ui.deliver(lease,endpoint,NS+'bind',G),true);assert.equal(ui.deliver(lease,endpoint,NS+'state',G,JSON.stringify({kind:'lock',seq:1})),true);
+ assert.equal(ui.command(lease,{},G,1,'unlock'),false);assert.equal(ui.command(lease,endpoint,G,2,'unlock'),false);assert.equal(ui.command(lease,endpoint,G,1,'acknowledgeDialogue'),false);
+ assert.equal(ui.command(lease,endpoint,G,1,'unlock'),true);assert.equal(ui.command(lease,endpoint,G,1,'unlock'),false);
+ assert.deepEqual(f.forwarded,[{lease,b:endpoint,args:[G,1,'unlock']}]);assert.equal(ui.deliver(lease,endpoint,NS+'state',G,JSON.stringify({kind:'home',seq:2})),true);
+ assert.equal(ui.deliver(lease,endpoint,NS+'hide',G),true);assert.deepEqual(f.destroyed,[endpoint]);assert.equal(f.cursor.visible,false);assert.equal(f.modals.size,0);assert.deepEqual(f.retired,[{lease,b:endpoint}]);assert.equal(ui.pulse(),false);
+});
+test('actual stale browser/lease cannot release replacement; competing focus never loses its cursor',()=>{
+ const f=fixture(),ui=f.make(),a=ui.open();ui.browserDomReady(a.endpoint);ui.deliver(a.lease,a.endpoint,NS+'bind',G);
+ f.focusMenu('inventory',true);assert.equal(ui.pulse(),false);assert.deepEqual([...f.modals],['inventory']);assert.equal(f.cursor.visible,true);assert.deepEqual(f.destroyed,[a.endpoint]);
+ f.focusMenu('inventory',false);f.cursor.show(false,false);f.render();const b=ui.open();assert.ok(b);assert.notEqual(b.lease,a.lease);assert.equal(ui.browserLoadingFailed(a.endpoint),false);assert.equal(ui.close(a.lease,a.endpoint),false);assert.equal(ui.pulse(),true);assert.deepEqual([...f.modals],['phone']);
+ f.switchSelection();assert.equal(ui.pulse(),false);assert.deepEqual(f.destroyed,[a.endpoint,b.endpoint]);assert.equal(f.retired.length,2);
+});
+
+test('actual native browser creation/loading/forward failure and pause retire exact owned resources, no replay',()=>{
+ const f=fixture(),ui=f.make();f.failCreate(true);assert.equal(ui.open(),null);assert.equal(f.modals.size,0);assert.equal(f.cursor.visible,false);f.failCreate(false);f.render();
+ const a=ui.open();f.tick(15000);assert.equal(ui.browserDomReady(a.endpoint),false);assert.deepEqual(f.destroyed,[a.endpoint]);assert.equal(f.cursor.visible,false);
+ f.render();const b=ui.open();assert.equal(ui.browserLoadingFailed(b.endpoint),true);assert.equal(ui.browserLoadingFailed(a.endpoint),false);assert.equal(f.modals.size,0);
+ f.render();const c=ui.open();ui.browserDomReady(c.endpoint);ui.deliver(c.lease,c.endpoint,NS+'bind',G);ui.deliver(c.lease,c.endpoint,NS+'state',G,JSON.stringify({kind:'lock',seq:1}));f.forward(false);
+ assert.equal(ui.command(c.lease,c.endpoint,G,1,'unlock'),false);assert.equal(ui.command(c.lease,c.endpoint,G,1,'unlock'),false);assert.equal(f.forwarded.length,1);assert.equal(f.cursor.visible,false);
+ f.render();const d=ui.open();f.pause(true);assert.equal(ui.pulse(),false);assert.deepEqual(f.destroyed,[a.endpoint,b.endpoint,c.endpoint,d.endpoint]);
+});
+test('actual local phone browser owner and existing server private binding exchange approved CEF wire in isolated loopback, no public event or fake proof',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...args)=>db.query(...args),tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{issueIdentity}=require('../packages/rp/phone/identity'),{prepareMessageReads}=require('../packages/rp/phone/message-read'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership'),{sendMessage,listHistory}=require('../packages/rp/phone/messages');
+ await migrate(c);await prepareMessageReads(c);await prepareOwnership(c);const store=new Store(c);
+ const a={owner:'alice',characterId:(await store.create('alice','a','Анна','Зорина')).id},b={owner:'bob',characterId:(await store.create('bob','b','Борис','Денисов')).id};
+ const id=n=>'phone:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');await issueIdentity(c,{...a,phoneId:id(1)});await issueIdentity(c,{...b,phoneId:id(2)});
+ await recordAcquisition(c,{...a,acquisitionKey:'fixture:1',model:'blista'});await sendMessage(c,{...b,recipientPhoneId:id(1),operationKey:'message:12345678-9abc-4def-8abc-000000000001',text:'Existing'});
+ const player={id:1,health:100},listeners=new Map(),serverMp={players:{at:n=>n===1?player:null,exists:p=>p===player},events:{add:(n,f)=>listeners.set(n,f),remove:n=>listeners.delete(n)}};
+ let correlation=null,binding=null,pending=null,now=100;
+ const host=require('../packages/rp/phone/native-host').createNativePhoneHost(serverMp,{db:c,nativeReadAccepted:true,getIdentity:()=>a,getFocusLease:()=>correlation?.serverLease,canUsePhone:()=>!!correlation,hasPresented:()=>false,now:()=>now});t.after(()=>host.dispose());
+ const f=fixture(),ui=f.make({
+   onReady:(lease,browser)=>{
+     const serverLease={},proxy={call(event,...args){if(!ui.deliver(lease,browser,event,...args))throw Error('Rejected exact local frame');}};
+     correlation={lease,browser,serverLease,proxy};
+     const transport=require('../packages/rp/phone/ui-transport').createPhoneUiTransport({transportAccepted:true,
+       getEndpoint:(p,s)=>p===player&&s===correlation?.serverLease&&ui.endpoint(lease)===browser?proxy:null,
+       isReady:(p,s,end)=>p===player&&s===serverLease&&end===proxy&&ui.isReady(lease,browser),retireEndpoint:()=>ui.close(lease,browser)});
+     binding=require('../packages/rp/phone/ui-binding').createPhoneUiBinding({host,player,focusLease:serverLease,endpoint:proxy,transport,uiAccepted:true,now:()=>now});return true;
+   },
+   forwardCommand:(lease,browser,...args)=>{if(lease!==correlation?.lease||browser!==correlation.browser)return false;pending=binding.command(correlation.proxy,...args);return true;},
+   onRetire:(lease,browser)=>{if(lease===correlation?.lease&&browser===correlation.browser){host.invalidateFocus(player,correlation.serverLease);correlation=null;}}
+ });
+ const opened=ui.open();assert.ok(opened);assert.equal(ui.browserDomReady(opened.endpoint),true);assert.equal(await binding.open(),true);
+ const latest=()=>{const frame=f.calls.filter(x=>x[1]===NS+'state').at(-1);return {g:frame[2],...JSON.parse(frame[3])};};
+ async function act(name,...args){const s=latest();assert.equal(ui.command(opened.lease,opened.endpoint,s.g,s.seq,name,...args),true);assert.equal(await pending,true);now+=1000;f.tick(1000);}
+ assert.equal(latest().kind,'lock');await act('unlock');await act('garage');assert.deepEqual(latest().vehicles,[{model:'blista',label:'Blista',registryState:'unknown'}]);await act('home');
+ await act('messages');assert.equal(latest().threads[0].text,'Existing');await act('thread',0);await act('sendMessage','Точный текст');
+ assert.equal((await listHistory(c,b,id(1))).messages[0].text,'Точный текст');assert.equal(latest().kind,'dialogue');
+ await act('close');assert.deepEqual(f.destroyed,[opened.endpoint]);assert.equal(f.cursor.visible,false);assert.equal(f.modals.size,0);assert.equal(correlation,null);
+});
+
+test('client state sequence gap, revoked input or malformed frame fail closed; one owner per actual native client',()=>{
+ const f=fixture(),ui=f.make();assert.throws(()=>f.make());const a=ui.open();ui.browserDomReady(a.endpoint);ui.deliver(a.lease,a.endpoint,NS+'bind',G);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,JSON.stringify({kind:'lock',seq:2})),false);assert.deepEqual(f.destroyed,[a.endpoint]);
+ f.render();const b=ui.open();b.endpoint.inputEnabled=false;assert.equal(ui.pulse(),false);assert.deepEqual(f.destroyed,[a.endpoint,b.endpoint]);
+ f.render();const c=ui.open();ui.browserDomReady(c.endpoint);ui.deliver(c.lease,c.endpoint,NS+'bind',G);assert.equal(ui.deliver(c.lease,c.endpoint,NS+'state',G,'not json'),false);assert.deepEqual(f.destroyed,[a.endpoint,b.endpoint,c.endpoint]);
+ assert.equal(ui.dispose(),true);assert.equal(ui.open(),null);f.render();const next=f.make();assert.ok(next.open());assert.equal(next.dispose(),true);
+});
+
+// Load the actual scripts in their HTML order. Only the native DOM boundary
+// is doubled; the real CEF state/event handlers and rendering code execute.
+function cefFixture(){
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),root=path.resolve(__dirname,'../client_packages/regal/phone');
+ const elements=new Map(),events=new Map(),keys=new Map(),commands=[];
+ function node(){return {hidden:true,children:[],style:{setProperty(){}},classList:{toggle(){}},replaceChildren(...x){this.children=x;},append(...x){this.children.push(...x);},setAttribute(){},removeAttribute(){},toggleAttribute(){},addEventListener(){}};}
+ function get(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);}
+ const sandbox={document:{getElementById:get,querySelector:get,createElement:node,addEventListener:(n,f)=>keys.set(n,f)},mp:{events:{add:(n,f)=>events.set(n,f)},trigger:(...args)=>commands.push(args)},innerWidth:1920,innerHeight:1080,addEventListener(){},setTimeout(){},clearTimeout(){},TextEncoder};
+ sandbox.window=sandbox;vm.createContext(sandbox);
+ const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+ for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+}
+test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
+ const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false}];
+ for(const prior of [false,true])for(const frame of bad){
+   const cef=cefFixture();cef.call(NS+'bind',G);if(prior)cef.call(NS+'state',G,JSON.stringify({kind:'lock',seq:1}));
+   const raw=JSON.stringify({...frame,seq:prior?2:1});
+   cef.call(NS+'state',G,raw);assert.equal(cef.visible(),false);cef.escape();assert.equal(cef.commands.length,0);
+   const f=fixture(),ui=f.make(),a=ui.open();ui.browserDomReady(a.endpoint);ui.deliver(a.lease,a.endpoint,NS+'bind',G);
+   if(prior)assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,JSON.stringify({kind:'lock',seq:1})),true);
+   assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,raw),false,frame.kind);
+   assert.equal(f.calls.some(x=>x[1]===NS+'state'&&x[3]===raw),false);
+   assert.equal(ui.pulse(),false);assert.deepEqual(f.destroyed,[a.endpoint]);assert.deepEqual(f.retired,[{lease:a.lease,b:a.endpoint}]);assert.equal(f.modals.size,0);assert.equal(f.cursor.visible,false);
+   f.render();assert.ok(ui.open());ui.dispose();
+ }
+});
+test('native owner and actual CEF accept each supported state kind with contiguous sequence and unchanged close',()=>{
+ const vehicle={model:'blista',label:'Blista',registryState:'unknown'},m={direction:'incoming',text:'Привет',timestamp:'2026-12-26T00:00:00.000Z'},ttl={remainingMs:100};
+ const frames=[...['lock','home','loading','error','messagesError','messagesLoading','contactsLoading','contactsError','contactPending','contactUnavailable','contactNoTarget'].map(kind=>({kind})),{kind:'list',vehicles:[vehicle],hasMore:false,...ttl},{kind:'detail',vehicle,...ttl},{kind:'routePending',vehicle,...ttl},{kind:'routeUnknown',vehicle:null,...ttl},{kind:'threads',threads:[{...m,nickname:'Анна',unread:true}],hasOlder:false,...ttl},{kind:'dialogue',nickname:'Анна',messages:[m],hasOlder:false,sendEnabled:true,...ttl},{kind:'compose',nickname:'Анна',sendEnabled:true,...ttl},{kind:'dialoguePending',nickname:'Анна',messages:[],draft:'🙂\nПривет',...ttl},{kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'Привет',...ttl},{kind:'contacts',contacts:['Анна'],...ttl},{kind:'contactConfirm',contacts:['Анна'],nickname:'Анна',operation:'remove',...ttl},{kind:'contactRecovery',contacts:['Анна'],reason:'unknown',...ttl}];
+ const f=fixture(),ui=f.make(),a=ui.open(),cef=cefFixture();ui.browserDomReady(a.endpoint);
+ const nativeCall=a.endpoint.call;a.endpoint.call=function(...args){nativeCall.apply(this,args);cef.call(...args);};
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'bind',G),true);
+ for(const [i,s] of frames.entries()){const raw=JSON.stringify({...s,seq:i+1});assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,raw),true,s.kind);assert.equal(cef.visible(),true,s.kind);assert.equal(ui.pulse(),true);}
+ cef.escape();assert.deepEqual(cef.commands,[[NS+'action',G,frames.length,'close']]);assert.equal(ui.command(a.lease,a.endpoint,G,frames.length,'close'),true);assert.equal(cef.visible(),false);assert.equal(f.cursor.visible,false);assert.equal(f.modals.size,0);
+});

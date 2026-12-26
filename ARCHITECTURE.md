@@ -1,5 +1,9 @@
 # Архитектура и технический аудит Regal RP
 
+## Двадцать первая параллельная интеграция
+
+[Economy](packages/rp/economy/README.md): actual exact original cash pending discovery and linked historical receipt within private A2, fee zero only when persisted explicit terms prove it; legacy unknown, no guessed fee sink. [Vehicles](packages/rp/vehicles/README.md): 123 append-only consumption chain under base-row lock/CAS, independent exact native transition proof and matching units/policy, no charge path; latest matching observation for estimate. [Phone](packages/rp/phone/README.md): private uninstalled actual local browser owner using existing focus contract and native browser/cursor APIs, exact observed local endpoint, lease/selection and DOM lifecycle; shared exact pre-dispatch state-wire and CEF parser rejects malformed frames, retires original lease only; independent QA verified 3/3 regression tests. Still requires actual trusted transport and native acceptance. No shared boot/event registration or activation.
+
 ## Двадцатая параллельная интеграция
 
 [Economy](packages/rp/economy/README.md): 119 closed exact paid-issuance site cash quote, explicit zero fee/single-operation authority only, durable original intent and atomic linked principal journals, unknown blocks repeat. [Vehicles](packages/rp/vehicles/README.md): 120 immutable liquid/energy storage discriminator, separate versioned Electro initialization and nonredeemable estimate under exact trusted native evidence, no assumed unit/rate/charging. [Phone](packages/rp/phone/README.md): accepted-only exact endpoint/focus lifecycle, generation/sequence/source and bounded commands, exact retirement before stale presentation. No new public remotes, runtime activation or CEF source changes. Storage ownership/history RESTRICT remains until explicit retention strategy.

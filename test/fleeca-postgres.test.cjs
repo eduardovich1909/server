@@ -109,6 +109,19 @@ test('real PostgreSQL Fleeca: concurrent sequential opening, exact movements, gl
       assert.equal(recovered.code,'settled');assert.equal(recovered.receipt.bankAfter,'20');assert.equal(recovered.receipt.fee,'0');
       assert.equal((await b.readAccount(other.connection,paid)).balance,'20');assert.equal(await readCash(other.connection,paid.owner,paid.characterId),'70');
       assert.equal((await b.recoverCashMoveIntent(other.connection,{...quoted,...bob},()=>true)).code,'unknown');
+      assert.equal((await b.recoverCashMoveIntent(other.connection,{...quoted,amount:'21'},()=>true)).code,'unknown');
+      await b.moveCash(a.connection,{...paid,operationKey:'bank:cash:legacy-after-intent',kind:'deposit',amount:'1'});
+      const {createBankReadSession}=require('../packages/rp/economy/fleeca-bank-read');
+      const player={position:{x:0,y:0,z:0},dimension:0,health:100,vehicle:null},npc={};
+      const read=createBankReadSession({db:other.connection,
+        locations:[{id:'fixture-branch',kind:'branch',point:{x:0,y:0,z:0,dimension:0},radius:3},{id:'fixture-atm',kind:'atm',point:{x:10,y:0,z:0,dimension:0},radius:2}],
+        getSelectedIdentity:p=>p===player?paid:null,readGameTime:()=>({hour:10,minute:0}),
+        readBranchNpc:()=>({entity:npc,position:{x:0,y:0,z:0},dimension:0})});
+      const snapshot=await read.open(player,'fixture-branch');
+      assert.equal(snapshot.code,'ready');assert.equal(snapshot.account.bankBalance,'21');
+      assert.equal(snapshot.history.find(r=>r.receiptKey===quoted.operationKey).fee,'0');
+      assert.equal(snapshot.history.find(r=>r.receiptKey==='bank:cash:legacy-after-intent').fee,null);
+
 
     }finally{await independent.close();}
 

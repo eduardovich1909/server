@@ -2,7 +2,7 @@
 // Opt-in private host transport. No remote registration, browser creation,
 // financial command, focus takeover, or native acceptance claim.
 const {randomBytes}=require('crypto');
-const {createFleecaPresentation}=require('./fleeca-presentation');
+const {createFleecaPresentation,cashMoveView}=require('./fleeca-presentation');
 const NS='regal:fleecaUI:';
 const object=v=>v&&typeof v==='object';
 const token=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
@@ -11,10 +11,10 @@ function createFleecaUiBinding({host,player,siteId,focusLease,getFocusLease,emit
   if(uiAccepted!==true||!host||typeof host.bindPresentation!=='function'||!object(player)||typeof siteId!=='string'||
     !object(focusLease)||typeof getFocusLease!=='function'||typeof emit!=='function')throw TypeError('Missing private Fleeca UI contract');
   const presentation=createFleecaPresentation(host);
-  let capability=null,generation=null,revision=0,readySeen=false,busy=false,mode=null,choices=[],recover=null,used=false;
+  let capability=null,generation=null,revision=0,readySeen=false,busy=false,mode=null,choices=[],pendingChoices=[],recover=null,used=false;
   function focus(){try{return getFocusLease(player)===focusLease;}catch(_){return false;}}
   function close(){
-    const g=generation;generation=null;readySeen=false;choices=[];recover=null;mode=null;
+    const g=generation;generation=null;readySeen=false;choices=[];pendingChoices=[];recover=null;mode=null;
     if(capability){capability.close();capability=null;}
     if(g)try{emit(NS+'invalidate',g);}catch(_){}
   }
@@ -37,21 +37,29 @@ function createFleecaUiBinding({host,player,siteId,focusLease,getFocusLease,emit
     try{emit(NS+'bind',generation);return generation;}catch(_){close();return null;}
   }
   async function refresh(){
-    choices=[];recover=null;
+    choices=[];pendingChoices=[];recover=null;
     const data=await presentation.open(player,siteId);
     if(!check())return false;
     const account=presentation.account(player);
     if(account){
-      const pending=await capability.pendingTransfer(account);
+      const transfer=await capability.pendingTransfer(account);
       if(!check())return false;
-      if(pending.code==='pending'){
-        recover=pending.recover;
-        return publish(unavailable('unknown',{canRecover:true}));
+      const cash=await capability.pendingCashMove(account);
+      if(!check())return false;
+      // Explicit display order only, not chronological priority. Both exact
+      // closures remain selectable through trusted surrounding navigation.
+      for(const [p,operation] of [[cash,cash.operation],[transfer,'transfer']]){
+        if(p.code==='pending')pendingChoices.push({token:randomBytes(16).toString('hex'),operation,recover:p.recover});
       }
-      if(pending.code!=='none')return publish(unavailable('unknown'));
+      if(pendingChoices.length)return showPending(pendingChoices[0]);
+      if(transfer.code!=='none'||cash.code!=='none')return publish(unavailable('unknown'));
     }
     choices=data.receipts;
     return publish(data.view);
+  }
+  function showPending(choice){
+    recover=choice;
+    return publish(unavailable('unknown',{canRecover:true,...(choice.operation==='transfer'?{}:{operation:choice.operation})}));
   }
   async function work(fn){
     if(busy||!check())return false;
@@ -69,11 +77,16 @@ function createFleecaUiBinding({host,player,siteId,focusLease,getFocusLease,emit
     if(action==='refresh'&&mode==='receipt')return work(refresh);
     if(action==='recover'&&mode==='unknown'&&recover){
       return work(async()=>{
-        const outcome=await recover();
+        const choice=recover,outcome=await choice.recover();
         if(!check())return false;
-        if(outcome.code!=='settled')return publish(unavailable('unknown',{canRecover:true}));
+        if(outcome.code!=='settled')return showPending(choice);
         const r=outcome.receipt;
-        recover=null;return publish(unavailable('receipt',{amount:r.amount,fee:r.fee,total:r.debited,
+        pendingChoices=pendingChoices.filter(x=>x!==choice);recover=null;
+        if(choice.operation!=='transfer'){
+          const view=cashMoveView(r);
+          return view&&view.operation===choice.operation?publish(unavailable('receipt',view)):publish(unavailable('unknown'));
+        }
+        return publish(unavailable('receipt',{amount:r.amount,fee:r.fee,total:r.debited,
           recipient:r.recipient.name,account:r.recipient.accountNumber}));
       });
     }
@@ -81,12 +94,18 @@ function createFleecaUiBinding({host,player,siteId,focusLease,getFocusLease,emit
   }
   // The approved A2 panel has no history list. A future trusted surrounding
   // bank navigation can select this exact opaque choice, never a raw key.
+  function pendingOperations(){return !busy&&check()?pendingChoices.map(({token,operation})=>({token,operation})):[];}
+  function selectPending(g,selection){
+    if(g!==generation||!token(selection)||busy||!check())return false;
+    const choice=pendingChoices.find(x=>x.token===selection);
+    return !!choice&&showPending(choice);
+  }
   function history(){return !busy&&check()?choices.map(x=>({...x})):[];}
   async function selectReceipt(g,selection){
     if(g!==generation||!token(selection)||busy||!check()||!choices.some(x=>x.token===selection))return false;
     choices=[];
     return work(async()=>{const r=await presentation.receipt(player,selection);return publish(r.view);});
   }
-  return Object.freeze({open,ready,command,history,selectReceipt,check,close});
+  return Object.freeze({open,ready,command,history,selectReceipt,pendingOperations,selectPending,check,close});
 }
 module.exports={createFleecaUiBinding};

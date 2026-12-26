@@ -213,7 +213,8 @@ async function recoverCashMoveIntent(c,p,current){
   if(!liveGuard(current))return {code:'denied'};
   try{
     const row=(await c.query('SELECT i.terms FROM regal_bank_cash_move_intents i JOIN regal_characters ch ON ch.id=i.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND i.operation_key=$3 AND i.settled_key=i.operation_key',[p.owner,p.characterId,p.operationKey])).rows[0];
-    if(!liveGuard(current)||!row||!validCashIntent(row.terms)||row.terms.owner!==p.owner||row.terms.characterId!==p.characterId)return {code:'unknown'};
+    if(!liveGuard(current)||!row||!validCashIntent(row.terms)||row.terms.owner!==p.owner||row.terms.characterId!==p.characterId||
+      Object.prototype.hasOwnProperty.call(p,'accountNumber')&&(!validCashIntent(p)||!sameCashIntent(row,p)))return {code:'unknown'};
     const exact=await readCashMoveReceiptAt(c,guardedMoveTerms(row.terms),current);
     return liveGuard(current)&&exact.code==='settled'?{code:'settled',receipt:{...exact.receipt,fee:'0',policyVersion:row.terms.policyVersion}}:{code:'unknown'};
   }catch(_){return {code:'unknown'};}

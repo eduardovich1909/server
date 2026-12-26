@@ -269,3 +269,71 @@ test('A2 ready in flight loses focus or selected identity without publishing sta
   assert.equal(await disposed.ready(disposedGen),true);
   h.dispose();assert.deepEqual(events.at(-1),['regal:fleecaUI:invalidate',disposedGen]);
 });
+test('A2 cash quote pending discovery and exact historical deposit/withdraw recovery, no replay or fee inference',async t=>{
+  const {createFleecaUiBinding}=require('../packages/rp/economy/fleeca-ui-binding');
+  const f=await fixture(t),h=f.make();await b.prepareCashMoveIntents(f.c);await b.prepareTransfers(f.c);
+  const policy=f.config.getPolicy();
+  await b.openWithCard(f.c,policy,{...f.a,branchId:'fixture-branch',operationKey:'bank:open:paid',...b.quoteOpening(policy,'standard')});
+  await b.moveCash(f.c,{...f.a,operationKey:'bank:cash:legacy',kind:'deposit',amount:'5'});
+  const request={...f.a,accountNumber:'1',operationKey:'bank:cash:a2-deposit',kind:'deposit',amount:'20',fee:'0',tariff:'standard',
+    openingOperationKey:'bank:open:paid',openingPolicyVersion:'fixture-v1',initialFee:'10',policyVersion:'fixture-cash',
+    entitlementProofId:'fixture-current',siteId:'fixture-branch',siteKind:'branch',maxAmount:'30',limitBasis:'single-operation'};
+  let release,entered;const gate=new Promise(r=>{release=r;}),reached=new Promise(r=>{entered=r;});
+  let txCount=0;
+  const paused={tx:async fn=>{if(++txCount===2){entered();await gate;}return f.c.tx(fn);}};
+  const settling=b.settleCashMoveIntent(paused,request,()=>true);await reached;
+  const focus={},events=[];const config={host:h,player:f.p,siteId:'fixture-branch',focusLease:focus,getFocusLease:()=>focus,
+    emit:(...a)=>events.push(a),uiAccepted:true};
+  const ui=createFleecaUiBinding(config),g=ui.open();assert.equal(await ui.ready(g),true);
+  const view=()=>JSON.parse(events.at(-1)[2]);
+  assert.equal(view().kind,'unknown');assert.equal(view().operation,'deposit');assert.equal(view().canRecover,true);
+  assert.equal(await ui.command(g,'recover',view().revision),true);assert.equal(view().kind,'unknown');
+  assert.equal((await b.readAccount(f.c,f.a)).balance,'5');
+  assert.ok(!JSON.stringify(events).includes(request.operationKey));
+  release();assert.equal((await settling).code,'applied');
+  assert.equal((await b.recoverCashMoveIntent(f.c,{...request,amount:'21'},()=>true)).code,'unknown');
+  assert.equal((await b.recoverCashMoveIntent(f.c,{...request,...f.z},()=>true)).code,'unknown');
+  assert.equal(await ui.command(g,'recover',view().revision),true);
+  assert.deepEqual(view(),{kind:'receipt',balance:null,payable:false,operation:'deposit',amount:'20',fee:'0',total:'20',account:'1',revision:3});
+  assert.equal(await ui.command(g,'refresh',view().revision),true);
+  assert.equal(view().balance,'25');
+  const first=ui.history();assert.equal(first.length,1);assert.equal(first[0].operation,'deposit');
+  assert.equal(await ui.selectReceipt(g,first[0].token),true);assert.equal(view().operation,'deposit');assert.equal(view().balance,null);
+  assert.equal((await b.settleCashMoveIntent(f.c,{...request,operationKey:'bank:cash:a2-withdraw',kind:'withdraw',amount:'4'},()=>true)).code,'applied');
+  assert.equal(await ui.command(g,'refresh',view().revision),true);
+  assert.equal(ui.history().length,2);
+  const withdrawal=ui.history().find(r=>r.operation==='withdraw');
+  assert.equal(await ui.selectReceipt(g,withdrawal.token),true);assert.equal(view().operation,'withdraw');assert.equal(view().amount,'4');
+  assert.equal(view().fee,'0');assert.equal(view().balance,null);assert.equal(view().payable,false);
+  assert.equal((await b.readAccount(f.c,f.a)).balance,'21');assert.equal(await readCash(f.c,f.a.owner,f.a.characterId),'69');
+});
+test('A2 simultaneous cash and transfer pending choices remain distinct, scoped and read-only',async t=>{
+  const {createFleecaUiBinding}=require('../packages/rp/economy/fleeca-ui-binding');
+  const f=await fixture(t),h=f.make();await b.prepareCashMoveIntents(f.c);await b.prepareTransferIntents(f.c);
+  const policy=f.config.getPolicy();
+  await applyCash(f.c,{...f.z,operationKey:'fixture:cash:bob',source:'fixture:credit',delta:'100'});
+  for(const p of [f.a,f.z]){
+    await b.openWithCard(f.c,policy,{...p,branchId:'fixture-branch',operationKey:'bank:open:'+p.owner,...b.quoteOpening(policy,'standard')});
+    await b.moveCash(f.c,{...p,operationKey:'bank:cash:'+p.owner,kind:'deposit',amount:'20'});
+  }
+  const cash={...f.a,accountNumber:'1',operationKey:'bank:cash:dual',kind:'withdraw',amount:'5',fee:'0',tariff:'standard',
+    openingOperationKey:'bank:open:alice',openingPolicyVersion:'fixture-v1',initialFee:'10',policyVersion:'fixture-cash',
+    entitlementProofId:'fixture-current',siteId:'fixture-branch',siteKind:'branch',maxAmount:'30',limitBasis:'single-operation'};
+  const lost={tx:async fn=>{await f.c.tx(fn);throw Error('lost reservation response');}};
+  assert.equal((await b.settleCashMoveIntent(lost,cash,()=>true)).code,'unknown');
+  const transfer={...f.a,senderAccountNumber:'1',recipientCharacterId:f.z.characterId,recipientAccountNumber:'2',
+    operationKey:'bank:transfer:dual',amount:'3',fee:'1'};
+  assert.equal((await b.reserveTransferIntent(f.c,transfer,()=>true)).code,'reserved');
+  const focus={},events=[],ui=createFleecaUiBinding({host:h,player:f.p,siteId:'fixture-branch',focusLease:focus,getFocusLease:()=>focus,
+    emit:(...a)=>events.push(a),uiAccepted:true});
+  const g=ui.open();assert.equal(await ui.ready(g),true);
+  const view=()=>JSON.parse(events.at(-1)[2]);
+  const choices=ui.pendingOperations();assert.deepEqual(choices.map(x=>x.operation),['withdraw','transfer']);
+  assert.equal(view().operation,'withdraw');assert.equal(ui.selectPending('0'.repeat(32),choices[1].token),false);
+  assert.equal(ui.selectPending(g,choices[1].token),true);assert.equal(view().operation,undefined);
+  assert.equal(await ui.command(g,'recover',view().revision),true);assert.equal(view().kind,'unknown');
+  assert.equal(ui.selectPending(g,choices[0].token),true);assert.equal(view().operation,'withdraw');
+  assert.equal(await ui.command(g,'recover',view().revision),true);assert.equal(view().kind,'unknown');
+  assert.equal((await b.readAccount(f.c,f.a)).balance,'20');
+  assert.ok(!JSON.stringify(events).includes(cash.operationKey));assert.ok(!JSON.stringify(events).includes(transfer.operationKey));
+});

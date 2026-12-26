@@ -100,11 +100,12 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
       stations:[{id:'fixture',point:{x:1,y:2,z:3,dimension:0},radius:4,offers:[{model:'sultan',pricePerTariffUnit:'21'}]}]};
     const electric=await owned(a.connection,'alice',alice.id,'fuel:energy-a');
     const contender=await owned(a.connection,'alice',alice.id,'fuel:energy-race');
-    function energyHost(connection,scope){
+    function energyHost(connection,scope,usage=false){
       const identity={owner:scope.owner,characterId:scope.characterId},generation={};
       return energy.createElectroHost({policy:energyPolicy,approvedDigest:energy.electroPolicyDigest(energyPolicy),nativeReadAccepted:true,
         garage:{observeDriver:()=>({identity,generation,vehicleId:scope.vehicleId,position:{x:1,y:2,z:3},dimension:0})},getIdentity:()=>identity,canCharge:()=>true,
-        observeEnergy:()=>({kind:'confirmed',revision:'fixture',unit:'fixture-energy',tariffUnit:'fixture-package',unitsPerTariffUnit:1000,capacityUnits:5000,remainingUnits:500}),
+        observeEnergy:()=>({kind:'confirmed',revision:usage?'fixture-used':'fixture',unit:'fixture-energy',tariffUnit:'fixture-package',unitsPerTariffUnit:1000,capacityUnits:5000,remainingUnits:usage?300:500}),
+        usageObservations:usage,verifyConsumption:()=>true,
         verifyEnergy:()=>true,db:connection,now:()=>100});
     }
     const e1=energyHost(a.connection,electric),e2=energyHost(b.connection,electric);
@@ -116,6 +117,16 @@ test('real PostgreSQL fuel: concurrent creation, burn, global operation collisio
     assert.equal((await f.initialize(a.connection,{...electric,capacityMl:5000,initialMl:0})).code,'conflict');
     assert.equal(await f.readFuel(b.connection,electric),null);
     assert.equal((await e2.estimate({},3000)).expectedCost,'63');
+    await Promise.all([energy.prepareElectroUsage(a.connection),energy.prepareElectroUsage(b.connection)]);
+    const u1=energyHost(a.connection,electric,true),u2=energyHost(b.connection,electric,true);
+    const uses=await Promise.all([u1.observeUsage({},'0'),u2.observeUsage({},'0')]);
+    assert.deepEqual(uses.map(x=>x.code).sort(),['recorded','stale']);
+    assert.equal((await u2.readUsage({})).state.remainingUnits,300);
+    assert.equal((await u2.estimate({},3000)).expectedCost,'63');
+    assert.equal((await e2.estimate({},3000)).code,'stale');
+    assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_vehicle_energy_usage')).rows[0].n,1);
+    await assert.rejects(a.connection.query('INSERT INTO regal_vehicle_energy_usage(vehicle_id,revision,previous_revision,native_revision,previous_units,remaining_units,consumed_units) VALUES($1,3,2,$2,300,200,100)',[electric.vehicleId,'fixture-gap']),/chain mismatch/i);
+
     assert.equal(await readCash(a.connection,electric.owner,electric.characterId),'80');
     assert.equal((await a.connection.query('SELECT count(*)::int AS n FROM regal_vehicle_energy_storage e JOIN regal_vehicle_fuel f ON f.vehicle_id=e.vehicle_id')).rows[0].n,0);
 

@@ -5,6 +5,10 @@ const {randomBytes}=require('crypto');
 const money=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(v)&&BigInt(v)<=9007199254740991n;
 const result=(kind,fields={},receipts=[])=>({view:{kind,balance:null,payable:false,...fields},receipts});
 const object=p=>p&&typeof p==='object';
+function cashMoveView(r){
+  if(!r||!['deposit','withdraw'].includes(r.kind)||!money(r.amount)||r.amount==='0'||r.fee!=='0'||!money(r.accountNumber))return null;
+  return {operation:r.kind,amount:r.amount,fee:r.fee,total:r.amount,account:r.accountNumber};
+}
 function createFleecaPresentation(host){
   if(!host||typeof host.openBank!=='function'||typeof host.invalidate!=='function')throw TypeError('Fleeca host required');
   const sessions=new WeakMap();
@@ -19,9 +23,10 @@ function createFleecaPresentation(host){
     s.account=r.account.accountNumber;
     const choices=[];
     for(const row of r.history.slice(0,25)){
-      if(row.kind!=='transfer-out'||!money(row.amount)||!money(row.fee)||typeof row.receiptKey!=='string')continue;
+      const cash=['deposit','withdraw'].includes(row.kind);
+      if((!cash&&row.kind!=='transfer-out')||cash&&row.fee!=='0'||!money(row.amount)||!money(row.fee)||typeof row.receiptKey!=='string')continue;
       const token=randomBytes(16).toString('hex');s.choices.set(token,{...row});
-      choices.push({token,amount:row.amount,recipient:row.counterpartyName});
+      choices.push(cash?{token,amount:row.amount,operation:row.kind}:{token,amount:row.amount,recipient:row.counterpartyName});
     }
     return result('unavailable',{balance:r.account.bankBalance},choices);
   }
@@ -31,8 +36,12 @@ function createFleecaPresentation(host){
     s.choices.clear();
     const r=await read(player,s.site);
     if(sessions.get(player)!==s||r.code!=='ready'||!r.account||r.account.accountNumber!==s.account||!Array.isArray(r.history))return result('unknown');
-    const row=r.history.find(x=>x.receiptKey===expected.receiptKey&&x.kind==='transfer-out'&&['amount','fee','counterpartyName','counterpartyAccountNumber','recordedAt','bankAfter'].every(k=>x[k]===expected[k]));
+    const row=r.history.find(x=>x.receiptKey===expected.receiptKey&&x.kind===expected.kind&&['amount','fee','counterpartyName','counterpartyAccountNumber','recordedAt','bankAfter'].every(k=>x[k]===expected[k]));
     if(!row||!money(row.amount)||!money(row.fee)||BigInt(row.amount)+BigInt(row.fee)>9007199254740991n)return result('unknown');
+    if(['deposit','withdraw'].includes(row.kind)){
+      const view=cashMoveView({...row,accountNumber:s.account});
+      return view?result('receipt',view):result('unknown');
+    }
     return result('receipt',{amount:row.amount,fee:row.fee,total:(BigInt(row.amount)+BigInt(row.fee)).toString(),
       recipient:row.counterpartyName,account:row.counterpartyAccountNumber});
   }
@@ -40,4 +49,4 @@ function createFleecaPresentation(host){
   function account(player){const s=sessions.get(player);return s&&s.account||null;}
   return Object.freeze({open,receipt,invalidate,account});
 }
-module.exports={createFleecaPresentation};
+module.exports={createFleecaPresentation,cashMoveView};
