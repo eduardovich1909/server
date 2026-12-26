@@ -264,7 +264,7 @@ if(testUrl) {
       if(profile) {
         const reports=qa.createReports();
         qa.install(mp,{...profile,getContext:selectedContext,reports});
-        qa.marker(reports);
+        qa.marker(reports,qa.createMarkerStatus(mp,profile));
       }
     }
     if(inventoryEnabled) {

@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "project": "REGAL RP",
+  "locale": "ru-RU",
+  "releases": [
+    {
+      "pr": 143,
+      "mainSha": "fe07f6c16407a2d3c7c95d345f940aabaf306269",
+      "prSha": "9a1a0d36720acfa0ce73c9d03ba0c586ce1e12b1",
+      "mergedAt": "2026-12-26T07:01:23Z",
+      "title": "F3 для пробной доставки и исправления взаимодействия E",
+      "changes": [
+        "Подключён каталог F3 к существующей пробной доставке при её подтверждённой доступности. GPS использует только подтверждённую сервером точку.",
+        "Клиентские проверки жизни персонажа исправлены для доставки, склада, строительства, автошколы и автосалона.",
+        "Полная профессия доставки и другие закрытые режимы не включены. Для них ещё нужны проверенные площадки, маршруты и условия."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "9a1a0d36720acfa0ce73c9d03ba0c586ce1e12b1",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": null,
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "fe07f6c16407a2d3c7c95d345f940aabaf306269",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "51912705408",
+            "browser": "51912705455"
+          }
+        },
+        "localTests": {
+          "passed": 850,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
+      "pr": 142,
+      "mainSha": "47dbfc46b7ac73c6ad2153c6c73ab16477529212",
+      "prSha": "aa9675b6f49494c43351096d2d0e4ea3b24e2858",
+      "mergedAt": "2026-12-26T06:38:41Z",
+      "title": "Удалена игровая команда помощи",
+      "changes": [
+        "Команда /help и устаревшие подсказки удалены из текущей игровой сборки.",
+        "Штатные игровые точки входа сохранены; временное чтение личных автомобилей остаётся до живой проверки телефона."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "aa9675b6f49494c43351096d2d0e4ea3b24e2858",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": null,
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "47dbfc46b7ac73c6ad2153c6c73ab16477529212",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": null,
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 837,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
+      "pr": 141,
+      "mainSha": "6c1b95b00378b0ff7b0b5532e8373dc84fa0d5e8",
+      "prSha": "9323b8174a5225d24dfa1265bb362e76f6cd11d8",
+      "mergedAt": "2026-12-26T06:10:50Z",
+      "title": "Исправления наличных, телефона, рюкзака и создания персонажа",
+      "changes": [
+        "Исправлена клиентская проверка жизни персонажа для HUD наличных и телефона. Баланс остаётся только чтением подтверждённых данных.",
+        "Уточнены нативные проверки отображения рюкзака и владения его визуальным состоянием.",
+        "Редактор внешности оставлен при создании персонажа, инвентарь открывается клавишей I. Уточнена работа камеры без принудительного отключения чужих камер."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "9323b8174a5225d24dfa1265bb362e76f6cd11d8",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": null,
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "6c1b95b00378b0ff7b0b5532e8373dc84fa0d5e8",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": null,
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 837,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    }
+  ]
+}

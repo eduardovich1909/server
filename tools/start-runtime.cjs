@@ -3,14 +3,19 @@
 const { spawn } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
+const {randomBytes}=require('node:crypto');
 const { readTarget, binaryName } = require('./check-runtime.cjs');
 
 const target = readTarget(process.argv.slice(2), 'start-runtime.cjs');
 if (!target.root) {
   process.exitCode = target.status;
 } else {
+  const env={...target.env};
+  // Only the just-verified QA stage can produce these wrapper facts. No
+  // inherited metadata, no proof of binary provenance or actual game startup.
+  if(target.qaProof)Object.assign(env,{REGAL_QA_BUILD_SHA:target.qaProof.commit,REGAL_QA_RESOURCE_DIGEST:target.qaProof.resourcesSha256,REGAL_QA_BOOT_ID:randomBytes(16).toString('hex')});
   const child = spawn(path.join(target.root, binaryName()), [], {
-    cwd: target.root, env: target.env, shell: false, stdio: 'inherit'
+    cwd: target.root, env, shell: false, stdio: 'inherit'
   });
   const forward = signal => {
     if (child.exitCode === null && child.signalCode === null) {
