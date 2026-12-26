@@ -453,3 +453,55 @@ must schedule `pulse()` (including the 15-second ready deadline) and call
 server event using native doubles and PGlite paid-account fixture, including
 closure and unchanged ledger. Actual verified site/NPC/time/focus provider,
 client E/CEF owner, release gating and GTA acceptance remain prerequisites.
+
+### Closed NPC availability observation
+`fleeca-availability.js::install(mp, options)` uses the same explicit
+private authenticated non-QA read profile and actual selected identity,
+native player/ped pools, verified branch NPC registry, nonoverlapping
+locations, and injected audited game-clock provider as the read bridge.
+The separate injected `now()` is a monotonic technical clock, not game
+time. No clock, location, NPC, SQL, remote request, E key, timer, or boot
+configuration is created. The trusted owning server loop discovers eligible
+actors through `sample(player)` and may recheck only its tracked actors
+with `pulse()`. `dispose()` retires observations and event handlers.
+It sends only its own player's `regal:fleeca:availability` JSON
+`{version:1,available,generation,sequence,ttlMs}`. The generation is a
+display observation number, not an access lease, operation key or proof of
+admission. Sequence increases for every emitted frame; positive TTL 1500 ms
+and heartbeat no more frequent than 500 ms. A fresh observation with the
+same current scope keeps its generation; identity/NPC/site replacement,
+closure, loss or elapsed TTL retires it with `available:false,ttlMs:0`
+before any new generation. Trusted explicit
+`invalidate(player,generation)` only retires that generation. Native
+death, vehicle transition, spawn, quit, clock errors and disposal revoke
+tracked observations; transport failure or missed frames must expire on the
+client. At most 64 positive observations; counters are weak and survive
+same-event-bus reinstall. The client must reject stale sequence, expire
+freshness locally, and discard on native/selection loss. An availability
+frame is only a prompt hint: a delayed frame may briefly be stale, and
+actual E admission always independently rechecks the current server scope.
+No payment, card authority, or actual server clock/native acceptance is
+claimed. Lightweight native doubles: `node --test test/fleeca-availability.test.cjs`.
+
+The uninstalled client half, `client_packages/regal/fleeca/availability-client.js`,
+creates `createFleecaAvailabilityReceiver(mp,{clientUiAccepted:true,getSelectedGeneration,now})`.
+A future external native dispatcher calls `receive(localPlayer,selectedGeneration,raw)`
+with its own current local references, not identifiers taken from the wire,
+and passes the receiver's `getAvailability` directly to the existing
+private Fleeca client owner. The receiver has no global event/key
+registration; its owner calls `pulse()`, exact
+`invalidate(player,selection,proof)` on observed lifecycle loss and
+`dispose()` at connection teardown. The returned proof is a frozen empty
+local object stable only during a current observation, not a server token.
+Strict generation/sequence, fixed TTL and exact native player/auth scope
+are checked on receipt and lookup. Expiry, clock rollback, pause, vehicle,
+death, selection/scope replacement, unavailable or explicit revocation
+retire the generation; later heartbeats of that generation cannot revive
+it. This is deliberately conservative: after a local-only pause/TTL loss,
+a new server observation generation (e.g. leave/re-enter branch) is needed.
+A previously unseen delayed frame cannot establish its original auth
+scope or sender provenance: it remains only a prompt hint, never an
+admission proof. Actual E is still uninstalled and must independently
+obtain a fresh server admission. Test:
+`node --test test/fleeca-availability-client.test.cjs` (native doubles,
+including the actual closed client owner, no GTA).

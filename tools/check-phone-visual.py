@@ -132,6 +132,19 @@ with sync_playwright() as pw:
         draw('contactsError');assert p.locator('#contact-notice-title').inner_text()=='Не удалось загрузить';shot('contacts-error')
         draw('contactUnavailable');assert p.locator('#contact-notice-title').inner_text()=='Не удалось изменить список';shot('contacts-unavailable')
         draw('contacts',contacts=[names[0]],remainingMs=8000);assert p.locator('#contacts-list .contact-name').all_inner_texts()==[names[0]];shot('contacts-refreshed')
+        # Isolated presentation fixture, not a reachable Settings route nor an accepted storage provider.
+        draw('home');assert p.locator('#settings-app').is_hidden();assert p.get_by_role('button',name='Настройки — недоступно',exact=True).is_disabled()
+        draw('loading');p.evaluate("document.getElementById('garage').hidden=true")
+        sent_count=p.evaluate('sent.length')
+        p.evaluate("window.settingsLease={};window.settingsCurrent=true;window.settingsView=regalPhoneSettingsView.createSettingsView({accepted:true,current:l=>settingsCurrent&&l===settingsLease,document,lease:settingsLease})")
+        def settings_fixture(seq,kind,**extra):
+            assert p.evaluate("d=>settingsView.present(settingsLease,JSON.stringify(d))",{'seq':seq,'kind':kind,**extra})
+        settings_fixture(1,'ready',brightness=75);fit();bounds('.settings-brightness',x+30*scale,y+116*scale,354*scale,182*scale);assert p.locator('#settings-value').inner_text()=='75%'
+        assert p.locator('#settings-back').is_disabled();assert p.locator('#settings-ready-thumb').is_visible();assert p.locator('#settings-pending-thumb').is_hidden();shot('settings-ready')
+        settings_fixture(2,'pending',brightness=75);assert p.locator('#settings-status').inner_text()=='Сохранение…';assert p.locator('#settings-pending-thumb').is_visible();shot('settings-pending')
+        settings_fixture(3,'unknown');assert p.locator('#settings-value').inner_text()=='—';assert p.locator('#settings-fill').is_hidden();assert p.locator('#settings-ready-thumb').is_hidden();assert p.locator('#settings-pending-thumb').is_hidden();shot('settings-unknown')
+        assert p.evaluate('sent.length')==sent_count and p.locator('#screen').evaluate('e=>getComputedStyle(e).filter')=='none'
+        p.evaluate('settingsCurrent=false;settingsView.pulse(settingsLease)');assert p.locator('#settings-app').is_hidden()
         p.evaluate("g=>handlers['regal:phoneUI:hide'](g)",GEN);assert p.locator('#phone').is_hidden();assert not errors,errors;p.close()
     br.close()
 print('phone matrix OK:',OUT)

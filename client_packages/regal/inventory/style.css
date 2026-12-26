@@ -217,3 +217,8 @@ footer{justify-content:flex-start;gap:8px;align-items:baseline;border-top:1px so
 #parcel-route{flex-shrink:0;height:52px;background:#e7ff39;color:#101116;border-radius:9px;font-size:17px;font-weight:700;margin-top:auto}
 #parcel-route:disabled{opacity:.45;cursor:default}
 body.parcel-open{background:transparent}
+
+/* Read-only Nearby cells retain the approved B grid, without action hover. */
+.has-ground .preview-slot{cursor:default}
+.has-ground .preview-slot:hover{background:#0d0e14a6;border-color:#ffffff2e}
+.has-ground .preview-slot.used:hover{background:#2b1d28bf;border-color:#ad4059}

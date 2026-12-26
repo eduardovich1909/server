@@ -24,3 +24,22 @@
 .weather-time-card p{top:15px;font-size:13px;color:#a3a4ae;font-weight:500}
 .weather-time-card strong{top:41px;font-size:32px;font-weight:600}
 .weather-time-card span{top:83px;font-size:15px;color:#a3a4ae}
+
+/* Settings B, inert render-only surface. Figma 1:37/69/101. */
+.settings-brightness{position:absolute;left:18px;top:104px;width:354px;height:182px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.settings-label{position:absolute;left:13px;top:14px;font-size:14px;font-weight:500}
+#settings-value{position:absolute;right:13px;top:13px;font-size:27px;font-weight:600}
+#settings-track{position:absolute;left:13px;top:65px;width:320px;height:6px;border-radius:3px;background:var(--line);--settings-fill:0%}
+#settings-fill{position:absolute;left:0;top:0;width:var(--settings-fill);height:6px;border-radius:3px;background:var(--accent)}
+#settings-track[data-status=pending] #settings-fill{background:#777a83}
+#settings-track img{position:absolute;left:var(--settings-fill);top:-6px;transform:translateX(-9px)}
+.settings-min,.settings-max{position:absolute;top:84px;font-size:13px;color:#a3a4ae}
+.settings-min{left:13px}.settings-max{right:19px}
+#settings-status,#settings-detail{position:absolute;left:13px;width:326px;color:#a3a4ae}
+#settings-status{top:112px;font-size:14px;font-weight:500}
+#settings-detail{top:133px;font-size:12px}
+#settings-status[data-status=unknown]{color:var(--text)}
+.settings-other-title{position:absolute;left:18px;top:310px;font-size:15px;font-weight:600}
+.settings-other{position:absolute;left:18px;top:340px;width:354px;height:184px;border:1px solid var(--line);border-radius:13px;background:var(--panel);padding:0 13px}
+.settings-other>div{display:flex;justify-content:space-between;align-items:center;height:44px;border-bottom:1px solid var(--line);font-size:14px;color:#a3a4ae;font-weight:500}
+.settings-other>div:last-child{border-bottom:0}.settings-other>div span:last-child{font-size:13px;font-weight:400}

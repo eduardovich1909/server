@@ -1,19 +1,22 @@
 'use strict';
 const {createBackpackClientProbe}=require('./backpack-client-probe');
+const previewWire=require('./inventory/ground-preview-wire');
 module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>false,now=Date.now,delivery=null,backpackVisual=null) {
   const ns='regal:inventory:', ui='regal:inventoryUI:';
   let browser=null, ready=false, ownsCursor=false, seq=0, pending=null, timer=null, loadTimer=null, buffered=null;
-  let selectedGeneration=null,pendingProbe=null,pendingVisual=null;
+  let selectedGeneration=null,selectedCharacter=null,previewCharacter=null,pendingProbe=null,pendingVisual=null;
   const backpackProbe=createBackpackClientProbe(mp,{getSelected:()=>selectedGeneration,now});
   mp.events.add('regal:characters:state',raw=>{
     try{const state=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null,id=state?.characterId;
       selectedGeneration=state?.status==='selected'&&typeof id==='string'&&/^[1-9][0-9]{0,9}$/.test(id)&&!/\s/.test(id)&&Number(id)<=2147483647?{}:null;
-    }catch(_){selectedGeneration=null;}
+      selectedCharacter=selectedGeneration?id:null;
+    }catch(_){selectedGeneration=null;selectedCharacter=null;}
+    if(groundPreview&&browser&&(!selectedCharacter||selectedCharacter!==previewCharacter))close();
   });
   let parcels=new Set(), parcelPending=null, expectedParcels=undefined, lastRead=-Infinity;
   let snapshotReady=false, retryAt=null, retryRemaining=0;
   const parcelId=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
-  let groundEnabled=false, ground=null, queued=null, lastGround=-Infinity;
+  let groundEnabled=false, groundPreview=false, ground=null, queued=null, lastGround=-Infinity;
   function cancel(){if(timer!==null)clearTimeout(timer); timer=null;}
   function cancelLoad(){if(loadTimer!==null)clearTimeout(loadTimer);loadTimer=null;}
   function deliver(raw){
@@ -23,7 +26,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
   function close() {
     cancel();cancelLoad();if(queued!==null)clearTimeout(queued);queued=null;lastGround=-Infinity;const old=browser;browser=null;ready=false;pending=null;pendingProbe=null;pendingVisual=null;buffered=null;
     parcels.clear();parcelPending=null;expectedParcels=undefined;lastRead=-Infinity;snapshotReady=false;retryAt=null;retryRemaining=0;delivery?.watchInventory?.(null);
-    const notify=groundEnabled;groundEnabled=false;ground=null;
+    const notify=groundEnabled||groundPreview;groundEnabled=false;groundPreview=false;previewCharacter=null;ground=null;
     try { if(notify)mp.events.callRemote(ns+'close'); } catch (_) { /* Disconnected. */ }
     try { if(old) old.destroy(); } finally { focusMenu('inventory',false);
       if(ownsCursor) mp.gui.cursor.show(false,false);
@@ -36,6 +39,10 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     // The operation may have committed even if the reply was lost. Never
     // repeat it. At most two fresh, correlated read-only requests recover.
     retryAt=retryRemaining>0?now()+(retryRemaining===2?1000:2000):null;
+    if(groundPreview){
+      let error;try{error=JSON.parse(raw);}catch(_){}
+      raw=JSON.stringify({...error,status:'error',ground:previewWire.unavailable});
+    }
     deliver(raw);
   }
   function transmit(action,args){
@@ -142,9 +149,11 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
       lastOpen=t;mp.events.callRemote(ns+'requestOpen');
     } catch(_) { /* A missing focus API or disconnected client must not open another menu. */ }
   });
-  mp.events.add(ns+'open',enabled=>{
+  mp.events.add(ns+'open',(...args)=>{
     if(browser || isMenuOpen() || mp.gui.cursor.visible) return;
-    groundEnabled=enabled===true;
+    groundEnabled=args.length===1&&args[0]===true;
+    groundPreview=args.length===1&&args[0]==='preview';
+    previewCharacter=groundPreview?selectedCharacter:null;
     try {
       focusMenu('inventory',true);
       browser=mp.browsers.new('http://package/regal/inventory/index.html');
@@ -174,12 +183,18 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     if(!msg || !pending || msg.requestId!==pending || !['ready','error'].includes(msg.status))return;
     const visual=msg.backpackVisual;
     if(Object.prototype.hasOwnProperty.call(msg,'backpackVisual')){delete msg.backpackVisual;raw=JSON.stringify(msg);}
+    // Capability is latched at the native open, not inferred from CEF data.
+    // A preview frame cannot grant a transfer handle or reveal wrong-mode
+    // raw rows, and missing/malformed reads remain explicitly unavailable.
+    if(groundPreview){msg.ground=previewWire.validate(msg.ground)||previewWire.unavailable;raw=JSON.stringify(msg);}
+    else if(!groundEnabled&&Object.prototype.hasOwnProperty.call(msg,'ground')){delete msg.ground;raw=JSON.stringify(msg);}
+    else if(groundEnabled&&msg.ground?.mode!==undefined){msg.ground={status:'unavailable'};raw=JSON.stringify(msg);}
     if(msg.status==='error'){failure(pending,raw);return;}
     if(!Array.isArray(msg.items)||msg.items.length>100)return;
     snapshotReady=true;retryAt=null;retryRemaining=0;
     parcels=new Set(msg.items.filter(i=>i?.item==='delivery_parcel'&&i.quantity===1&&parcelId(i.parcelJobId)).map(i=>i.parcelJobId));
     ground=null;
-    if(groundEnabled && msg.status==='ready' && revision(msg.version) && msg.ground?.status==='ready' &&
+    if(groundEnabled && msg.ground?.mode===undefined && msg.status==='ready' && revision(msg.version) && msg.ground?.status==='ready' &&
       Array.isArray(msg.ground.items) && msg.ground.items.length<=30 && msg.ground.items.every(item=>dropId(item?.dropId))){
       const ids=new Set(msg.ground.items.map(item=>item.dropId));
       if(ids.size===msg.ground.items.length)ground={version:msg.version,ids};
@@ -191,6 +206,7 @@ module.exports = function installInventory(mp,focusMenu=()=>{},isMenuOpen=()=>fa
     backpackProbe.observe(pendingProbe,msg);pendingProbe=null;
     cancel();pending=null;deliver(raw);refreshParcels();
   });
-  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;pendingProbe=null;pendingVisual=null;close();});
+  for (const event of ['regal:auth:open','regal:characters:open','regal:appearance:open']) mp.events.add(event,()=>{selectedGeneration=null;selectedCharacter=null;pendingProbe=null;pendingVisual=null;close();});
+  for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{if(groundPreview&&browser&&(!p||p===mp.players?.local))close();});
   mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
 };

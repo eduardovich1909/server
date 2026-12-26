@@ -31,6 +31,8 @@
   const groundPanel=get('ground-panel'),groundGrid=get('ground-slots'),groundCount=get('ground-count');
   const groundName=get('ground-name'),pickGround=get('pick-ground'),dropGround=get('drop-ground');
   const ground='ground',groundSize=30;
+  const previewUnavailable=Object.freeze({mode:'preview',status:'unavailable'});
+  let previewLatched=false;
   const personal='personal',bag='backpack',bagKey='field_backpack',bagSize=30;
   const namespace='http://www.w3.org/2000/svg', icons=new Set(['water','bandage','toolkit',bagKey]);
   const size=100, columns=5;
@@ -82,9 +84,17 @@
     stowReason.hidden=!reason;stowReason.textContent=reason;
   }
   function renderGround(){
-    const visible=!!current?.groundRows;
+    const preview=previewLatched?(current?.groundPreview||previewUnavailable):null;
+    const visible=!!preview||!!current?.groundRows;
     groundPanel.hidden=!visible;
     document.body?.classList?.toggle('has-ground',visible);
+    if(preview){
+      const confirmed=preview.status==='ready';
+      groundCount.textContent=(confirmed?preview.items.length:'—')+' / '+groundSize;
+      groundName.textContent=!confirmed?'Окружение недоступно':preview.items.length?'Только просмотр':'Рядом ничего нет';
+      pickGround.hidden=true;pickGround.disabled=true;dropGround.hidden=true;dropGround.disabled=true;
+      groundGrid.setAttribute('aria-busy',String(pending));return;
+    }
     groundCount.textContent=visible?current.groundRows.length+' / '+groundSize:'';
     const item=visible?current.groundRows.find(row=>row.dropId===selectedDrop):null;
     groundName.textContent=item?item.label+' ×'+item.quantity:visible && !current.groundRows.length?'Рядом ничего нет':'';
@@ -100,7 +110,7 @@
     renderGround();
   }
   function groundMove(action,slot,id){
-    if(!current?.groundRows || pending || !Number.isInteger(slot) || slot<1 || slot>size)return;
+    if(previewLatched || !current?.groundRows || pending || !Number.isInteger(slot) || slot<1 || slot>size)return;
     if(action==='groundPick'){
       if(!targetAvailable(personal,slot) || !current.groundRows.some(row=>row.dropId===id))return;
     }else if(!current.slots.has(slot)||isParcel(current.slots.get(slot)))return;
@@ -114,7 +124,7 @@
   function message(text,retryable){
     hideParcel();current=null;pending=false;source=null;drag=null;cells=[];drinkFocus=false;drinkRequested=false;
     bagCells=[];wearSlot=null;bagAction=null;bagGrid.replaceChildren();bagGrid.setAttribute('aria-busy','false');
-    groundCells=[];selectedDrop=null;dropSlot=null;groundAction=null;groundGrid.replaceChildren();
+    groundCells=previewLatched?Array.from({length:groundSize},()=>previewCell(null,false)):[];selectedDrop=null;dropSlot=null;groundAction=null;groundGrid.replaceChildren(...groundCells);
     grid.replaceChildren();grid.hidden=true;grid.setAttribute('aria-busy','false');
     count.textContent='—';report(text);retry.hidden=!retryable;detail(null);
   }
@@ -252,7 +262,7 @@
     return slots;
   }
   function readGround(m,versioned){
-    if(!versioned || m?.status!=='ready' || !Array.isArray(m.items) || m.items.length>groundSize)return null;
+    if(previewLatched || !versioned || m?.mode!==undefined || m?.status!=='ready' || !Array.isArray(m.items) || m.items.length>groundSize)return null;
     const ids=new Set();
     for(const row of m.items){
       const id=row?.dropId;
@@ -262,6 +272,15 @@
       ids.add(id);
     }
     return m.items;
+  }
+  function previewCell(row,confirmed){
+    // Static visual cells: no focus/action handlers, no draggable payload or
+    // transfer identifier. Unknown placeholders are not labelled empty.
+    const cell=document.createElement('div');cell.className=row?'slot used preview-slot':'slot preview-slot';
+    cell.draggable=false;cell.tabIndex=-1;
+    cell.setAttribute('aria-label',!confirmed?'Окружение, данные недоступны':row?row.label+', '+row.quantity:'Окружение, пусто');
+    if(row){cell.setAttribute('role','img');cell.setAttribute('title',row.label+' ×'+row.quantity);cell.append(icon(row),span('qty','×'+row.quantity));}
+    return cell;
   }
   function groundCell(n,row){
     const cell=document.createElement('button');
@@ -290,19 +309,20 @@
   function updateGrid(grid,old,container,length){
     const sameLength=length===old.length,next=[];
     for(let i=0;i<length;i++){
-      const n=i+1,row=container===ground?current.groundRows[i]:itemsIn(container).get(n);
-      const mode=container===ground?'ground':slotMode(container,row);
+      const preview=container===ground?current.groundPreview:null;
+      const n=i+1,row=container===ground?(preview?preview.items?.[i]:current.groundRows[i]):itemsIn(container).get(n);
+      const mode=preview?(preview.status==='ready'?'preview':'preview-unavailable'):container===ground?'ground':slotMode(container,row);
       // The key describes the rendered item and handlers, not the snapshot revision.
       // Drag callbacks read the current revision when the player starts the action.
       const key=row?JSON.stringify([mode,row.label,row.quantity,row.item,row.dropId,row.parcelJobId]):mode;
       const previous=old[i];
       let cell=previous;
       if(!sameLength || renderKeys.get(previous)!==key){
-        cell=container===ground?groundCell(n,row):makeCell(n,container,row,mode);
+        cell=preview?previewCell(row,preview.status==='ready'):container===ground?groundCell(n,row):makeCell(n,container,row,mode);
         renderKeys.set(cell,key);
         if(sameLength)grid.replaceChild(cell,previous);
       }else cell.classList.remove('drop-target');
-      if(container===ground && row)cell.setAttribute('aria-pressed',String(row.dropId===selectedDrop));
+      if(container===ground && row&&!preview)cell.setAttribute('aria-pressed',String(row.dropId===selectedDrop));
       next.push(cell);
     }
     if(!sameLength)grid.replaceChildren(...next);
@@ -310,6 +330,7 @@
   }
   function state(raw){
     let m;try{m=JSON.parse(raw);}catch{error();return;}
+    if(m?.ground?.mode==='preview')previewLatched=true;
     const slots=readSlots(m?.items,size);
     if(m?.status!=='ready' || !slots){error();return;}
     const parcelRemoved=!!openParcel&&!Array.from(slots.values()).some(i=>i.parcelJobId===openParcel);
@@ -326,9 +347,10 @@
     const bagSlots=readSlots(m.backpack?.items,bagSize);
     const canBackpack=m.canBackpack===true && versioned && bagSlots!==null &&
       typeof m.backpack.equipped==='boolean' && (m.backpack.equipped || !bagSlots.size);
+    const groundPreview=previewLatched?(window.RegalGroundPreviewWire?.validate(m.ground)||previewUnavailable):null;
     const groundRows=readGround(m.ground,versioned);
     if(!groundRows?.some(row=>row.dropId===selectedDrop))selectedDrop=groundRows?.[0]?.dropId??null;
-    current={groundRows,version:m.version,slots,writable:m.canMove===true && versioned,canBackpack,
+    current={groundRows,groundPreview,version:m.version,slots,writable:m.canMove===true && versioned,canBackpack,
       bagSlots:canBackpack?bagSlots:new Map(),equipped:canBackpack && m.backpack.equipped,
       claimAvailable:canBackpack && m.backpack.claimAvailable===true,
       canDrink:m.canDrink===true && versioned && thirst!==null,thirst};
@@ -337,7 +359,7 @@
     if(openParcel)parcelRoute.disabled=parcelWaiting||!parcelConfirmed;
     cells=updateGrid(grid,cells,personal,size);
     bagCells=updateGrid(bagGrid,bagCells,bag,current.equipped?bagSize:0);
-    groundCells=updateGrid(groundGrid,groundCells,ground,groundRows?groundSize:0);
+    groundCells=updateGrid(groundGrid,groundCells,ground,groundRows||groundPreview?groundSize:0);
     bagGrid.setAttribute('aria-busy','false');
     grid.hidden=false;grid.setAttribute('aria-busy','false');retry.hidden=true;count.textContent=slots.size+' / '+size;
     const notes={stale:'Инвентарь изменился. Выберите ячейку заново.',occupied:'Ячейка уже занята.',empty:'Исходная ячейка пуста.',invalid:'Неверное перемещение.',denied:'Перемещение недоступно.',full:'Жажда уже утолена.',not_water:'В этой ячейке нет воды.',unavailable:previousBagAction?'Действие с рюкзаком недоступно.':'Сейчас нельзя выпить воду.',
@@ -370,15 +392,19 @@
       else cells[(previousDrinkSlot??focusSlot)-1]?.focus();
     }
   }
+  function suspendPreview(){
+    if(previewLatched&&current){current.groundPreview=previewUnavailable;groundCells=updateGrid(groundGrid,groundCells,ground,groundSize);}
+  }
   function refreshing(){
     if(!current||pending)return;
-    clearSource();drag=null;pending=true;parcelButton.disabled=true;parcelRoute.disabled=true;renderDrink();renderBag();renderGround();
+    clearSource();drag=null;pending=true;parcelButton.disabled=true;parcelRoute.disabled=true;
+    suspendPreview();renderDrink();renderBag();renderGround();
     grid.setAttribute('aria-busy','true');if(current.equipped)bagGrid.setAttribute('aria-busy','true');
   }
   function submit(action,args,button=null,slot=null){
     if(!bridge || !current || pending)return;
     if(['bagMove','wear','stow','claimBag'].includes(action))bagAction={button,slot};
-    clearSource();pending=true;parcelButton.disabled=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
+    clearSource();pending=true;parcelButton.disabled=true;suspendPreview();renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
     if(current.equipped)bagGrid.setAttribute('aria-busy','true');
     report();
     try{bridge.trigger(ui+action,...args);}catch(_){error();}
@@ -414,7 +440,7 @@
   drinkButton.addEventListener('click',()=>{
     if(!bridge || !current?.canDrink || pending || current.thirst===100 || current.slots.get(drinkSlot)?.item!=='water')return;
     drinkFocus=document.activeElement===drinkButton;drinkRequested=true;
-    clearSource();pending=true;parcelButton.disabled=true;renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
+    clearSource();pending=true;parcelButton.disabled=true;suspendPreview();renderDrink();renderBag();renderGround();grid.setAttribute('aria-busy','true');
     report();
     try{bridge.trigger(ui+'drink',current.version,drinkSlot);}catch(_){error();}
   });

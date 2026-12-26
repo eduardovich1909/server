@@ -49,14 +49,18 @@ async function forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround)
   }
   return byMode.get(mode);
 }
-function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, allowMove=false, allowDrink=false, allowBackpack=false, allowGround=false, onThirst=()=>{}, onBackpack=()=>{},
+function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, canGroundPreview=()=>false, allowMove=false, allowDrink=false, allowBackpack=false, allowGround=false, allowGroundPreview=false, onThirst=()=>{}, onBackpack=()=>{},
   getInventory = () => forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround),
   getGround = () => require('./ground').forStore(getStore), now = Date.now, onNotSelected = () => {}}) {
+  if(allowGroundPreview===true&&(allowGround||typeof getIdentity!=='function'||typeof canGroundPreview!=='function'||typeof getStore!=='function'||
+    typeof mp?.players?.exists!=='function'||typeof mp.players.at!=='function'))
+    throw TypeError('Invalid ground preview profile');
   const sessions = new Map();
   function valid(player) {
-    const c = getContext(player);
-    return c && typeof c.owner === 'string' && c.owner.length > 0 &&
-      typeof c.characterId === 'string' && /^[1-9][0-9]{0,9}$/.test(c.characterId) ? c : null;
+    try{const c = getContext(player);
+      return c && typeof c.owner === 'string' && c.owner.length > 0 &&
+        typeof c.characterId === 'string' && /^[1-9][0-9]{0,9}$/.test(c.characterId) ? c : null;
+    }catch(_){return null;}
   }
   function identityFor(player,c){
     if(typeof getIdentity!=='function')return null; // legacy ordinary callers
@@ -65,14 +69,26 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, all
   function groundPermitted(player,c){
     try{return allowGround&&typeof canGround==='function'&&canGround(player,c)===true;}catch(_){return false;}
   }
+  function exactPreviewPlayer(player,id){
+    try{
+      if(!player||!Number.isSafeInteger(id)||id<0||player.id!==id||mp.players.at(id)!==player)return false;
+      let exists=false;try{exists=mp.players.exists(player)===true;}catch(_){}
+      return (exists||mp.players.exists(id)===true)&&player.id===id&&mp.players.at(id)===player;
+    }catch(_){return false;}
+  }
+  function previewPermitted(player,c){
+    try{return allowGroundPreview===true&&!allowGround&&canGroundPreview(player,c)===true;}catch(_){return false;}
+  }
   function open(player) {
     const c=valid(player); if (!c) { onNotSelected(player); return; }
-    const identity=identityFor(player,c);if(typeof getIdentity==='function'&&!identity)return;
+    const owner=c.owner,id=c.characterId,identity=identityFor(player,c);if(typeof getIdentity==='function'&&!identity)return;
+    let nativeId;if(allowGroundPreview===true){try{nativeId=player.id;}catch(_){return;}if(!exactPreviewPlayer(player,nativeId))return;}
     const prev=sessions.get(player);
     if(prev && prev.owner===c.owner && prev.characterId===c.characterId&&prev.identity===identity && (prev.busy || now()-prev.opened < 700)) return;
-    const groundOpen=groundPermitted(player,c);
-    sessions.set(player,{owner:c.owner, characterId:c.characterId,identity,groundOpen,groundRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
-    player.call(NS+'open',groundOpen?[true]:[]);
+    const groundOpen=groundPermitted(player,c),previewOpen=!groundOpen&&previewPermitted(player,c);
+    if(allowGroundPreview===true){const latest=valid(player);if(!latest||latest.owner!==owner||latest.characterId!==id||identityFor(player,latest)!==identity||!exactPreviewPlayer(player,nativeId))return;}
+    sessions.set(player,{owner:allowGroundPreview===true?owner:c.owner, characterId:allowGroundPreview===true?id:c.characterId,identity,nativeId,groundOpen,groundRevoked:false,previewOpen,previewRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
+    player.call(NS+'open',groundOpen?[true]:previewOpen?['preview']:[]);
   }
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
   async function handle(action,player,args) {
@@ -95,19 +111,57 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, all
     const current=() => {
       const c=valid(player);
       return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId&&
-        (typeof getIdentity!=='function'||identityFor(player,c)===s.identity);
+        (typeof getIdentity!=='function'||identityFor(player,c)===s.identity)&&(!s.previewOpen||exactPreviewPlayer(player,s.nativeId));
     };
     function groundCurrent(){
       if(!s?.groundOpen||s.groundRevoked)return false;
       if(!current()||!groundPermitted(player,valid(player))||!current()){s.groundRevoked=true;return false;}
       return true;
     }
+    function previewCurrent(){
+      if(!s?.previewOpen||s.previewRevoked)return false;
+      if(!current()||!previewPermitted(player,valid(player))||!current()){s.previewRevoked=true;return false;}
+      return true;
+    }
+    let previewPoint=null;
+    const samePoint=(a,b)=>!!a&&!!b&&a.dimension===b.dimension&&a.x===b.x&&a.y===b.y&&a.z===b.z;
+    function previewOrigin(){
+      const p=previewCurrent()?require('./world-proximity').interactionOrigin(player):null;
+      return p&&previewCurrent()?p:null;
+    }
+    async function addPreview(extra){
+      if(!s.previewOpen)return;
+      extra.ground={mode:'preview',status:'unavailable'};
+      let observed=null;
+      const sample=()=>{
+        observed=previewOrigin();return observed;
+      };
+      if(!sample())return;
+      try{
+        // Only existing store connection and SELECT-only projection. Never
+        // use the transfer adapter or prepare migration 45 from preview.
+        const store=await getStore();
+        if(!sample())return;
+        const data=await require('./ground-preview').readNearbyPreview(store.connection,s.owner,s.characterId,sample);
+        const before=observed,after=sample();
+        if(samePoint(before,after)){extra.ground=data;previewPoint=after;}
+      }catch(_) { /* Preview failure must not hide ordinary personal items. */ }
+    }
     if(grounding&&!groundCurrent())return;
     const last=moving?'lastMove':drinking?'lastDrink':action==='wear'?'lastBagWear':
       action==='stow'?'lastBagStow':action==='bagMove'?'lastBag':claim?'lastBagClaim':grounding?'lastGround':'lastRead';
     if (!current() || s.busy || now()-s[last]<(grounding?250:120)) return;
     s[last]=now(); s.busy=true;
-    const send=(status,extra) => {if(current()) player.call(NS+'state',[JSON.stringify({requestId,status,...extra})]);};
+    const send=(status,extra) => {
+      if(!current())return;
+      // A queued native transition after the SELECT helper returned must
+      // not make the previously sampled position look current to the CEF.
+      if(s.previewOpen&&extra.ground?.mode==='preview'&&extra.ground.status==='ready'){
+        if(!samePoint(previewPoint,previewOrigin()))extra.ground={mode:'preview',status:'unavailable'};
+        if(!current())return;
+      }
+      player.call(NS+'state',[JSON.stringify({requestId,status,...extra})]);
+    };
     try {
       const service=await getInventory(); if (!current()) return;
       if (allowMove || allowDrink || allowBackpack || allowGround) {
@@ -166,11 +220,12 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, all
             }catch(_) { /* Keep the ordinary inventory recoverable. */ }
           }
         }
+        if(s.previewOpen)await addPreview(extra);
         if(op)extra.outcome=grounding&&!groundCurrent()?'unknown':op.code;
         send('ready',extra);
       } else {
         const items=await service.list(s.owner,s.characterId);
-        if (items === null) send('error',{}); else send('ready',{items});
+        if (items === null) send('error',{}); else {const extra={items};if(s.previewOpen)await addPreview(extra);send('ready',extra);}
       }
     } catch { send('error',{}); }
     finally { s.busy=false; }
@@ -182,7 +237,11 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, all
     mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   if(allowGround){
     for(const action of ['groundDrop','groundPick'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
-    mp.events.add(NS+'close',(p,...args)=>{if(!args.length)sessions.delete(p);});
+  }
+  if(allowGround||allowGroundPreview===true)mp.events.add(NS+'close',(p,...args)=>{if(!args.length)sessions.delete(p);});
+  if(allowGroundPreview===true){
+    const retirePreview=p=>{if(sessions.get(p)?.previewOpen)sessions.delete(p);};
+    mp.events.add('playerDeath',retirePreview);mp.events.add('playerSpawn',retirePreview);
   }
   mp.events.add('playerQuit',player=>sessions.delete(player));
   return {
