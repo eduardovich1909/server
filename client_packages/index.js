@@ -63,7 +63,7 @@ module.exports = function installAuth(mp,focusMenu=()=>{}) {
   factories["./regal/appearance-client.js"]=function(module,exports,require){
 'use strict';
 module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=()=>{}){
-  const n='regal:style:', ui='regal:styleUI:';
+  const ui='regal:styleUI:';
   let page=null,payload=null,ready=false,own=false,timer=null,draftId=null;
   const camera=makeCamera(mp);
   let flags={camera:false,preview:false};
@@ -78,12 +78,11 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
     page=null;payload=null;ready=false;draftId=null;
     if(timer!==null)clearTimeout(timer); timer=null;
     try{if(old)old.destroy();}finally { focusMenu('appearance',false); if(own){own=false;mp.gui.cursor.show(false,false);}}
-    if(notify && wasOpen){if(draft)mp.events.callRemote('regal:characters:cancelDraft',draft);else mp.events.callRemote(n+'cancel');}
+    if(notify && wasOpen && draft)mp.events.callRemote('regal:characters:cancelDraft',draft);
   }
   function failed(){
-    const creation=Boolean(draftId);
     close(true);
-    mp.gui.chat.push(creation?'Regal: экран создания внешности недоступен. Выберите создание ещё раз.':'Regal: экран внешности недоступен. Повторите /style.');
+    mp.gui.chat.push('Regal: экран создания внешности недоступен. Выберите создание ещё раз.');
   }
   function open(raw,creation=null){
     if(typeof raw!=='string'||raw.length>4096)return false;
@@ -94,7 +93,7 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
       return true;
     }
     if(mp.gui.cursor.visible){
-      if(creation)mp.events.callRemote('regal:characters:cancelDraft',creation);else mp.events.callRemote(n+'cancel');
+      if(creation)mp.events.callRemote('regal:characters:cancelDraft',creation);
       return false;
     }
     payload=raw;draftId=creation;
@@ -114,7 +113,6 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
     if(raw.length>4096){mp.events.callRemote('regal:characters:cancelDraft',id);return false;}
     return open(raw,id);
   }
-  mp.events.add(n+'open',raw=>open(raw));
   mp.events.add(ui+'ready',()=>{if(page&&!ready){
     ready=true;clearTimeout(timer);timer=null;page.call(ui+'state',payload);
     let s;try{s=JSON.parse(payload);}catch{return;}
@@ -127,12 +125,9 @@ module.exports=function installStyleClient(mp,makeCamera,makePreview,focusMenu=(
   mp.events.add(ui+'camera',(angle,zoom,area)=>{if(page&&ready&&flags.camera)camera.move(angle,zoom,area);});
   mp.events.add(ui+'save',(rev,raw)=>{
     if(!page||!ready||!Number.isInteger(rev)||rev<0||typeof raw!=='string'||raw.length>1024)return;
-    if(draftId){if(rev===0)mp.events.callRemote('regal:characters:finish',draftId,raw);}
-    else mp.events.callRemote(n+'save',rev,raw);
+    if(draftId&&rev===0)mp.events.callRemote('regal:characters:finish',draftId,raw);
   });
   mp.events.add(ui+'cancel',()=>close(true));
-  mp.events.add(n+'error',raw=>{if(!draftId&&page&&ready&&typeof raw==='string'&&raw.length<=128)page.call(ui+'error',raw);});
-  mp.events.add(n+'close',()=>{if(!draftId)close(false);});
   mp.events.add('regal:creation:error',raw=>{if(draftId&&page&&ready&&typeof raw==='string'&&raw.length<=256)page.call(ui+'error',raw);});
   for(const name of ['regal:creation:close','regal:characters:open','regal:auth:open'])
     mp.events.add(name,()=>{if(draftId)close(false);});
@@ -184,7 +179,12 @@ module.exports=function makeCamera(mp){
    if(!native||typeof native.isGameplayRendering!=='function'||typeof native.renderScriptCams!=='function'||
     (typeof native.getRendering!=='function'&&typeof native.isRendering!=='function')||
     typeof mp.cameras?.new!=='function'||typeof mp.Vector3!=='function')return false;
-   reason='camera-api';const gameplay=native.isGameplayRendering();
+   reason='camera-api';let gameplay=native.isGameplayRendering();
+   // Only the engine's documented cinematic idle camera may be invalidated;
+   // a foreign script camera remains untouched even when gameplay is false.
+   if(gameplay===false&&typeof native.isCinematicIdleRendering==='function'&&native.isCinematicIdleRendering()===true&&typeof native.invalidateIdle==='function'){
+    native.invalidateIdle();gameplay=native.isGameplayRendering();
+   }
    if(gameplay!==true){if(gameplay===false)reason='camera-busy';return false;}
    reason='camera-position';target=entity||null;const pos=(target||mp.players.local).position;
    if(!pos||![pos.x,pos.y,pos.z].every(Number.isFinite))return false;
@@ -2241,34 +2241,69 @@ module.exports.driverVehicle=driverVehicle;
   };
   factories["./regal/cash-hud-client.js"]=function(module,exports,require){
 'use strict';
+// RAGE client Entity::getHealth / Player::isDead, not the server-only
+// Player::health property. Keep unknown native evidence fail-closed.
+function nativeGate(mp){
+ let p;
+ try{p=mp.players.local;}catch(_){return 'native-player-unavailable';}
+ if(!p)return 'native-player-unavailable';
+ try{
+  const health=p.getHealth(),dead=p.isDead();
+  if(!Number.isFinite(health)||typeof dead!=='boolean')return 'native-health-unavailable';
+  if(health<=0||dead)return 'native-dead';
+ }catch(_){return 'native-health-unavailable';}
+ try{const cursor=mp.gui.cursor.visible;if(cursor!==false)return cursor===true?'native-cursor':'native-cursor-unavailable';}
+ catch(_){return 'native-cursor-unavailable';}
+ try{const paused=mp.game.ui.isPauseMenuActive();if(paused!==false)return paused===true?'native-pause':'native-pause-unavailable';}
+ catch(_){return 'native-pause-unavailable';}
+ return 'ready';
+}
+const reasons=new Set(['hud-unavailable','native-player-unavailable','native-health-unavailable','native-dead',
+ 'native-cursor','native-cursor-unavailable','native-pause','native-pause-unavailable','capability-disabled',
+ 'capability-selected','request-sent','confirmed','server-unavailable','invalid-result','transport-unavailable','timeout','retry-cooldown']);
 // Passive native snapshot. No CEF input or authority over money.
 module.exports=function installCashHud(mp,{now=Date.now,available=()=>false}={}){
- const NS='regal:cash:',INTERVAL=6000,WAIT=8000,TTL=12000,MAX_FAILURES=3;
+ const NS='regal:cash:',INTERVAL=6000,WAIT=8000,TTL=12000,MAX_FAILURES=3,RECOVERY_INTERVAL=60000;
  const character=v=>typeof v==='string'&&/^[1-9][0-9]{0,9}$/.test(v)&&Number(v)<=2147483647;
  const amount=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(v)&&Number(v)<=9007199254740991;
  const parse=(v,max)=>{try{return typeof v==='string'&&v.length<=max?JSON.parse(v):null;}catch(_){return null;}};
  const nonce=Math.random().toString(36).slice(2,12);
  let selected=null,seq=0,pending=null,value=null,failures=0,nextAt=-Infinity,lastSent=-Infinity;
- function visible(){try{return available()===true;}catch(_){return false;}}
+ const reported=new Set();
+ function report(reason){
+  if(!reasons.has(reason)||reported.has(reason))return;
+  reported.add(reason);
+  // F11 local console, no save flag, IDs, amounts, DTOs or raw errors.
+  try{mp.console?.logInfo('[Regal cash HUD] '+reason,false,false);}catch(_){}
+ }
+ function visible(){
+  let status;try{status=available();}catch(_){}
+  if(status===true||status==='ready')return true;
+  report(reasons.has(status)?status:'hud-unavailable');return false;
+ }
  function suspend(){pending=null;value=null;}
  function reset(){suspend();selected=null;failures=0;nextAt=-Infinity;}
- function failed(){suspend();failures++;nextAt=now()+INTERVAL*2**Math.min(failures,2);}
+ function failed(reason){
+  suspend();report(reason);failures=Math.min(MAX_FAILURES,failures+1);
+  if(failures>=MAX_FAILURES){nextAt=now()+RECOVERY_INTERVAL;report('retry-cooldown');}
+  else nextAt=now()+INTERVAL*2**failures;
+ }
  function sample(){
   if(!selected||!visible()){suspend();return undefined;}
   const t=now();
   if(value&&t>=value.until)value=null;
-  if(pending&&t>=pending.at+WAIT)failed();
-  if(!pending&&failures<MAX_FAILURES&&t>=nextAt&&t-lastSent>=INTERVAL){
+  if(pending&&t>=pending.at+WAIT)failed('timeout');
+  if(!pending&&t>=nextAt&&t-lastSent>=INTERVAL){
    const key='cash_'+nonce+'_'+t.toString(36)+'_'+(++seq).toString(36);
    const request={key,at:t,selected};pending=request;lastSent=t;
-   try{mp.events.callRemote(NS+'request',key);}catch(_){if(pending===request)failed();}
+   try{mp.events.callRemote(NS+'request',key);report('request-sent');}catch(_){if(pending===request)failed('transport-unavailable');}
   }
   return value?.amount;
  }
  mp.events.add('regal:characters:state',raw=>{
   const d=parse(raw,8192);if(d?.status!=='selected')return;
-  if(!character(d.characterId)||d.cashHud!==true){reset();return;}
-  if(selected!==d.characterId){reset();selected=d.characterId;}
+  if(!character(d.characterId)||d.cashHud!==true){reset();report('capability-disabled');return;}
+  if(selected!==d.characterId){reset();selected=d.characterId;report('capability-selected');}
  });
  for(const event of ['regal:auth:open','regal:characters:open'])mp.events.add(event,reset);
  mp.events.add('playerDeath',suspend);
@@ -2276,12 +2311,36 @@ module.exports=function installCashHud(mp,{now=Date.now,available=()=>false}={})
   const [key,raw]=args,r=pending;
   if(!r||key!==r.key||r.selected!==selected)return;
   if(!visible()){suspend();return;}
-  if(now()>=r.at+WAIT){failed();return;}
+  if(now()>=r.at+WAIT){failed('timeout');return;}
   const d=args.length===2?parse(raw,128):null;
-  if(!d||d.kind!=='balance'||!amount(d.amount)||Object.keys(d).length!==2){failed();return;}
-  pending=null;failures=0;nextAt=-Infinity;value={amount:d.amount,until:r.at+TTL};
+  if(!d||d.kind!=='balance'||!amount(d.amount)||Object.keys(d).length!==2){
+   failed(d?.kind==='unavailable'&&Object.keys(d).length===1?'server-unavailable':'invalid-result');return;
+  }
+  pending=null;failures=0;nextAt=-Infinity;value={amount:d.amount,until:r.at+TTL};report('confirmed');
  });
  return {sample,suspend};
+};
+module.exports.nativeGate=nativeGate;
+  };
+  factories["./regal/idle-camera.js"]=function(module,exports,require){
+'use strict';
+// RAGE documented idle-camera resets. Never force a view mode or disable script
+// rendering: the player may intentionally choose first-person or another UI
+// may own a camera. https://wiki.rage.mp/wiki/Cam%3A%3AinvalidateIdle
+// https://wiki.rage.mp/wiki/Cam%3A%3AisCinematicIdleRendering
+module.exports=function createIdleCameraGuard(mp,{active,now=Date.now}={}){
+ let last=-Infinity;
+ return function pulse(){
+  try{
+   if(typeof active!=='function'||active()!==true)return false;
+   const t=now();if(!Number.isSafeInteger(t)||t<0)return false;
+   if(t<last)last=-Infinity;
+   if(t-last<1000)return false;last=t;
+   const cam=mp.game?.cam;if(typeof cam?.invalidateIdle!=='function'||typeof cam.isGameplayRendering!=='function')return false;
+   if(cam.isGameplayRendering()!==true&&!(typeof cam.isCinematicIdleRendering==='function'&&cam.isCinematicIdleRendering()===true))return false;
+   cam.invalidateIdle();return true;
+  }catch(_){return false;}
+ };
 };
   };
   factories["./regal/phone/preview-client.js"]=function(module,exports,require){
@@ -2290,14 +2349,18 @@ module.exports=function installCashHud(mp,{now=Date.now,available=()=>false}={})
 // The global CEF action event is ONLY a local, untrusted navigation request.
 // Never pass it to the provenance-requiring native owner's command() or to
 // the trusted phone mutation/presentation lifecycle.
-const {createPhoneClientOwner}=require('./native-client');
+const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}={}){
  if(!mp?.players||[mp.keys?.bind,mp.events?.add,mp.events?.callRemote,mp.browsers?.new,mp.gui?.cursor?.show,mp.game?.ui?.isPauseMenuActive,focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function'))return null;
- let request=null,active=null,counter=0,owner;
+ let request=null,active=null,counter=0,owner,profile=false,probed=false,observedDown=false,pressedWhileBlocked=false,polledRelease=false,lastKey=-Infinity;
+ const messages=Object.freeze({cursor:'Курсор занят. Закройте другой интерфейс и нажмите ↑.',health:'Не подтверждён живой локальный персонаж.',pool:'Сервер не подтвердил подключённого игрока.',selection:'Сначала выберите персонажа.',serverHealth:'Сервер не подтвердил состояние персонажа.',unavailable:'Сервер не смог открыть телефон.',timeout:'Нет ответа от сервера телефона. Повторите ↑.',browser:'Не удалось открыть экран телефона (браузер или фокус).',load:'Экран телефона не загрузился. Повторите ↑.'});
+ const reported=new Map();
  const clock=()=>{const t=now();return Number.isSafeInteger(t)&&t>=0?t:null;};
- const alive=()=>{try{return mp.players.local.health>0&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
+ const alive=()=>{try{return isLocalPlayerAlive(mp.players.local)&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}};
+ const blocked=()=>{try{if(isMenuOpen()!==false||mp.game.ui.isPauseMenuActive()!==false)return 'modal';if(mp.gui.cursor.visible!==false)return 'cursor';if(!isLocalPlayerAlive(mp.players.local))return 'health';return null;}catch(_){return 'health';}};
+ function report(code){const t=clock(),last=reported.get(code);if(!profile||!Object.prototype.hasOwnProperty.call(messages,code)||t===null||last!==undefined&&t-last<8000)return;reported.set(code,t);try{mp.gui.chat?.push?.('Regal: '+messages[code]);}catch(_){} }
  const valid=a=>{const t=clock();return !!a&&active===a&&t!==null&&t>=a.at&&t-a.at<LIFE&&alive();};
  const close=()=>{request=null;const a=active;if(!a)return;active=null;if(a.opened)owner.close(a.opened.lease,a.opened.endpoint);};
  const show=(a,s)=>{
@@ -2314,17 +2377,39 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
  });
  function toggle(){
   if(active){close();return;}
-  const t=clock();if(t===null||!alive()||isMenuOpen()!==false||mp.gui.cursor.visible!==false)return;
+  const t=clock(),reason=blocked();if(t===null)return;
+  if(reason){if(reason!=='modal')report(reason);return;}
   if(request&&t>=request.at&&t-request.at<WAIT)return;
   const id=t.toString(36)+(++counter).toString(36);request={id,at:t,player:mp.players.local};
-  try{mp.events.callRemote(NS+'open',id);}catch(_){request=null;}
+  try{mp.events.callRemote(NS+'open',id);}catch(_){request=null;report('unavailable');}
+ }
+ // Official physical key state fallback (some host/game keyup callbacks may
+ // not arrive). One observed release, coalesced with the native bind, never
+ // steals a cursor or opens from a press captured inside another modal.
+ function keyup(fromPoll=false){
+  if(!fromPoll&&polledRelease&&!observedDown){polledRelease=false;return;}
+  if(fromPoll)polledRelease=true;
+  const t=clock(),blockedPress=observedDown&&pressedWhileBlocked;
+  observedDown=false;pressedWhileBlocked=false;
+  if(t===null||t-lastKey<250)return;lastKey=t;
+  if(blockedPress&&!active){const reason=blocked();if(reason&&reason!=='modal')report(reason);return;}
+  toggle();
+ }
+ function sampleKey(){
+  if(typeof mp.keys.isDown!=='function')return;
+  try{const down=mp.keys.isDown(0x26);if(down===true&&!observedDown){observedDown=true;polledRelease=false;pressedWhileBlocked=!active&&!!blocked();}
+   else if(down===false&&observedDown)keyup(true);
+  }catch(_){observedDown=false;pressedWhileBlocked=false;}
  }
  function opened(...args){
-  if(args.length!==2||!request||args[0]!==request.id)return;
+  if(!request||args[0]!==request.id)return;
   const r=request;request=null;const t=clock(),g=args[1];
-  if(!token(g)||t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player||!alive()||isMenuOpen()!==false)return;
+  if(t===null||t<r.at||t-r.at>=WAIT||mp.players.local!==r.player)return;
+  if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
+  if(args.length!==2||!token(g)){report('unavailable');return;}
+  profile=true;const reason=blocked();if(reason){if(reason!=='modal')report(reason);return;}
   const a={g,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,list:null};active=a;
-  a.opened=owner.open();if(!a.opened)close();
+  a.opened=owner.open();if(!a.opened){close();report('browser');}
  }
  function read(a,kind){
   if(a.pending)return;
@@ -2355,16 +2440,20 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,now=Date.now}
   if(name==='next'&&k==='list'&&remaining>0&&l.hasMore)return read(a,'next');
   if(name==='back'&&k==='detail')return remaining>0?show(a,{kind:'list',vehicles:l.vehicles,hasMore:l.hasMore,remainingMs:remaining}):read(a,'garage');
  }
- mp.keys.bind(0x26,false,toggle);
+ mp.keys.bind(0x26,false,()=>keyup());
+ mp.events.add('playerReady',()=>{if(probed)return;probed=true;try{mp.events.callRemote(NS+'probe');}catch(_){}});
+ mp.events.add(NS+'profile',(...args)=>{if(args.length===1&&args[0]===true)profile=true;});
  mp.events.add(NS+'opened',opened);mp.events.add(NS+'page',page);
  mp.events.add(UI+'action',action);
- mp.events.add('browserDomReady',b=>owner.browserDomReady(b));
- mp.events.add('browserLoadingFailed',b=>owner.browserLoadingFailed(b));
+ mp.events.add('browserDomReady',b=>{const a=active;if(!owner.browserDomReady(b)&&a?.opened?.endpoint===b&&a.seq===0)report('load');});
+ mp.events.add('browserLoadingFailed',b=>{if(owner.browserLoadingFailed(b))report('load');});
  for(const event of ['regal:auth:open','regal:characters:open','regal:style:open','playerDeath'])mp.events.add(event,close);
  mp.events.add('render',()=>{
-  const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false))request=null;
+  sampleKey();const t=clock();if(request&&(t===null||t<request.at||t-request.at>=WAIT||!alive()||mp.players.local!==request.player||isMenuOpen()!==false)){
+   if(t!==null&&t-request.at>=WAIT&&blocked()===null)report('timeout');request=null;
+  }
   const a=active;if(!a)return;
-  if(!valid(a)||!owner.pulse()||a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT))return close();
+  if(!valid(a)||!owner.pulse()||a.pending&&(t<a.pending.at||t-a.pending.at>=WAIT)){close();if(a.seq===0)report('load');else if(a.pending&&t-a.pending.at>=WAIT)report('timeout');return;}
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});
@@ -2380,6 +2469,15 @@ const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
 const {parse,token,validDraft}=require('./state-wire');
 const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
+// Client RAGE entities use getHealth()/isDead(); the server-only .health
+// property is not an accepted substitute (raw GTA health differs).
+// https://wiki.rage.mp/wiki/Entity%3A%3AgetHealth
+// https://wiki.rage.mp/wiki/Player%3A%3AisDead
+function isLocalPlayerAlive(p){
+  try{if(!object(p)||typeof p.getHealth!=='function'||typeof p.isDead!=='function')return false;
+    const health=p.getHealth();return Number.isInteger(health)&&health>0&&p.isDead()===false;
+  }catch(_){return false;}
+}
 function validAction(name,args){
   if(simple.has(name))return args.length===0;
   if(name==='sendMessage')return args.length===1&&validDraft(args[0]);
@@ -2393,7 +2491,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
   let active=null,disposed=false,last=0;
   installed.add(mp);
   function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<last||t>Number.MAX_SAFE_INTEGER-WAIT)return null;last=t;return t;}catch(_){return null;}}
-  function selected(){try{const p=mp.players.local,g=getSelectedGeneration();return object(p)&&object(g)&&Number.isFinite(p.health)&&p.health>0&&mp.game.ui.isPauseMenuActive()===false&&canUsePhone(p,g)===true&&mp.players.local===p&&getSelectedGeneration()===g&&Number.isFinite(p.health)&&p.health>0&&mp.game.ui.isPauseMenuActive()===false?{p,g}:null;}catch(_){return null;}}
+  function selected(){try{const p=mp.players.local,g=getSelectedGeneration();return object(p)&&object(g)&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false&&canUsePhone(p,g)===true&&mp.players.local===p&&getSelectedGeneration()===g&&isLocalPlayerAlive(p)&&mp.game.ui.isPauseMenuActive()===false?{p,g}:null;}catch(_){return null;}}
   function valid(a){
     if(disposed||active!==a)return false;
     try{const t=time(),s=selected();return t!==null&&(a.seq>0||t<a.deadline)&&s&&s.p===a.player&&s.g===a.selection&&ownsFocus()===true&&isMenuOpen()===true&&
@@ -2483,7 +2581,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
   function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
   return Object.freeze({open,browserDomReady,browserLoadingFailed,endpoint,isReady,deliver,command,pulse,close,dispose});
 }
-module.exports={createPhoneClientOwner};
+module.exports={createPhoneClientOwner,isLocalPlayerAlive};
   };
   factories["./regal/phone/state-wire.js"]=function(module,exports,require){
 'use strict';
@@ -2596,14 +2694,15 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   let browser=null, ready=false, ownsCursor=false, loadTimer=null, creating=null, recommended=null;
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
+  const keepGameplayCamera=require('./regal/idle-camera.js')(mp,{active:()=>{
+    const p=mp.players?.local;return !!p&&(snapshot!==null||!!browser||modals.has('appearance'))&&mp.game?.ui?.isPauseMenuActive?.()===false;
+  }});
+  mp.events.add('render',keepGameplayCamera);
   const createTelemetry=require('./regal/hud-telemetry.js');
   const readSeatbelt=require('./regal/seatbelt-client.js')(mp,()=>locked,createTelemetry.driverVehicle);
   const sampleLocal=createTelemetry(mp,Date.now,readSeatbelt);
-  const cash=require('./regal/cash-hud-client.js')(mp,{available:()=>{
-    const p=mp.players.local;
-    return !!hud&&hudReady&&hud.active!==false&&!locked&&!modals.size&&!browser&&
-      Number.isFinite(p?.health)&&p.health>0&&mp.gui.cursor.visible===false&&mp.game.ui.isPauseMenuActive()===false;
-  }});
+  const cashModule=require('./regal/cash-hud-client.js');
+  const cash=cashModule(mp,{available:()=>!hud||!hudReady||hud.active===false||locked||modals.size||browser?'hud-unavailable':cashModule.nativeGate(mp)});
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
     if(!visible)cash?.suspend();

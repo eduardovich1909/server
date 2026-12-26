@@ -53,7 +53,7 @@ function install(mp,{getContext,getStore,now=Date.now,prepare=migrateGrants,gran
       if(!active())return;
       if(result.code==='granted' || result.code==='replayed'){
         try { p.call(NS+'point',['null']); } catch (_) { /* Still tell the player what the database committed. */ }
-        answer(result.code==='granted'?'Пункт прибытия: добавлено в инвентарь — Вода ×1. Открыть: I или /inv.':'Этот персонаж уже получил воду в пункте прибытия.');
+        answer(result.code==='granted'?'Пункт прибытия: добавлено в инвентарь — Вода ×1. Открыть: клавиша I.':'Этот персонаж уже получил воду в пункте прибытия.');
       } else if(result.code==='full') answer('Инвентарь заполнен. Нужна одна свободная ячейка.');
       else answer('Не удалось получить воду. Попробуйте ещё раз.');
     } catch(_) { /* A stale native entity/chat failure must not undo the committed reward. */ }

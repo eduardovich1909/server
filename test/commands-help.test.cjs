@@ -32,42 +32,41 @@ test('legacy character mode explains unavailable commands with no account, inven
   await a.command('help');
   const help=a.chat.join('\n');
   assert.match(help,/аэропорт.+площадь Легиона/i);
-  assert.match(help,/\/inv.+входом по паролю/i);
+  assert.match(help,/Инвентарь.+входом по паролю/i);
   assert.match(help,/Пункт прибытия: выключен/i);
   assert.match(help,/Курьер: выключен/i);
   assert.doesNotMatch(help,/never-print-this-value|REGAL_/);
   a.chat.length=0;
-  await a.command('inv');await a.command('inv');await a.command('style');
-  assert.equal(a.chat.length,2);
+  assert.equal(a.commands.has('inv'),false);assert.equal(a.commands.has('style'),false);
+  await a.emit('regal:inventory:requestOpen');await a.emit('regal:inventory:requestOpen');
+  assert.equal(a.chat.length,1);
   assert.match(a.chat[0],/входом по паролю/i);
-  a.tick(1100);await a.command('inv');
-  assert.equal(a.chat.length,3);
+  a.tick(1100);await a.emit('regal:inventory:requestOpen');
+  assert.equal(a.chat.length,2);
   assert.equal(a.transport.some(([k])=>k==='regal:inventory:open'||k==='regal:style:open'),false);
 });
 test('selecting a character unlocks guidance and real inventory only when configured',async()=>{
   const a=launch({REGAL_TEST_DATABASE_URL:'fixture',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',
     REGAL_WELCOME_SUPPLY_ENABLED:'1',REGAL_SPAWN_SELECTION:'0'});
   await a.emit('playerReady');
-  await a.command('inv');
+  await a.emit('regal:inventory:requestOpen');
   assert.match(a.chat.at(-1),/Сначала выберите персонажа/i);
   assert.equal(a.transport.some(([k])=>k==='regal:inventory:open'),false);
   await a.emit('regal:characters:select','char','5');
   await a.command('help');
   const help=a.chat.join('\n');
-  assert.match(help,/\/inv.+Открыть личный инвентарь/i);
+  assert.match(help,/Инвентарь: клавиша I/i);
   assert.match(help,/Пункт прибытия: выключен/i);
   assert.equal(a.event.has('regal:welcome:claim'),false);
   assert.equal(a.transport.some(([k])=>k==='regal:welcome:point'),false);
-  await a.command('inv');
+  await a.emit('regal:inventory:requestOpen');
   assert.ok(a.transport.some(([k])=>k==='regal:inventory:open'));
-  await a.command('style');
-  assert.match(a.chat.at(-1),/не включено/i);
+  assert.equal(a.commands.has('style'),false);assert.equal(a.commands.has('inv'),false);
 });
-test('enabled atelier before spawn reports that a character must be chosen',async()=>{
+test('appearance editor is creation only; legacy command and save remotes absent',async()=>{
   const a=launch({REGAL_TEST_DATABASE_URL:'fixture',REGAL_AUTH_ENABLED:'1',REGAL_APPEARANCE_ENABLED:'1'});
   await a.emit('playerReady');
-  await a.command('style');
-  assert.match(a.chat.at(-1),/Сначала выберите персонажа/i);
+  assert.equal(a.commands.has('style'),false);assert.equal(a.event.has('regal:style:save'),false);await a.command('help');assert.match(a.chat.join('\n'),/Редактор внешности: при создании персонажа/);
   assert.equal(a.transport.some(([k])=>k==='regal:style:open'),false);
 });
 

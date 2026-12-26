@@ -33,14 +33,14 @@ test('name request hands off to the real atelier, finish waits for success, then
   assert.equal(a.pages[2].frames[0][1].recommendedCharacterId,'24');
   assert.ok(a.out.every(([k])=>k!=='regal:characters:select'));
 });
-test('escape cancels only the current appearance draft and ordinary /style retains its command contract',()=>{
+test('escape cancels only the current appearance draft and old standalone editor no longer opens',()=>{
   const a=fixture(),run=a.emit;
   run('regal:characters:open');run('regal:ui:ready');
   run('regal:ui:create','new-1','Анна','Север');run('regal:characters:state',JSON.stringify(draft));
   run('regal:styleUI:ready');run('regal:styleUI:cancel');
   assert.deepEqual(a.out.at(-1),['regal:characters:cancelDraft','new-1']);
   assert.equal(a.pages[1].destroyed,true);
-  run('regal:style:open',JSON.stringify({rev:2,look:draft.look}));run('regal:styleUI:ready');
+  const pages=a.pages.length,remotes=a.out.length;run('regal:style:open',JSON.stringify({rev:2,look:draft.look}));run('regal:styleUI:ready');
   run('regal:styleUI:save',2,'{"face":"01"}');
-  assert.deepEqual(a.out.at(-1),['regal:style:save',2,'{"face":"01"}']);
+  assert.equal(a.pages.length,pages);assert.equal(a.out.length,remotes);
 });

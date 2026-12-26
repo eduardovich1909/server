@@ -21,17 +21,17 @@ test('personal slots: persisted, constrained, owned, no default item grants',asy
   assert.deepEqual(await backend().listSlots(c,'test-owner-a',a.id),[{slot:100,item:'water',label:'Вода',quantity:2}]);
   assert.deepEqual(await backend().listSlots(c,'test-owner-b',b.id),[]);
 });
-test('command and read event use a selected server identity; stale replies do not leave the server',async()=>{
+test('native open and read events use a selected server identity; stale replies do not leave the server',async()=>{
   let t=1000,ctx=null,release,queries=0;const ev={},cmd={},out=[];
   const player={call:(name,args)=>out.push([name,...args])};
   const svc={list:async(owner,id)=>{queries++;assert.deepEqual([owner,id],['trusted','7']);return new Promise(r=>{release=r;});}};
   backend().install({events:{add:(k,f)=>ev[k]=f,addCommand:(k,f)=>cmd[k]=f}},{getContext:()=>ctx,getInventory:async()=>svc,now:()=>t});
-  cmd.inv(player);await ev['regal:inventory:read'](player,'r1');assert.equal(out.length,0);
-  ctx={owner:'trusted',characterId:'7'};cmd.inv(player);assert.equal(out[0][0],'regal:inventory:open');
+  ev['regal:inventory:requestOpen'](player);await ev['regal:inventory:read'](player,'r1');assert.equal(out.length,0);
+  ctx={owner:'trusted',characterId:'7'};ev['regal:inventory:requestOpen'](player);assert.equal(out[0][0],'regal:inventory:open');
   await ev['regal:inventory:read'](player,'r1','malicious');assert.equal(queries,0);
   const pull=ev['regal:inventory:read'](player,'r1');await Promise.resolve();ctx=null;
   release([]);await pull;assert.equal(out.length,1);
-  ctx={owner:'trusted',characterId:'7'};t+=2000;cmd.inv(player);
+  ctx={owner:'trusted',characterId:'7'};t+=2000;ev['regal:inventory:requestOpen'](player);
   const ok=ev['regal:inventory:read'](player,'r2');await Promise.resolve();release([]);await ok;
   assert.deepEqual(JSON.parse(out.at(-1)[1]),{requestId:'r2',status:'ready',items:[]});
   t+=2000;const late=ev['regal:inventory:read'](player,'r3');await Promise.resolve();ev.playerQuit(player);release([]);await late;
@@ -53,7 +53,7 @@ test('movement is feature gated and uses only the authenticated selected charact
     const service={move:async(...a)=>{calls.push(a);return{code:'moved'};},snapshot:async()=>({version:'4',items:[]})};
     backend().install({events:{add:(k,f)=>ev[k]=f,addCommand:(k,f)=>cmd[k]=f}},{getContext:()=>({owner:'real',characterId:'12'}),getInventory:async()=>service,allowMove:enabled,now:()=>time});
     const apply=ev['regal:inventory:move'];if(!enabled){assert.equal(apply,undefined);continue;}
-    await apply(player,'r','3',1,4);assert.deepEqual(calls,[]);cmd.inv(player);
+    await apply(player,'r','3',1,4);assert.deepEqual(calls,[]);ev['regal:inventory:requestOpen'](player);
     await apply(player,'r','3',1,4,'another-char');assert.deepEqual(calls,[]);
     await apply(player,'r','3',1,4);assert.deepEqual(calls,[['real','12','r','3',1,4]]);
     const reply=JSON.parse(out.at(-1)[1][0]);assert.deepEqual(reply,{requestId:'r',status:'ready',items:[],version:'4',canMove:true,outcome:'moved'});

@@ -1,5 +1,9 @@
 # Regal RP: дизайн-система
 
+## 26.12 13:00: создание персонажа и нативные входы
+
+Existing approved cinematic creation editor remains draft-only, pre-spawn; legacy post-creation /style removed. No new layout. Physical input I, ↑, F3, E with original approved UI and actual controls, no new chat command guidance. Inventory open/close actual GTA verified, backpack rear mesh defect confirmed; phone ↑ and cash HUD failed native, corrected known client API shape but require fresh native retest. AFK gameplay camera stable, do not force deliberate user mode; use documented engine idle camera reset and only exact owned script camera cleanup. Sources: [RAGE Cam invalidateIdle](https://wiki.rage.mp/wiki/Cam%3A%3AinvalidateIdle), [isCinematicIdleRendering](https://wiki.rage.mp/wiki/Cam%3A%3AisCinematicIdleRendering). Existing design source and previous browser evidence retained. No actual corrective native claim until verified.
+
 ## 26.12 12:20: причина недоступности предпросмотра ателье
 
 Real GTA showed the existing editor with missing preview and controls; status previously generic. Existing status area now uses clear localized fixed reason, not fake successful model; layout, assets and controls unchanged. Camera preserves exact owned handle and native scene. Need native retest after verified fresh private build. No new design concept. PR139 original full browser matrix green, previous approved layouts unchanged.

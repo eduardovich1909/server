@@ -629,3 +629,53 @@ spoof, exact server pagination, selection replacement mid-read,
 malformed/stale frames, timeouts and competing modal cursor ownership.
 Actual GTA/native acceptance remains a separate step. Shared boot,
 flag and generated bundle are coordinator-owned.
+
+### Native GTA open-path correction / diagnostic follow-up (13:00)
+
+After the real tester saw the server's phone help but no handset on two
+↑ attempts, the documented native client player shape exposed a
+reproducible mismatch in both local gates: server `.health` was assumed
+on the client. RAGE documents
+[client getHealth()](https://wiki.rage.mp/wiki/Entity%3A%3AgetHealth)
+(raw integer entity health) and
+[isDead()](https://wiki.rage.mp/wiki/Player%3A%3AisDead).
+Both client paths now share a strict native helper, **no .health
+fallback**; absent/noninteger/nonpositive health, death or unknown native
+state fail closed. Server `.health`, authoritative exact selected
+identity and pool membership remain independent. The server additionally
+supports the documented numeric
+[pool.exists(id)](https://wiki.rage.mp/wiki/Pool%3A%3Aexists)
+overload while still requiring exact `at(id)===player` and current
+selected identity, rather than treating a numeric ID as authority.
+
+The existing documented keyup
+[bind](https://wiki.rage.mp/wiki/Key%3A%3Abind) remains; the actual
+physical ↑ release sampled via
+[keys.isDown](https://wiki.rage.mp/wiki/Keys%3A%3AisDown)
+covers missing native keyup callbacks and coalesces with the binding,
+never toggling twice for that observed press. A press captured in a
+competing modal cannot open the phone on release. No control disable,
+forced cursor reset, game camera takeover, or alternate chat command.
+
+One capability probe on client playerReady replies boolean true only
+from the installed private profile (no identity, session, ownership
+lookup or SQL); it only enables bounded diagnostics, never authorizes
+opening. Explicit ↑ attempts in gameplay distinguish occupied cursor,
+unconfirmed native character, current server denial (pool / health /
+selection / unavailable), timeout and local browser load failure by a
+fixed Russian status in the existing client chat output; no command is
+required and no raw native errors, IDs or credentials are shown. Repeated
+same reason suppressed for 8s, absent profile remains silent. No
+diagnostic on ordinary modal navigation or successful use. Profile
+reply does not create a browser, and malformed/stale open replies cannot
+create one.
+
+Actual isolated phone entry tests use a real PGlite ownership store and
+client native entities with getHealth/isDead and **no** .health;
+previous code failed to create the browser, corrected code completes
+the approved lock→home→own Garage path. Also tests missing/dead/invalid
+health, exact server numeric-only pool overload/recycled pool object,
+probe bounds, keyup absence/de-duplication, occupied cursor, timeout and
+profile-off silence. Actual native failure cause is not yet confirmed;
+rebuild the coordinator-owned client package and retest ↑ in GTA after
+a fresh authorized launch. No new layout, migration or domain mutation.

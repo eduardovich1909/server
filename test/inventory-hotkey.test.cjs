@@ -33,5 +33,5 @@ test('inventory open hotkey uses the existing selected ownership and a bounded s
  ctx={owner:'mine',characterId:'4'};
  key(p,55);assert.deepEqual(results,[]);
  key(p);key(p);assert.deepEqual(results,[['regal:inventory:open',[]]]);
- t+=900;cmd.inv(p);assert.equal(results.length,2);
+ assert.equal(cmd.inv,undefined);t+=900;key(p);assert.equal(results.length,2);
 });

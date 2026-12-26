@@ -98,17 +98,12 @@ test('new account drafts appearance before persistence and chooses a spawn after
   await action('regal:inventoryUI:stow',invState().version,bagSlot);
   assert.equal(invState().backpack.equipped,false);
   assert.deepEqual(clothes.get(5),{drawable:0,texture:0,palette:0});
-  const appearance=commands.get('style');
-  // Arrival may still be loading the saved appearance; wait for its isolated SQL read.
-  for(let i=0;i<100 && !views.some(v=>v!==studio&&/appearance\/index/.test(v.url));i++){
-    if(i===0) {
-      // Inventory owns the cursor; appearance must not create another modal over it.
-      await appearance(player);
-      assert.equal(views.some(v=>v!==studio&&/appearance\/index/.test(v.url)),false);
-      const inventory=views.find(v=>/inventory\/index/.test(v.url));
-      await action('browserLoadingFailed',inventory);
-    } else await appearance(player);
-    if(!views.some(v=>v!==studio&&/appearance\/index/.test(v.url))) await new Promise(r=>setTimeout(r,25));
-  }
-  assert.ok(views.some(v=>v!==studio&&/appearance\/index/.test(v.url)));
+  assert.equal(commands.has('style'),false);
+  assert.equal(commands.has('inv'),false);
+  const inventory=views.find(v=>/inventory\/index/.test(v.url));
+  await action('browserLoadingFailed',inventory);
+  assert.equal(views.some(v=>v!==studio&&/appearance\/index/.test(v.url)),false);
+  // Old standalone event cannot reopen the creation-only editor.
+  await action('regal:style:open',JSON.stringify({rev:1,look:draft.look}));
+  assert.equal(views.some(v=>v!==studio&&/appearance\/index/.test(v.url)),false);
 });

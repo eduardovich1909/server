@@ -63,9 +63,10 @@ mp.events.add('playerQuit', player => {
 let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView, ownedCarsView, phonePreviewView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
+  backpackLook?.nativeReset(player);
   player.model=mp.joaat('mp_m_freemode_01');
   player.spawn(new mp.Vector3(SPAWN.x,SPAWN.y,SPAWN.z));
-  try { player.outputChatBox('Добро пожаловать! Это тестовый сервер. Команды: /help'); }
+  try { player.outputChatBox('Добро пожаловать на тестовый сервер REGAL RP.'); }
   catch (_) { /* A chat failure must not undo spawn. */ }
   showIdentity(player, character,context);
   if(backpackLook && character)void backpackLook.refresh(player,character.id);
@@ -146,7 +147,7 @@ if(testUrl) {
     return db.store();
   };
   if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{
-    onNotSelected:p=>reply(p,'style',selectFirst),
+    onUnavailable:p=>reply(p,'appearance','Regal: сохранённая внешность временно недоступна. Переподключитесь.'),
     onApplied:(p,id,complete)=>{backpackLook?.reconcile(p,id);jobsView?.uniformBaseApplied?.(p,id,complete);constructionView?.uniformBaseApplied(p,id,complete);}
   });
   const {install}=require('./characters/session');
@@ -279,7 +280,8 @@ if(testUrl) {
         onNotSelected:p=>reply(p,'inv',selectFirst)});
       if(backpackVisualEnabled) {
         backpackLook=require('./inventory/backpack-visual').createBackpackVisual({
-          getContext:selectedContext,read:(owner,id)=>inventory.readBackpack(owner,id),modelHash:mp.joaat('mp_m_freemode_01')
+          getContext:selectedContext,read:(owner,id)=>inventory.readBackpack(owner,id),modelHash:mp.joaat('mp_m_freemode_01'),
+          diagnostic:status=>console.warn('[Regal backpack visual]',JSON.stringify(status))
         });
         mp.events.add('playerSpawn',p=>{
           const c=selectedContext(p);
@@ -298,14 +300,12 @@ if(testUrl) {
 }
 if(!inventoryEnabled){
   const invUnavailable=p=>reply(p,'inv',unavailable('inv'));
-  mp.events.addCommand('inv',invUnavailable);
   mp.events.add('regal:inventory:requestOpen',(p,...args)=>{if(!args.length)invUnavailable(p);});
 }
-if(!appearanceEnabled)mp.events.addCommand('style',p=>reply(p,'style',unavailable('style')));
 mp.events.addCommand('help',p=>reply(p,'help',
   testUrl && spawnSelection?'Место входа: аэропорт Лос-Сантоса или площадь Легиона в меню персонажа.':'Место входа: аэропорт Лос-Сантоса.',
-  commandHint('inv',inventoryEnabled,p,'Открыть личный инвентарь: I.'),
-  commandHint('style',appearanceEnabled,p,'Открыть редактор внешности.'),
+  inventoryEnabled?(selectedContext(p)?'Инвентарь: клавиша I.':'Инвентарь: сначала выберите персонажа.') : unavailable('inv'),
+  ...(appearanceEnabled?['Редактор внешности: при создании персонажа.']:[]),
   ...(ownedCarsView?['/mycars: '+(selectedContext(p)?'Список личных автомобилей.':'Сначала выберите персонажа.')]:[]),
   ...(phonePreviewView?[selectedContext(p)?'Телефон: стрелка вверх. Личный гараж — только просмотр.':'Телефон: сначала выберите персонажа.']:[]),
   welcomeEnabled

@@ -57,14 +57,15 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   let browser=null, ready=false, ownsCursor=false, loadTimer=null, creating=null, recommended=null;
   // The HUD is passive. Only a spawn snapshot may create it; it never owns controls.
   let hud=null, hudReady=false, hudTimer=null, snapshot=null;
+  const keepGameplayCamera=require('./regal/idle-camera.js')(mp,{active:()=>{
+    const p=mp.players?.local;return !!p&&(snapshot!==null||!!browser||modals.has('appearance'))&&mp.game?.ui?.isPauseMenuActive?.()===false;
+  }});
+  mp.events.add('render',keepGameplayCamera);
   const createTelemetry=require('./regal/hud-telemetry.js');
   const readSeatbelt=require('./regal/seatbelt-client.js')(mp,()=>locked,createTelemetry.driverVehicle);
   const sampleLocal=createTelemetry(mp,Date.now,readSeatbelt);
-  const cash=require('./regal/cash-hud-client.js')(mp,{available:()=>{
-    const p=mp.players.local;
-    return !!hud&&hudReady&&hud.active!==false&&!locked&&!modals.size&&!browser&&
-      Number.isFinite(p?.health)&&p.health>0&&mp.gui.cursor.visible===false&&mp.game.ui.isPauseMenuActive()===false;
-  }});
+  const cashModule=require('./regal/cash-hud-client.js');
+  const cash=cashModule(mp,{available:()=>!hud||!hudReady||hud.active===false||locked||modals.size||browser?'hud-unavailable':cashModule.nativeGate(mp)});
   hudVisibility=visible=>{
     if(hud)hud.active=visible;
     if(!visible)cash?.suspend();

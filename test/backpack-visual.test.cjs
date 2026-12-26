@@ -97,8 +97,8 @@ test('saved outfit runs before reconciling the cached bag; outfit operations do 
   await style.selected(p,{id:'4'},ctx.owner);
   assert.deepEqual(p.clothes,pack());
   reset={drawable:32,texture:1,palette:0};
-  await commands.style(p);
-  await handlers['regal:style:save'](p,1,JSON.stringify(look));
+  assert.equal(commands.style,undefined);assert.equal(handlers['regal:style:save'],undefined);
+  await style.selected(p,{id:'4'},ctx.owner);
   assert.deepEqual(p.clothes,reset);
   assert.equal(p.calls.length,2);
   bag.observe(p,'4',frame('2',false));
@@ -122,4 +122,42 @@ test('known empty drawable works without native texture metadata but unknown or 
   bag.observe(p,'4',frame('2',false));
   assert.deepEqual(p.clothes,{drawable:0,texture:0,palette:0});
   assert.equal(p.calls.length,2);
+});
+
+test('silent native setter rejection must not claim ownership of a later matching outfit',()=>{
+  const p=player(),reports=[];
+  const bag=createBackpackVisual({getContext:()=>ctx,read:async()=>null,modelHash:MALE,diagnostic:r=>reports.push(r)});
+  p.setClothes=()=>{};bag.observe(p,'4',frame('1',true));
+  assert.equal(p.clothes.drawable,0);assert.equal(reports.at(-1).code,'applyMismatch');
+  p.clothes=pack();p.setClothes=()=>assert.fail('must not remove another provider outfit');
+  bag.observe(p,'4',frame('2',false));assert.deepEqual(p.clothes,pack());
+});
+test('failed restore remains owned for explicit reconcile; verified native reset retires ownership',()=>{
+  const p=player(),reports=[],nativeSet=p.setClothes;
+  const bag=createBackpackVisual({getContext:()=>ctx,read:async()=>null,modelHash:MALE,diagnostic:r=>reports.push(r)});
+  bag.observe(p,'4',frame('1',true));assert.equal(reports.at(-1).code,'applied');
+  p.setClothes=()=>{};bag.observe(p,'4',frame('2',false));assert.equal(reports.at(-1).code,'restoreMismatch');
+  p.setClothes=nativeSet;bag.reconcile(p,'4');assert.equal(p.clothes.drawable,0);assert.equal(reports.at(-1).code,'restored');
+  bag.observe(p,'4',frame('3',true));bag.nativeReset(p);
+  // New ped already has this exact accessory, not proof it belongs to our adapter.
+  bag.observe(p,'4',frame('4',false));assert.deepEqual(p.clothes,pack());
+});
+test('sanitized bounded diagnostics distinguish missing native, model, occupied and exact readback without identifiers',()=>{
+  const p=player(),reports=[];let now=100;
+  const bag=createBackpackVisual({getContext:()=>ctx,read:async()=>null,modelHash:MALE,diagnostic:r=>reports.push(r),now:()=>now});
+  p.getClothes=()=>{throw Error('secret message');};
+  bag.observe(p,'4',frame('1',true));assert.equal(reports.at(-1).code,'readUnavailable');assert.deepEqual(reports.at(-1).readIssue,{reason:'exception'});
+  p.getClothes=()=>({drawable:32,texture:1,palette:0});bag.reconcile(p,'4');assert.equal(reports.at(-1).code,'occupied');
+  p.model=FOREIGN;bag.reconcile(p,'4');assert.equal(reports.at(-1).code,'modelMismatch');
+  for(let i=0;i<100;i++){p.model=i%2?MALE:FOREIGN;bag.reconcile(p,'4');}
+  assert.ok(reports.length<=8);assert.ok(!JSON.stringify(reports).includes('account:10'));assert.ok(!JSON.stringify(reports).includes('secret message'));
+  now+=60001;p.model=MALE;bag.reconcile(p,'4');assert.equal(reports.at(-1).code,'occupied');
+});
+
+test('unknown native sentinel is reported as bounded numeric evidence, never guessed empty',()=>{
+  const p=player(),reports=[];
+  const bag=createBackpackVisual({getContext:()=>ctx,read:async()=>null,modelHash:MALE,diagnostic:r=>reports.push(r)});
+  p.clothes={drawable:-1,texture:255,palette:'private text'};bag.observe(p,'4',frame('1',true));
+  assert.deepEqual(p.calls,[]);assert.deepEqual(reports[0].readIssue,{drawable:-1,texture:255,reason:'drawable'});
+  assert.ok(!JSON.stringify(reports).includes('private text'));
 });

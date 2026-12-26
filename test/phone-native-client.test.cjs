@@ -4,7 +4,7 @@ const NS='regal:phoneUI:',G='a'.repeat(32);
 function fixture(){
  const modals=new Set(),calls=[],destroyed=[],ready=[],retired=[],forwarded=[],paths=[];
  let locked=false,now=100,selection={},paused=false,eligible=true,forward=true,failCreate=false,failCall=false;
- const player={health:100},cursor={visible:false,show:(visible,locked)=>{cursor.visible=visible;calls.push(['cursor',visible,locked]);}};
+ const player={getHealth:()=>200,isDead:()=>false},cursor={visible:false,show:(visible,locked)=>{cursor.visible=visible;calls.push(['cursor',visible,locked]);}};
  const mp={players:{local:player},game:{ui:{isPauseMenuActive:()=>paused}},gui:{cursor},browsers:{new:path=>{
    paths.push(path);if(failCreate)throw Error('failed create');
    return {inputEnabled:false,mouseInputEnabled:false,call(event,...args){if(failCall)throw Error('CEF call failed');calls.push([this,event,...args]);},destroy(){destroyed.push(this);}};

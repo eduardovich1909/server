@@ -31,21 +31,13 @@ test('native adapter uses only catalog values and rejects unknown models/styles'
   apply(p,next); assert.ok(calls.some(x=>x[0]==='blend'));assert.ok(calls.some(x=>x[0]==='tone'));assert.deepEqual(calls.filter(x=>x[0]==='clothes').map(x=>x[1]).sort((a,b)=>a-b),[2,3,4,6,8,11]);
   assert.throws(()=>apply(p,{...next,kit:'missing'}));
 });
-test('session trusts only selected character; saving requires open editor, late replies after quit are ignored',async()=>{
-  const {install}=require('../packages/rp/appearance');
-  const e={},cmd={},states=[],saved=[];let clock=0;
-  const p={model:1,call:(name,args)=>states.push([name,...args]),setHeadBlend(){},setClothes(){},setHairColor(){}};
-  const store={read:async(owner,id)=>{assert.deepEqual([owner,id],['trusted','7']);return {rev:0,look:base}},save:async (...a)=>{saved.push(a);return {rev:1,look:next}}};
-  const mp={joaat:()=>1,events:{add:(k,f)=>e[k]=f,addCommand:(k,f)=>cmd[k]=f}};
-  const flow=install(mp,null,{getWardrobe:async()=>store,now:()=>clock});
-  const save=(...a)=>e['regal:style:save'](p,...a);
-  await save(0,JSON.stringify(next)); assert.equal(saved.length,0);
-  await flow.selected(p,{id:'7'},'trusted');
-  await save(0,JSON.stringify(next)); assert.equal(saved.length,0);
-  await cmd.style(p); assert.ok(states.some(x=>x[0]==='regal:style:open'));
-  await save(0,JSON.stringify(next)); assert.deepEqual(saved,[['trusted','7',0,next]]);
-  clock+=2000; await cmd.style(p); let done;
-  store.save=()=>new Promise(r=>done=r);
-  const waiting=save(0,JSON.stringify(next)); await Promise.resolve(); await Promise.resolve();
-  e.playerQuit(p); const count=states.length; done({rev:1,look:next});await waiting;assert.equal(states.length,count);
+test('selected character reapplies saved appearance only; no post-creation commands or save events and late replies after quit ignored',async()=>{
+ const {install}=require('../packages/rp/appearance');const e={},cmd={},applied=[];let deferred=null;
+ const p={model:1,setHeadBlend(){},setClothes(){},setHairColor(){}};
+ const store={read:async(owner,id)=>{assert.deepEqual([owner,id],['trusted','7']);return deferred||{rev:1,look:next}},save:async()=>assert.fail('standalone save forbidden')};
+ const mp={joaat:()=>1,events:{add:(k,f)=>e[k]=f,addCommand:(k,f)=>cmd[k]=f}};
+ const flow=install(mp,null,{getWardrobe:async()=>store,onApplied:(_p,id,ok)=>applied.push([id,ok])});
+ assert.equal(cmd.style,undefined);assert.equal(e['regal:style:save'],undefined);assert.equal(e['regal:style:cancel'],undefined);
+ await flow.selected(p,{id:'7'},'trusted');assert.deepEqual(applied,[['7',true]]);
+ let done;deferred=new Promise(r=>done=r);const waiting=flow.selected(p,{id:'7'},'trusted');await Promise.resolve();await Promise.resolve();e.playerQuit(p);done({rev:1,look:next});await waiting;assert.equal(applied.length,1);
 });
