@@ -40,3 +40,8 @@ test('missing, extra and symlink resources or package roots are rejected without
  fs.unlinkSync(file);fs.symlinkSync(path.join(project,'client_packages/index.js'),file);assert.throws(()=>verifyBuildProof(project,runtime,a,sha),/symlink/i);fs.unlinkSync(file);fs.writeFileSync(file,'client\n');
  fs.renameSync(path.join(runtime,'packages'),path.join(runtime,'outside'));fs.symlinkSync(path.join(runtime,'outside'),path.join(runtime,'packages'),'dir');assert.throws(()=>verifyBuildProof(project,runtime,a,sha),/symlink/i);
 });
+test('proof Git environment permits only explicit OS essentials, not arbitrary environment or locale-shaped secret',()=>{
+ const {minimalOsEnv}=require('../tools/qa-build-proof.cjs');
+ const essentials={PATH:'/fixture',HOME:'/fixture/home',TEMP:'/fixture/tmp',LANG:'C',LC_ALL:'C',USERPROFILE:'C:\\fixture',SYSTEMROOT:'C:\\Windows',COMSPEC:'cmd.exe'};
+ assert.deepEqual(minimalOsEnv({...essentials,REGAL_TEST_DATABASE_URL:'synthetic',REGAL_MONITOR_TOKEN:'synthetic',GH_TOKEN:'synthetic',NODE_OPTIONS:'synthetic',LD_PRELOAD:'synthetic',LC_SECRET:'synthetic',GIT_CONFIG_GLOBAL:'synthetic',NPM_TOKEN:'synthetic'}),essentials);
+});
