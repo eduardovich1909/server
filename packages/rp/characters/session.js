@@ -2,12 +2,12 @@
 const { RuleError, ownerId, requestId, personName, characterId } = require('./domain');
 const points=require('./spawns');
 const NS = 'regal:characters:', CREATION='regal:creation:';
-function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {spawnSelection=false,creationEnabled=false,cashHudAvailable=()=>false} = {}) {
+function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {spawnSelection=false,creationEnabled=false,cashHudAvailable=()=>false,backpackVisualEnabled=false} = {}) {
   const catalog=creationEnabled ? require('../appearance/catalog') : null;
   const sessions=new Map(), activeOwners=new Map();
   function send(player, s, status, extra) {
     if (sessions.get(player)!==s) return;
-    player.call(NS+'state',[JSON.stringify(Object.assign({status,characters:s.characters}, extra, status==='selected'&&cashHudAvailable(player)===true?{cashHud:true}:{}))]);
+    player.call(NS+'state',[JSON.stringify(Object.assign({status,characters:s.characters}, extra, status==='selected'&&cashHudAvailable(player)===true?{cashHud:true}:{},status==='selected'&&s.backpackVisualEpoch?{backpackVisualEpoch:s.backpackVisualEpoch}:{}))]);
   }
   function ready(player) {
     if (sessions.has(player)) return;
@@ -85,6 +85,7 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
         catch(e){ player.dimension=player.id+1; throw e; }
         s.selected=found.id;
         s.identity=Object.freeze({owner:s.owner,characterId:found.id});
+        if(backpackVisualEnabled===true)try{s.backpackVisualEpoch=require('crypto').randomBytes(16).toString('hex');s.backpackVisualSeq=0;}catch(_){}
         send(player,s,'selected',Object.assign(response,{characterId:found.id}));
       } else {
         const list=await store.list(s.owner);
@@ -176,6 +177,15 @@ function install(mp, getStore, spawn, now = Date.now, resolveOwner = ownerId, {s
     const s=sessions.get(player);
     return s && s.selected && !s.blocked ? s.identity : null;
   }
-  return {ready,selectedContext,selectedIdentity};
+  function selectedBackpackVisual(player){
+    const s=sessions.get(player);
+    return s&&s.selected&&!s.blocked&&s.backpackVisualEpoch?{characterId:s.selected,epoch:s.backpackVisualEpoch}:null;
+  }
+  function publishBackpackVisual(player,id,show){
+    const s=sessions.get(player),scope=selectedBackpackVisual(player);
+    if(!scope||scope.characterId!==id||typeof show!=='boolean'||!Number.isSafeInteger(s.backpackVisualSeq)||s.backpackVisualSeq>=Number.MAX_SAFE_INTEGER)return false;
+    try{player.call('regal:backpackVisual:state',[JSON.stringify({epoch:scope.epoch,sequence:++s.backpackVisualSeq,show})]);return true;}catch(_){return false;}
+  }
+  return {ready,selectedContext,selectedIdentity,selectedBackpackVisual,publishBackpackVisual};
 }
 module.exports={install};

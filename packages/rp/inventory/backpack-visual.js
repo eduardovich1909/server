@@ -18,7 +18,7 @@ function readSlot(player,info={}) {
     info.reason='metadata';return null;
   } catch (_) {info.reason='exception';return null;}
 }
-function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},now=()=>Number(process.hrtime.bigint()/1000000n)}) {
+function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},publish=()=>{},now=()=>Number(process.hrtime.bigint()/1000000n)}) {
   const states=new WeakMap();
   function owned(player,id) {
     let c;
@@ -76,6 +76,20 @@ function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},now=(
       report(s,'restoreMismatch',after);
     }
   }
+  // The actual client may still have an empty slot even when the server
+  // setter/readback says otherwise. Publish a private cosmetic intent; a
+  // known foreign server accessory blocks projection, and an unavailable
+  // server getter never authorizes a client write without local proof.
+  function syncVisual(player,s) {
+    try {
+      if(states.get(player)!==s||!owned(player,s.id)||states.get(player)!==s)return;
+      const modelOk=Number.isInteger(modelHash)&&Number.isInteger(player.model)&&(player.model>>>0)===(modelHash>>>0);
+      const issue={},slot=modelOk&&s.equipped?readSlot(player,issue):null;
+      const available=slot?slot.drawable===0||same(slot,APPEARANCE):!(issue.drawable>0);
+      if(!owned(player,s.id)||states.get(player)!==s)return;
+      publish(player,s.id,Boolean(s.equipped&&modelOk&&available));
+    }catch(_) {}
+  }
   function observe(player,id,next) {
     const s=owned(player,id);
     if(!s || !next || typeof next.equipped!=='boolean' ||
@@ -87,6 +101,7 @@ function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},now=(
     // At equal revision this is idempotent on a stable ped, but also restores the
     // visual after a respawn resets the native outfit.
     try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
+    syncVisual(player,s);
   }
   async function refresh(player,id) {
     // The character flow records the selected slot immediately after calling spawn.
@@ -105,6 +120,7 @@ function createBackpackVisual({getContext,read,modelHash,diagnostic=()=>{},now=(
     const s=owned(player,id);
     if(!s || s.revision<0n)return;
     try { visible(player,s); } catch (_) { /* Entity may have disappeared. */ }
+    syncVisual(player,s);
   }
   return {observe,refresh,reconcile,nativeReset:player=>{const s=states.get(player);if(s)s.original=null;},drop:player=>states.delete(player)};
 }
