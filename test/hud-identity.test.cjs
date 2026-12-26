@@ -221,3 +221,25 @@ test('HUD date is independently validated and clears on unknown, pause and ident
  context({date:'01.03.2000'});handlers[FRAME]('{"v":1,"sessionId":43}');assert.equal(nodes['game-date'].hidden,true);
  context({date:'01.03.2000'});handlers[FRAME]('bad');assert.equal(nodes['game-date'].hidden,true);assert.equal(nodes.hud.hidden,true);
 });
+
+test('actual bundled HUD publishes documented native driver speed and CEF renders zero then hides passenger',()=>{
+ const events=new Map(),timers=new Map(),browsers=[],remote=[],nodes={},cefEvents={};let timerId=0;
+ const car={handle:14,model:22,getClass:()=>6,getPedInSeat:()=>driver,getSpeed:()=>speed};
+ const local={id:0,handle:9,vehicle:car,isTypingInTextChat:false};
+ let driver=9,speed=0;
+ const document={getElementById:id=>nodes[id]??={hidden:true,textContent:'',attributes:{},value:0,dataset:{},style:{},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];}}};
+ vm.runInNewContext(src('client_packages/regal/hud/app.js'),{document,mp:{events:{add:(k,f)=>cefEvents[k]=f}}});
+ const mp={players:{local},game:{vehicle:{getModelNumberOfSeats:()=>4},ui:{isPauseMenuActive:()=>false,isRadarHidden:()=>false}},
+  gui:{cursor:{visible:false,show(){assert.fail('HUD must not acquire focus');}},chat:{push(){}}},
+  events:{add(k,f){events.set(k,[...(events.get(k)||[]),f]);},callRemote:(...a)=>remote.push(a)},
+  browsers:{new(url){const b={url,call(k,v){cefEvents[k]?.(v);},destroy(){this.dead=true;}};browsers.push(b);return b;}}};
+ vm.runInNewContext(src('client_packages/index.js'),{mp,setTimeout:()=>1,clearTimeout(){},setInterval(f){timers.set(++timerId,f);return timerId;},clearInterval:i=>timers.delete(i)});
+ const emit=(k,...args)=>{for(const f of events.get(k)||[])f(...args);};
+ emit(HUD,snap);assert.equal(browsers.length,1);emit('browserDomReady',browsers[0]);
+ assert.equal(nodes.instrument.hidden,false);assert.equal(nodes['vehicle-speed'].textContent,'0');
+ const tick=()=>{for(const f of timers.values())f();};
+ speed=10;driver=local;tick();assert.equal(nodes['vehicle-speed'].textContent,'36');
+ driver=7;tick();assert.equal(nodes.instrument.hidden,true);
+ driver=local;local.vehicle=null;tick();assert.equal(nodes.instrument.hidden,true);
+ assert.deepEqual(remote,[]);assert.equal(browsers[0].dead,undefined);
+});

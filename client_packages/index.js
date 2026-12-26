@@ -2644,25 +2644,43 @@ function label(v) {
   return s && s.length<=72 && !/^(?:null|undefined|invalid)$/i.test(s) ? s : undefined;
 }
 function driverVehicle(game, local) {
-  const car=safely(()=>local.vehicle);
-  if (!car || !Number.isInteger(car.handle) || car.handle===0 || !Number.isInteger(local.handle) || local.handle===0) return;
-  const kind=safely(()=>car.getClass());
-  if (!Number.isInteger(kind) || !(kind>=0 && kind<=12 || kind>=17 && kind<=20 || kind===22)) return;
-  // Do not call getPedInSeat on unseatable models (the native is unsafe on trailers).
-  const seats=safely(()=>game.vehicle.getVehicleModelNumberOfSeats(car.model));
-  if (!Number.isInteger(seats) || seats<1 || safely(()=>car.getPedInSeat(-1))!==local.handle) return;
-  return {car,kind};
+  return safely(()=>{
+    const car=local.vehicle,pedHandle=local.handle,carHandle=car?.handle,model=car?.model;
+    if(!car||!Number.isSafeInteger(carHandle)||carHandle<=0||!Number.isSafeInteger(pedHandle)||pedHandle<=0||
+       !Number.isInteger(model)||model< -2147483648||model>4294967295||(model>>>0)===0)return;
+    const current=()=>local.vehicle===car&&local.handle===pedHandle&&car.handle===carHandle&&car.model===model;
+    const kind=car.getClass();
+    if(!Number.isInteger(kind)||!(kind>=0&&kind<=12||kind>=17&&kind<=20||kind===22)||!current())return;
+    // Exact RAGE JS API, not the longer GTA/C# native name:
+    // https://wiki.rage.mp/wiki/Vehicle::getModelNumberOfSeats
+    // Never call getPedInSeat on unseatable models (unsafe on trailers).
+    const seats=game.vehicle.getModelNumberOfSeats(model);
+    if(!Number.isInteger(seats)||seats<1||!current())return;
+    // https://wiki.rage.mp/wiki/Vehicle::getPedInSeat documents both a
+    // ped handle and object. A different wrapper is not proof of local.
+    const driver=car.getPedInSeat(-1);
+    if((driver!==pedHandle&&driver!==local)||!current())return;
+    return {car,kind,pedHandle,carHandle,model};
+  });
 }
-function readCar(game, local, seatbelt) {
+function readCar(mp, game, local, seatbelt) {
   const drive=driverVehicle(game,local);
   const belted=typeof seatbelt==='function'?seatbelt(local,drive):undefined;
   if(!drive)return;
-  const {car}=drive;
+  const {car,kind,pedHandle,carHandle,model}=drive;
+  const current=()=>safely(()=>mp.players.local===local&&local.vehicle===car&&local.handle===pedHandle&&car.handle===carHandle&&car.model===model)===true;
+  if(!current())return;
   const rawSpeed=safely(()=>car.getSpeed());
   if (!Number.isFinite(rawSpeed) || rawSpeed<0 || rawSpeed>320) return;
   const gear=safely(()=>car.gear), engine=safely(()=>car.getIsEngineRunning()), rpm=safely(()=>car.rpm);
   const lock=safely(()=>car.getDoorLockStatus()), lights=safely(()=>car.getLightsState(0,0));
   const low=asBool(lights&&lights.lightsOn), high=asBool(lights&&lights.highbeamsOn);
+  // A getter may observe a native transition during this sample. Reprove
+  // the exact original driver and vehicle after all telemetry reads.
+  if(!current())return;
+  const confirmed=driverVehicle(game,local);
+  if(!confirmed||confirmed.car!==car||confirmed.kind!==kind||confirmed.pedHandle!==pedHandle||
+     confirmed.carHandle!==carHandle||confirmed.model!==model||!current())return;
   return {speed:Math.round(rawSpeed*3.6),gear:Number.isInteger(gear)&&gear>0&&gear<=16?gear:undefined,
     rpm:Number.isFinite(rpm)&&rpm>=0&&rpm<=1?Math.round(rpm*100):undefined,
     engine:typeof engine==='boolean'?engine:undefined,locked:lock===2?true:lock===1?false:undefined,
@@ -2711,7 +2729,7 @@ module.exports=function createHudTelemetry(mp, now=Date.now, seatbelt) {
     const t=now();
     if (t>=nextContext) { context={...readLocation(game,local),...readWorld(game)};nextContext=t+1000; }
     const radarHidden=safely(()=>game.ui.isRadarHidden());
-    return {vehicle:readCar(game,local,seatbelt),...context,
+    return {vehicle:readCar(mp,game,local,seatbelt),...context,
       ...(typeof radarHidden==='boolean'?{radarHidden}:{}),paused:false};
   };
 };

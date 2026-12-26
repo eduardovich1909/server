@@ -9,7 +9,7 @@ test('client samples its own street and only a verified driver vehicle with km/h
     getIsEngineRunning:()=>true,getDoorLockStatus:()=>2,getLightsState:()=>({lightsOn:1,highbeamsOn:1})};
   const local={handle:33,vehicle:car,position:{x:1,y:2,z:3}};
   let addressCalls=0, zone='STRAW';
-  const mp={players:{local},game:{vehicle:{getVehicleModelNumberOfSeats:()=>2},
+  const mp={players:{local},game:{vehicle:{getModelNumberOfSeats:()=>2},
     pathfind:{getStreetNameAtCoord:()=>{addressCalls++;return {streetName:71};}},
     zone:{getNameOfZone:()=>zone},gxt:{get:()=> 'Строберри'},
     ui:{getStreetNameFromHashKey:()=> 'Дэвис-авеню',isPauseMenuActive:()=>false}}};
@@ -22,10 +22,10 @@ test('client samples its own street and only a verified driver vehicle with km/h
 test('unknown states are absent and planner never queries driver seat for an unsupported or unseatable model',()=>{
   const make=require('../client_packages/regal/hud-telemetry');
   let queried=0;const car={handle:4,model:7,getClass:()=>11,getPedInSeat:()=>{queried++;return 8;},getSpeed:()=>0,gear:0,getIsEngineRunning:()=>null,getDoorLockStatus:()=>3,getLightsState:()=>null};
-  const mp={players:{local:{handle:8,vehicle:car}},game:{vehicle:{getVehicleModelNumberOfSeats:()=>0}}};
+  const mp={players:{local:{handle:8,vehicle:car}},game:{vehicle:{getModelNumberOfSeats:()=>0}}};
   const sample=make(mp);assert.equal(sample().vehicle,undefined);assert.equal(queried,0);
-  mp.game.vehicle.getVehicleModelNumberOfSeats=()=>2;assert.deepEqual(sample().vehicle,{speed:0,gear:undefined,rpm:undefined,engine:undefined,locked:undefined,lights:undefined});
-  car.getClass=()=>16;assert.equal(sample().vehicle,undefined);assert.equal(queried,1);
+  mp.game.vehicle.getModelNumberOfSeats=()=>2;assert.deepEqual(sample().vehicle,{speed:0,gear:undefined,rpm:undefined,engine:undefined,locked:undefined,lights:undefined});
+  car.getClass=()=>16;assert.equal(sample().vehicle,undefined);assert.equal(queried,2);
 });
 test('server reports actual player pool online count, not the HUD-subscribed subset; updates only changed values',()=>{
   const mp={players:{length:2},joaat:()=>1,Vector3:class{},events:{add:(k,f)=>ev[k]=f,addCommand(){}}};
@@ -100,4 +100,72 @@ test('HUD and Calendar reuse one date validator; native date does not depend on 
  assert.deepEqual(make.readWorld(game),{date:'31.12.2025'});
  game.clock={getDayOfMonth:()=>1,getMonth:()=>0,getYear:()=>2026};assert.deepEqual(make.readWorld(game),{date:'01.01.2026'});
  game.clock.getDayOfMonth=()=>{throw Error('native unavailable');};assert.deepEqual(make.readWorld(game),{});
+});
+
+test('documented JS seat count and numeric or exact local ped return show zero speed; passenger and foreign object fail closed',()=>{
+ const make=require('../client_packages/regal/hud-telemetry');let seats=4,driver,queries=0;
+ const car={handle:14,model:22,getClass:()=>6,getPedInSeat:i=>{assert.equal(i,-1);queries++;return driver;},getSpeed:()=>0};
+ const local={handle:9,vehicle:car};
+ const game={vehicle:{getModelNumberOfSeats:model=>{assert.equal(model,22);return seats;},
+   getVehicleModelNumberOfSeats:()=>assert.fail('not the documented JS native')},ui:{isPauseMenuActive:()=>false}};
+ const sample=make({players:{local},game});
+ driver=9;assert.equal(sample().vehicle.speed,0);
+ driver=local;assert.equal(sample().vehicle.speed,0);
+ for(const result of [0,7,{}, {handle:9},null,undefined]){driver=result;assert.equal(sample().vehicle,undefined);}
+ driver=local;seats=0;const before=queries;assert.equal(sample().vehicle,undefined);assert.equal(queries,before);
+ seats=undefined;assert.equal(sample().vehicle,undefined);assert.equal(queries,before);
+ seats=4;delete game.vehicle.getModelNumberOfSeats;assert.equal(sample().vehicle,undefined);assert.equal(queries,before);
+});
+test('invalid model, changing native handle/vehicle or unseatable trailer never confirms driver',()=>{
+ const make=require('../client_packages/regal/hud-telemetry');let seatCalls=0,driverCalls=0;
+ const car={handle:14,model:22,getClass:()=>11,getPedInSeat:()=>{driverCalls++;return 9;},getSpeed:()=>12};
+ const local={handle:9,vehicle:car};
+ const game={vehicle:{getModelNumberOfSeats:()=>{seatCalls++;return 0;}}};
+ for(const model of [0,undefined,NaN,'22',4294967296,-2147483649]){
+  car.model=model;assert.equal(make.driverVehicle(game,local),undefined);
+ }
+ assert.equal(seatCalls,0);
+ car.model=22;assert.equal(make.driverVehicle(game,local),undefined);assert.equal(driverCalls,0);
+ game.vehicle.getModelNumberOfSeats=()=>4;
+ car.getPedInSeat=()=>{local.vehicle=null;return 9;};assert.equal(make.driverVehicle(game,local),undefined);
+ local.vehicle=car;car.getPedInSeat=()=>{car.handle=15;return 9;};assert.equal(make.driverVehicle(game,local),undefined);
+});
+
+test('vehicle frame is suppressed when telemetry getters invalidate the exact driver or vehicle proof',()=>{
+ const make=require('../client_packages/regal/hud-telemetry');
+ const cases=[
+  x=>{x.local.vehicle=null;},
+  x=>{x.driver=7;},
+  x=>{x.local.vehicle={...x.car};},
+  x=>{x.car.handle=15;},
+  x=>{x.car.model=23;},
+  x=>{x.local.handle=10;x.driver=10;},
+  x=>{x.mp.players.local={...x.local};},
+  x=>{x.car.getClass=()=>16;},
+  x=>{x.mp.game.vehicle.getModelNumberOfSeats=()=>0;}
+ ];
+ for(const invalidate of cases){
+  const x={driver:9};
+  x.car={handle:14,model:22,getClass:()=>6,getPedInSeat:()=>x.driver,getSpeed:()=>0};
+  x.local={handle:9,vehicle:x.car};
+  x.mp={players:{local:x.local},game:{vehicle:{getModelNumberOfSeats:()=>4}}};
+  const sample=make(x.mp);
+  assert.equal(sample().vehicle.speed,0);
+  x.car.getSpeed=()=>{invalidate(x);return 10;};
+  assert.equal(sample().vehicle,undefined);
+ }
+});
+
+test('late vehicle telemetry and seatbelt callbacks cannot publish a revoked driver frame',()=>{
+ const make=require('../client_packages/regal/hud-telemetry');
+ let driver=9,beltRevokes=false;
+ const car={handle:14,model:22,getClass:()=>6,getPedInSeat:()=>driver,getSpeed:()=>10};
+ const local={handle:9,vehicle:car};
+ const mp={players:{local},game:{vehicle:{getModelNumberOfSeats:()=>4}}};
+ const sample=make(mp,()=>0,()=>{if(beltRevokes)local.vehicle=null;return false;});
+ assert.equal(sample().vehicle.speed,36);
+ car.getLightsState=()=>({get lightsOn(){driver=7;return 1;},highbeamsOn:0});
+ assert.equal(sample().vehicle,undefined);
+ driver=9;delete car.getLightsState;beltRevokes=true;
+ assert.equal(sample().vehicle,undefined);
 });

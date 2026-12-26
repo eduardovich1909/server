@@ -84,14 +84,14 @@ def _fingerprint(s):
     return (s.st_dev, s.st_ino, s.st_mode, s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
 
-def read_summary(report_root, file_name, expected_sha, expected_run):
+def _read_report_bytes(report_root, file_name):
     """Read one explicit .json direct child of the trusted absolute report root.
 
     POSIX cloud-local secure descriptor walk only; fail closed when unavailable.
     No directory search, symlinks, hardlinks, archive extraction or writing.
     The external receiver's filename convention is not assumed.
     """
-    if not _expected(expected_sha, expected_run) or type(file_name) is not str or not NAME.fullmatch(file_name):
+    if type(file_name) is not str or not NAME.fullmatch(file_name):
         return None
     if os.name != "posix" or not all(hasattr(os, k) for k in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK", "O_CLOEXEC")):
         return None
@@ -122,7 +122,7 @@ def read_summary(report_root, file_name, expected_sha, expected_run):
             return None
         if _fingerprint(before) != _fingerprint(os.fstat(fd)) or _fingerprint(before) != _fingerprint(os.stat(file_name, dir_fd=directory, follow_symlinks=False)):
             return None
-        return validate_summary(bytes(raw), expected_sha, expected_run)
+        return bytes(raw)
     except (OSError, TypeError, ValueError, OverflowError):
         return None
     finally:
@@ -130,3 +130,11 @@ def read_summary(report_root, file_name, expected_sha, expected_run):
             os.close(fd)
         if directory is not None:
             os.close(directory)
+
+
+def read_summary(report_root, file_name, expected_sha, expected_run):
+    """Read one explicitly authorized local summary; no receiver convention."""
+    if not _expected(expected_sha, expected_run):
+        return None
+    raw = _read_report_bytes(report_root, file_name)
+    return validate_summary(raw, expected_sha, expected_run)
