@@ -295,6 +295,11 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  const first=await open(),cef=first.cef;
  assert.equal(cef.visible(),true);assert.equal(cef.hidden('lock'),false);assert.equal(cef.text('world-lock-clock'),'08:05');
  await click(first,'unlock');assert.equal(cef.hidden('home'),false);assert.equal(cef.disabled('open-weather'),false);assert.equal(cef.disabled('calendar-preview'),false);
+ // Home indicator on Home is a harmless no-op; a dropped command must
+ // never latch CEF pending and prevent the next actual app button.
+ cef.click('home-button');assert.equal(cef.commands.length,0);await dispatch(first);
+ await click(first,'open-weather');assert.equal(cef.hidden('weather-app'),false,'Home indicator must not strand CEF pending');
+ assert.equal(cef.disabled('home-button'),false);await click(first,'home-button');assert.equal(cef.hidden('home'),false);assert.equal(cef.disabled('home-button'),true);
  assert.equal(cef.disabled('open-messages'),true);assert.equal(cef.disabled('open-contacts'),true);
  await click(first,'open-weather');assert.equal(cef.hidden('weather-app'),false);assert.equal(cef.text('weather-condition'),'Дождь');assert.equal(cef.text('weather-time'),'08:05');
  minute=6;tick();assert.equal(cef.text('weather-time'),'08:06');await click(first,'weather-back');
@@ -305,10 +310,36 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  await click(first,'open-garage');assert.equal(cef.hidden('garage'),false);assert.equal(cef.children('rows').length,1);
  const row=cef.children('rows')[0];assert.equal(row.children[1].textContent,'Blista');row.onclick();await dispatch(first);
  assert.equal(cef.hidden('detail'),false);assert.match(cef.text('detail-copy'),/Маршрут не построен/);
- await click(first,'close-detail');assert.equal(cef.children('rows').length,1);cef.escape();await dispatch(first);
+ await click(first,'close-detail');assert.equal(cef.children('rows').length,1);
+ // A quick second read must not be sent into the server's 250 ms rate
+ // window (where it would be silently dropped and close the handset).
+ const beforeRefresh=remotes.length;await click(first,'refresh');
+ assert.equal(remotes.length,beforeRefresh,'refresh must wait for read cooldown');
+ assert.match(cef.text('message-title'),/Загрузка/);
+ now+=249;ce.get('render')();await drain();assert.equal(remotes.length,beforeRefresh);
+ now++;ce.get('render')();await drain();assert.equal(remotes.length,beforeRefresh+1);
+ assert.equal(cef.children('rows').length,1);
+ const beforeCancelled=remotes.length;await click(first,'refresh');
+ assert.equal(remotes.length,beforeCancelled);cef.escape();await dispatch(first);
+ now+=250;ce.get('render')();await drain();assert.equal(remotes.length,beforeCancelled,'queued read cannot survive close');
  assert.equal(first.destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);assert.equal(cef.visible(),false);
  tick();scope=b;const second=await open();await click(second,'unlock');await click(second,'open-garage');assert.equal(second.cef.children('rows')[0].children[1].textContent,'Sultan');
- focusMenu('inventory',true);tick();assert.equal(second.destroyed,true);assert.deepEqual([...modals],['inventory']);assert.equal(cursor.visible,true);assert.equal(second.cef.visible(),false);
+ // Native lifecycle can synchronously retire the exact lease while health
+ // is sampled immediately before a deferred read.
+ const beforeDeath=remotes.length;await click(second,'refresh');assert.equal(remotes.length,beforeDeath);
+ let healthSamples=0;mp.players.local.getHealth=()=>{if(++healthSamples===5)ce.get('playerDeath')(mp.players.local);return 200;};
+ now+=250;ce.get('render')();await drain();
+ assert.equal(second.destroyed,true);assert.equal(remotes.length,beforeDeath,'retired lease cannot dispatch queued read');
+ mp.players.local.getHealth=()=>200;tick();const third=await open();await click(third,'unlock');await click(third,'open-garage');
+ const beforeFocus=remotes.length;await click(third,'refresh');
+ focusMenu('inventory',true);tick();assert.equal(remotes.length,beforeFocus);assert.equal(third.destroyed,true);assert.deepEqual([...modals],['inventory']);assert.equal(cursor.visible,true);assert.equal(third.cef.visible(),false);
+ focusMenu('inventory',false);cursor.show(false);tick();
+ const fourth=await open();await click(fourth,'unlock');await click(fourth,'open-garage');
+ const beforeExpiry=remotes.length;await click(fourth,'refresh');now+=60000;ce.get('render')();await drain();
+ assert.equal(fourth.destroyed,true);assert.equal(remotes.length,beforeExpiry);
+ tick();const fifth=await open();await click(fifth,'unlock');await click(fifth,'open-garage');
+ const beforeRollback=remotes.length;await click(fifth,'refresh');now--;ce.get('render')();await drain();
+ assert.equal(fifth.destroyed,true);assert.equal(remotes.length,beforeRollback);
  assert.ok(remotes.every(([n])=>n===P+'open'||n===P+'read'));
  assert.equal((await db.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,2);
 });

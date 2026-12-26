@@ -18,9 +18,16 @@ with sync_playwright() as p:
             page.evaluate("url=>{document.documentElement.style.backgroundImage='url('+url+')';document.documentElement.style.backgroundSize='cover';document.documentElement.style.backgroundPosition='center';}",scene)
         else: page.evaluate("document.documentElement.style.background='#6a7175'")
         assert not page.locator('#mark').is_visible()
+        for name,state in [('loading',{'status':'loading'}),('empty',{'status':'ready','job':None,'nativeMap':False}),('unavailable',{'status':'unavailable'})]:
+            page.evaluate("s=>window.events['regal:jobsUI:state'](JSON.stringify(s))",state)
+            assert page.locator('#title').inner_text()=='Работы'
+            assert page.locator('#brand-label').inner_text()=='RP' and page.locator('#description').is_hidden() and not page.locator('#description').inner_text()
+            assert page.locator('#mark').is_hidden() and page.locator('#native-map').is_hidden() and page.locator('#status').is_visible()
+            page.screenshot(path=str(OUT/f'{name}-{w}x{h}.png'))
         page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:'courier',nativeMap:true}))")
         page.evaluate('document.fonts.ready')
         assert page.locator('#mark').is_visible() and page.locator('#mark').is_enabled()
+        assert page.locator('#title').inner_text()=='Курьер' and page.locator('#description').is_visible() and page.locator('#brand-label').inner_text()=='DELIVERY'
         assert page.locator('#decorative-map').evaluate('e=>e.complete&&e.naturalWidth===1024&&e.naturalHeight===1024')
         assert page.locator('#native-map').inner_text()=='Открыть карту GTA'
         assert page.locator('#native-map').is_enabled() and page.locator('.dot').count()==0
@@ -37,6 +44,7 @@ with sync_playwright() as p:
         assert page.evaluate("window.sent.filter(x=>x[0]==='regal:jobsUI:mark').length")==1
         page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'unavailable'}))")
         assert not page.locator('#mark').is_visible() and page.locator('#status').is_visible()
+        assert page.locator('#title').inner_text()=='Работы' and page.locator('#description').is_hidden()
         page.evaluate("window.events['regal:jobsUI:state'](JSON.stringify({status:'ready',job:'trial-courier',nativeMap:true,trialRouteEnabled:true}))")
         assert page.locator('#title').inner_text()=='Пробная доставка'
         assert page.locator('#description').inner_text()=='Подойдите к точке выдачи\nи нажмите E пешком.'

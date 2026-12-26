@@ -4,6 +4,57 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 168,
+      "mainSha": "982e90997b73cf04154437539935be1fbc9064b0",
+      "prSha": "9e15bc148fc5bf7e579fc6b7dbd853c166afad3c",
+      "mergedAt": "2026-12-26T19:56:14Z",
+      "title": "Защита действующего Гаража и личного инвентаря",
+      "changes": [
+        "Токен чтения Гаража привязан к исходному нативному игроку, выбранной личности и неизменяемым полям владельца. Отзыв при смене контекста не позволяет отправить старую страницу; новое корректное открытие сохранено.",
+        "Перемещение личных предметов при наблюдаемом утрате контекста откатывается вместе с ревизией и квитанцией. Проверка актуальности после нативных вызовов не ослабляет законную операцию и повтор. Nearby проверяется отдельно без разрешения операций с предметами на земле."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "9e15bc148fc5bf7e579fc6b7dbd853c166afad3c",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51999468632",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "982e90997b73cf04154437539935be1fbc9064b0",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "52000411148",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1255,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "982e90997b",
+          "observedAt": "2026-12-26T20:04:19Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 167,
       "mainSha": "31d3c3a1a80001ca16ff1f7aba177e0a61f006ad",
       "prSha": "9e0ff2e920927eec846b00f0ecf212a862df6385",

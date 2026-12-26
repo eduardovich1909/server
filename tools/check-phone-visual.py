@@ -40,6 +40,7 @@ with sync_playwright() as pw:
         assert p.locator('#world-lock-weather').inner_text()=='Дождь'
         fit();shot('lock-world');p.locator('#unlock').click();assert p.evaluate('sent.at(-1)')==[NS+'action',GEN,seq,'unlock']
         draw('home');fit();assert p.locator('.app:enabled').count()==1
+        assert p.locator('#home-button').is_disabled();previous_count=p.evaluate('sent.length');p.locator('#home-button').evaluate('e=>e.click()');assert p.evaluate('sent.length')==previous_count
         # Low-height viewports keep labels legible without expanding the approved app cells.
         assert p.locator('.app').first.evaluate('e=>getComputedStyle(e).fontSize')==('13px' if h<=800 else '10px')
         assert p.locator('#world-home-date').evaluate('e=>getComputedStyle(e).fontSize')==('13px' if h<=800 else '10px')
