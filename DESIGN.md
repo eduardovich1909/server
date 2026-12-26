@@ -2,7 +2,7 @@
 
 ## 26.12 11:00: Fleeca A2 read-only cash recovery
 
-Утверждённая A2 геометрия, Inter и исходные SVG неизменны. Existing approved deposit/withdraw icons and existing read-only pending/historical states distinguish actual original operation, no current balance, no new payment or new layout. 16 additional runtime-renderer test-fixture captures (deposit/withdraw pending and historical at four sizes); 68 Fleeca frames total. Exact browser matrix and coordinator/designer visual review pending. No new phone or transport visual design, no native GTA acceptance.
+Утверждённая A2 геометрия, Inter и исходные SVG неизменны. Existing approved deposit/withdraw icons and existing read-only pending/historical states distinguish actual original operation, no current balance, no new payment or new layout. 16 additional runtime-renderer test-fixture captures (deposit/withdraw pending and historical at four sizes); 68 Fleeca frames total. [Exact Chrome matrix](https://github.com/eduardovich1909/server/actions/runs/51895387396) passed 332 captures (68 Fleeca, 76 Refuel, 148 Phone, 40 Customs). Designer/coordinator independently inspected all 16 new states at four sizes, PASS; original 316 captures vs PR136 final: 287 byte-identical, 29 minor raster differences ≤592 pixels. No clipping, correct icons and labels, pending all dashes and read-only check, historical saved receipt separately from current balance and read-only refresh. Docs-only final CI rerun required. No new phone or transport visual design, no native GTA acceptance.
 
 ## 26.12 09:00: закрытые состояния восстановления
 
