@@ -3,7 +3,7 @@
 const {randomBytes}=require('crypto');
 const {testConfig}=require('../characters/domain');
 const {position}=require('../characters/spawns');
-const {prepareCourier,activeDelivery,startDelivery,finishDelivery,validRoute}=require('./courier');
+const {prepareCourier,activeDelivery,startDelivery,finishDelivery,readDeliveryReceipt,validRoute}=require('./courier');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const NS='regal:courier:';
 const INTERVAL=1000;
@@ -87,10 +87,11 @@ function install(mp,{route:configured,getStore,getIdentity,now=Date.now,prepare=
   const offer=()=>({pickup:route.pickup,reward:route.reward});
   function atPickup(p){return isWithin(interactionOrigin(p),route.pickup,3);}
   async function handle(action,p,args){
-    if(args.length!==(action==='finish'?2:1))return;
+    const needsJob=action==='finish'||action==='recover';
+    if(args.length!==(needsJob?2:1))return;
     const [requestId,jobId]=args;
     if(typeof requestId!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(requestId)||
-      (action==='finish'&&(typeof jobId!=='string'||!/^[0-9a-f]{32}$/.test(jobId))))return;
+      (needsJob&&(typeof jobId!=='string'||!/^[0-9a-f]{32}$/.test(jobId))))return;
     if(action==='start'&&!atPickup(p))return;
     const id=nativeId(p),ctx=selected(p,id);
     if(!ctx)return;
@@ -103,6 +104,10 @@ function install(mp,{route:configured,getStore,getIdentity,now=Date.now,prepare=
       if(session.revoked||requests.get(p)!==session)return null;
       const c=selected(p,id);
       if(!c||c!==ctx||c.owner!==identity.owner||c.characterId!==identity.characterId){session.revoked=true;return null;}
+      // Native pool callbacks can overlap quit or selected scope replacement.
+      let latest;try{latest=getIdentity(p);}catch(_){}
+      if(latest!==ctx||latest.owner!==identity.owner||latest.characterId!==identity.characterId||
+        session.revoked||requests.get(p)!==session||retired.has(p)){session.revoked=true;return null;}
       return p;
     };
     let result={code:'unavailable'};
@@ -112,6 +117,17 @@ function install(mp,{route:configured,getStore,getIdentity,now=Date.now,prepare=
       if(action==='sync'){
         const job=await activeDelivery(db,identity.owner,identity.characterId);
         result=job?{code:'active',job}:{code:'ready',...offer()};
+      }else if(action==='recover'){
+        const receipt=await readDeliveryReceipt(db,{...identity,jobId});
+        if(!current())return;
+        if(!receipt)result={code:'unknown'};
+        else{
+          result={code:'recovered',receipt};
+          try{
+            const job=await activeDelivery(db,identity.owner,identity.characterId);
+            result=job?{...result,job}:{...result,...offer()};
+          }catch(_){ /* Exact recovered receipt is independent of fresh route read. */ }
+        }
       }else if(action==='start'){
         if(!atPickup(current()))result={code:'position'};
         else result=await startDelivery(db,{...identity,jobId:randomBytes(16).toString('hex')},route,current);
@@ -138,7 +154,7 @@ function install(mp,{route:configured,getStore,getIdentity,now=Date.now,prepare=
     // for sync after character selection; no database read before that.
     if(selected(p,nativeId(p)))try{p.call(NS+'available',[]);}catch(_){}
   }
-  for(const action of ['sync','start','finish'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
+  for(const action of ['sync','start','finish','recover'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   mp.events.add('playerQuit',p=>{retired.add(p);requests.delete(p);});
   for(const event of ['playerDeath','playerSpawn','playerStartEnterVehicle','playerStartExitVehicle','playerEnterVehicle','playerExitVehicle'])mp.events.add(event,p=>requests.delete(p));
   function directory(p){try{return selected(p,nativeId(p))&&p.dimension===route.pickup.dimension?{id:'trial-courier',pickup:point(route.pickup)}:null;}catch(_){return null;}}

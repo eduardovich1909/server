@@ -7,16 +7,16 @@ const pickup={x:1,y:2,z:3,dimension:0};
 const destination={x:101,y:2,z:3,dimension:0};
 const job={jobId:'a'.repeat(32),routeId:'fixture',reward:'250',destination};
 function fixture(){
-  let time=10000,modal=false,arrival=false;
+  let time=10000,modal=false,arrival=false,remoteHook=()=>{};
   const events=new Map(),keys=new Map(),sent=[],blips=[];
   const player={nativeHealth:200,getHealth(){return this.nativeHealth;},isDead(){return this.nativeHealth<=0;},position:{...pickup},dimension:0,isTypingInTextChat:false};
-  const mp={events:{add:(k,f)=>events.set(k,f),callRemote:(...a)=>sent.push(a)},keys:{bind:(k,_release,f)=>keys.set(k,f)},
+  const mp={events:{add:(k,f)=>events.set(k,f),callRemote:(...a)=>{sent.push(a);remoteHook(...a);}},keys:{bind:(k,_release,f)=>keys.set(k,f)},
     players:{local:player},gui:{cursor:{visible:false},chat:{}},game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},
     blips:{new:(_sprite,position,options)=>{const b={position,options,handle:1,route:false,dead:false,setRoute(v){this.route=v;},destroy(){this.dead=true;}};blips.push(b);return b;}}};
   const sample=install(mp,()=>modal,()=>arrival,()=>false,()=>time);
   const event=(k,...args)=>events.get(k)?.(...args);
   const answer=(data,key=sent.at(-1)?.[1])=>event(ns+'result',key,JSON.stringify(data));
-  return {sample,player,sent,blips,event,answer,press:()=>keys.get(0x45)?.(),modal:v=>modal=v,arrival:v=>arrival=v,advance:n=>time+=n};
+  return {sample,player,sent,blips,event,answer,remoteHook:fn=>remoteHook=fn,replaceLocal:()=>{mp.players.local={...mp.players.local};},restoreLocal:()=>{mp.players.local=player;},press:()=>keys.get(0x45)?.(),modal:v=>modal=v,arrival:v=>arrival=v,advance:n=>time+=n};
 }
 test('available plus selected gates sync; only a validated response draws a task and owned route',()=>{
   const f=fixture();f.event(ns+'available');assert.equal(f.sample(),undefined);assert.equal(f.sent.length,0);
@@ -35,7 +35,7 @@ test('available plus selected gates sync; only a validated response draws a task
   assert.deepEqual(f.sample(),{kind:'delivery',reward:'250',near:false,route:true});
 });
 test('arrival, exactly confirmed payout, transient display, and reset release only owned markers',()=>{
-  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected'}));f.sample();
+  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();
   f.answer({code:'active',job});f.player.position={...destination};f.advance(1200);f.press();
   assert.equal(f.sent.at(-1)[0],ns+'finish');assert.equal(f.sent.at(-1)[2],job.jobId);
   f.answer({code:'paid',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},pickup,reward:'250'});
@@ -44,7 +44,7 @@ test('arrival, exactly confirmed payout, transient display, and reset release on
   f.event('regal:characters:open');assert.equal(f.sample(),undefined);assert.equal(f.blips.every(b=>b.dead),true);
 });
 test('malformed response and unknown state do not show fictitious earnings; bounded retry recovers',()=>{
-  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected'}));f.sample();
+  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();
   f.answer({code:'ready',pickup,reward:'1.2'});assert.equal(f.sample(),undefined);
   f.advance(5001);f.sample();assert.equal(f.sent.length,2);
   f.answer({code:'active',job});f.player.dimension=1;assert.equal(f.sample().route,false);
@@ -63,7 +63,7 @@ test('shared dispatcher mode leaves E binding to the entry point; arrival gets f
   courier.interact();assert.equal(sent.length,1);
 });
 test('outage backs off repeated sync and clears stale interaction after timeout',()=>{
-  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected'}));f.sample();
+  const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();
   f.answer({code:'ready',pickup,reward:'250'});
   assert.equal(f.sample().near,true);
   f.advance(1200);f.press();assert.equal(f.sent.length,2);
@@ -79,4 +79,75 @@ test('outage backs off repeated sync and clears stale interaction after timeout'
   f.answer({code:'ready',pickup,reward:'250'});
   f.advance(1200);assert.equal(f.sample().near,true);
   f.press();assert.equal(f.sent.length,5);
+});
+
+test('lost finish acknowledgement queries exact receipt read-only before showing payout or new route',()=>{
+ const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();
+ f.answer({code:'active',job});f.player.position={...destination};f.advance(1200);f.press();
+ assert.equal(f.sent.at(-1)[0],ns+'finish');
+ f.advance(8001);assert.equal(f.sample(),undefined);
+ f.advance(2000);f.sample();
+ assert.equal(f.sent.at(-1)[0],ns+'recover');assert.equal(f.sent.at(-1)[2],job.jobId);
+ f.answer({code:'recovered',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},pickup,reward:'250'});
+ assert.deepEqual(f.sample(),{kind:'paid',reward:'250',near:false,route:false});
+ f.advance(4000);assert.equal(f.sample().kind,'pickup');
+ assert.equal(f.sent.filter(a=>a[0]===ns+'finish').length,1);
+});
+
+function loseFinish(){
+ const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();
+ f.answer({code:'active',job});f.player.position={...destination};f.advance(1200);f.press();const old=f.sent.at(-1)[1];
+ f.advance(8001);f.sample();f.advance(2000);f.sample();
+ assert.equal(f.sent.at(-1)[0],ns+'recover');return {f,old};
+}
+test('unknown recovery never announces payout and fresh sync is read-only; late ACK ignored',()=>{
+ const {f,old}=loseFinish(),receipt={jobId:job.jobId,reward:'250',balanceAfter:'250'};
+ f.answer({code:'paid',receipt,pickup,reward:'250'},old);assert.equal(f.sample(),undefined);
+ f.answer({code:'unknown'});assert.equal(f.sample(),undefined);
+ f.advance(4000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'sync');
+ f.answer({code:'active',job});assert.equal(f.sample().kind,'delivery');
+ assert.equal(f.sent.filter(a=>a[0]===ns+'finish').length,1);
+});
+test('receipt recovery accepts one exact historical notice without replacing newer active order',()=>{
+ const {f}=loseFinish(),key=f.sent.at(-1)[1],newer={...job,jobId:'b'.repeat(32),destination:{...destination,x:200}};
+ const response={code:'recovered',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},job:newer};
+ f.answer(response);assert.equal(f.sample().kind,'paid');f.advance(4000);
+ assert.equal(f.sample().kind,'delivery');f.answer(response,key);assert.equal(f.sample().kind,'delivery');
+ assert.equal(f.sample.canMarkPickup(pickup),false);
+});
+test('receipt recovery expires, rejects mismatched receipt and old selected scope without repeating mutation',()=>{
+ const {f}=loseFinish();
+ f.answer({code:'recovered',receipt:{jobId:job.jobId,reward:'251',balanceAfter:'251'},pickup,reward:'250'});
+ assert.equal(f.sample(),undefined);
+ f.advance(4000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'recover');const old=f.sent.at(-1)[1];
+ f.advance(8000);f.sample();f.advance(8000);f.sample();
+ const third=f.sent.at(-1)[1];assert.equal(f.sent.at(-1)[0],ns+'recover');
+ f.advance(20000);f.sample();
+ f.answer({code:'recovered',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},pickup,reward:'250'},third);
+ assert.notEqual(f.sample()?.kind,'paid');
+ f.advance(30000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'sync');
+ assert.equal(f.sent.filter(a=>a[0]===ns+'recover').length,3);
+ const b=loseFinish().f,key=b.sent.at(-1)[1];
+ b.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'2'}));
+ b.answer({code:'recovered',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},pickup,reward:'250'},key);
+ assert.equal(b.sample(),undefined);
+ assert.equal(f.sent.filter(a=>a[0]===ns+'finish').length,1);
+});
+
+test('finish transport exception after actor replacement cannot start receipt recovery, even if old wrapper returns',()=>{
+ const f=fixture();f.event(ns+'available');f.event('regal:characters:state',JSON.stringify({status:'selected',characterId:'1'}));f.sample();
+ f.answer({code:'active',job});f.player.position={...destination};f.advance(1200);
+ f.remoteHook(name=>{if(name===ns+'finish'){f.replaceLocal();throw Error('ack lost');}});
+ f.press();f.restoreLocal();f.advance(2000);f.sample();
+ assert.equal(f.sent.at(-1)[0],ns+'sync');assert.equal(f.sent.filter(a=>a[0]===ns+'recover').length,0);
+ assert.notEqual(f.sample()?.kind,'paid');
+});
+test('late recovered result from original actor cannot display after local wrapper replacement',()=>{
+ const {f}=loseFinish(),key=f.sent.at(-1)[1];
+ f.replaceLocal();
+ f.answer({code:'recovered',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},pickup,reward:'250'},key);
+ assert.equal(f.sample(),undefined);
+ f.restoreLocal();f.advance(4000);f.sample();assert.equal(f.sent.at(-1)[0],ns+'sync');
+ f.answer({code:'recovered',receipt:{jobId:job.jobId,reward:'250',balanceAfter:'250'},pickup,reward:'250'},key);
+ assert.notEqual(f.sample()?.kind,'paid');
 });

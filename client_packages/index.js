@@ -2420,15 +2420,15 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     return v&&[v.x,v.y,v.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(v.dimension)&&v.dimension>=0?
       {x:v.x,y:v.y,z:v.z,dimension:v.dimension}:null;
   }
-  let enabled=false,selected=false,state=null,pending=null,needSync=false,last=-Infinity,sequence=0,failures=0,retryAt=-Infinity;
-  let blip=null,blipKey=null,routeSet=false,blipRetry=-Infinity,notice=null;
+  let enabled=false,selected=false,selectedCharacter=null,selectedGeneration=null,state=null,pending=null,needSync=false,last=-Infinity,sequence=0,failures=0,retryAt=-Infinity;
+  let blip=null,blipKey=null,routeSet=false,blipRetry=-Infinity,notice=null,recovery=null;
   function clearBlip(){
     const old=blip;blip=null;blipKey=null;routeSet=false;
     try{old?.setRoute?.(false);}catch(_){}
     try{old?.destroy();}catch(_){}
   }
   function reset(){
-    enabled=false;selected=false;state=null;pending=null;needSync=false;notice=null;last=-Infinity;blipRetry=-Infinity;failures=0;retryAt=-Infinity;clearBlip();
+    enabled=false;selected=false;selectedCharacter=null;selectedGeneration=null;state=null;pending=null;needSync=false;notice=null;recovery=null;last=-Infinity;blipRetry=-Infinity;failures=0;retryAt=-Infinity;clearBlip();
   }
   function change(next){
     const old=state?.point,p=next?.point;
@@ -2437,7 +2437,17 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     }
     state=next;
   }
-  function recover(){
+  function scopeCurrent(scope){
+    try{return !!scope&&!!scope.actor&&scope.actor===mp.players?.local&&enabled&&selected&&
+      scope.characterId===selectedCharacter&&scope.generation===selectedGeneration;}catch(_){return false;}
+  }
+  function recover(req){
+    // Recovery always belongs to the original finish actor and selected
+    // generation, never the actor observed later during timeout/retry.
+    if(req&&!scopeCurrent(req)||recovery&&!scopeCurrent(recovery))recovery=null;
+    if(req?.action==='finish'&&scopeCurrent(req)&&jobId(req.id)&&dollars(req.reward)){
+      recovery={id:req.id,reward:req.reward,actor:req.actor,characterId:req.characterId,generation:req.generation,attempts:0,until:now()+30000};
+    }
     // Clear an unconfirmed target; failed mutations are never retried, only a fresh read.
     change(null);needSync=true;
     failures=Math.min(5,failures+1);
@@ -2457,6 +2467,10 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     const p=point(d.pickup);
     return p&&dollars(d.reward)?{kind:'pickup',point:p,reward:d.reward}:null;
   }
+  function validReceipt(receipt,req){
+    return receipt&&receipt.jobId===req.id&&dollars(receipt.reward)&&receipt.reward===req.reward&&
+      typeof receipt.balanceAfter==='string'&&/^(?:0|[1-9][0-9]{0,15})$/.test(receipt.balanceAfter)&&Number(receipt.balanceAfter)<=Number.MAX_SAFE_INTEGER;
+  }
   function closeToPoint(){
     if(!state||pending||needSync||notice||isMenuOpen()||nearWelcome()||nearGarage())return false;
     try{
@@ -2470,9 +2484,14 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
   function request(action,id){
     if(!enabled||!selected||pending||now()-last<1150)return false;
     const key='c'+now().toString(36)+'_'+(++sequence).toString(36);
-    pending={key,action,id,deadline:now()+8000};last=now();
-    if(action==='sync')needSync=false;
-    try{mp.events.callRemote(ns+action,key,...(id?[id]:[]));return true;}catch(_){pending=null;recover();return false;}
+    if(action==='recover'&&!scopeCurrent(recovery)){recovery=null;recover();return false;}
+    const scope=action==='recover'?recovery:{actor:mp.players?.local,characterId:selectedCharacter,generation:selectedGeneration};
+    const req=pending={key,action,id,reward:action==='recover'?recovery.reward:state?.reward,deadline:now()+8000,
+      actor:scope.actor,characterId:scope.characterId,generation:scope.generation};
+    if(!scopeCurrent(req)){pending=null;recover(req);return false;}
+    last=now();if(action==='recover')recovery.attempts++;
+    if(action==='sync'||action==='recover')needSync=false;
+    try{mp.events.callRemote(ns+action,key,...(id?[id]:[]));return true;}catch(_){pending=null;recover(req);return false;}
   }
   function updateBlip(){
     const p=state?.point;
@@ -2494,29 +2513,46 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
   mp.events.add(ns+'available',()=>{enabled=true;needSync=true;});
   mp.events.add('regal:characters:state',raw=>{
     let d;try{if(typeof raw==='string'&&raw.length<8192)d=JSON.parse(raw);}catch(_){}
-    if(d?.status==='selected'){selected=true;if(enabled)needSync=true;}
+    if(d?.status!=='selected')return;
+    const id=d.characterId;
+    if(typeof id!=='string'||!/^[1-9][0-9]{0,9}$/.test(id)||Number(id)>2147483647){reset();return;}
+    if(selected&&selectedCharacter!==id)reset();
+    if(!selected)selectedGeneration=Object.freeze({});
+    selected=true;selectedCharacter=id;if(enabled)needSync=true;
   });
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add(ns+'result',(key,raw)=>{
     if(!pending||pending.key!==key||!selected||!enabled)return;
     const req=pending;pending=null;
+    if(!scopeCurrent(req)||req.action==='recover'&&!scopeCurrent(recovery)){recovery=null;recover();return;}
+    if(now()>=req.deadline||req.action==='recover'&&(!recovery||recovery.id!==req.id||now()>=recovery.until)){recover(req);return;}
     const d=decode(raw);
-    if(!d){recover();return;}
+    if(!d){recover(req);return;}
     const code=d.code;
     if((req.action==='sync'&&['ready','active'].includes(code))||(req.action==='start'&&['started','active'].includes(code))){
       const n=stateFrom(d);if(n){change(n);confirmed();}else recover();return;
     }
+    if(req.action==='recover'){
+      if(code==='unknown'){recovery=null;recover();return;}
+      if(code==='recovered'&&validReceipt(d.receipt,req)){
+        recovery=null;
+        const n=stateFrom(d);if(n){change(n);confirmed();}else recover();
+        if(!scopeCurrent(req)){recover();return;}
+        notice={kind:'paid',reward:d.receipt.reward,until:now()+3500,scope:req};clearBlip();return;
+      }
+      recover(req);return;
+    }
     if(req.action==='finish'&&['paid','replayed','expired'].includes(code)){
-      if(code!=='expired'&&(!d.receipt||d.receipt.jobId!==req.id||!dollars(d.receipt.reward))){recover();return;}
+      if(code!=='expired'&&!validReceipt(d.receipt,req)){recover(req);return;}
       const n=stateFrom(d);if(n){change(n);confirmed();}else recover();
-      if(code==='paid'){notice={kind:'paid',reward:d.receipt.reward,until:now()+3500};clearBlip();}
+      if(code==='paid'){if(!scopeCurrent(req)){recover();return;}notice={kind:'paid',reward:d.receipt.reward,until:now()+3500,scope:req};clearBlip();}
       return;
     }
     if(code==='tooSoon'&&req.action==='finish'&&state?.kind==='delivery'){
-      notice={kind:'early',reward:state.reward,until:now()+2200};return;
+      notice={kind:'early',reward:state.reward,until:now()+2200,scope:req};return;
     }
-    if(code==='position'&&req.action!=='sync')return;
-    recover();
+    if(code==='position'&&['start','finish'].includes(req.action))return;
+    recover(req);
   });
   function interact(){
     if(closeToPoint())request(state.kind==='pickup'?'start':'finish',state.jobId);
@@ -2524,11 +2560,20 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
   if(bindKey&&typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,interact);
   function sample(){
     if(!enabled||!selected)return undefined;
-    if(pending&&now()>=pending.deadline){pending=null;recover();}
-    if(notice&&now()>=notice.until)notice=null;
-    if(needSync&&!pending&&!isMenuOpen()&&now()>=retryAt&&now()-last>=1150)request('sync');
+    if(pending&&!scopeCurrent(pending)||recovery&&!scopeCurrent(recovery)){
+      pending=null;recovery=null;recover();
+    }else if(pending&&now()>=pending.deadline){const req=pending;pending=null;recover(req);}
+    if(notice&&!scopeCurrent(notice.scope)){notice=null;recover();}
+    else if(notice&&now()>=notice.until)notice=null;
+    if(!pending&&recovery&&(recovery.attempts>=3||now()>=recovery.until))recovery=null;
+    if(needSync&&!pending&&!isMenuOpen()&&now()>=retryAt&&now()-last>=1150){
+      if(recovery)request('recover',recovery.id);else request('sync');
+    }
     updateBlip();
-    if(notice)return {kind:notice.kind,reward:notice.reward,near:false,route:notice.kind==='early'&&routeSet};
+    if(notice){
+      if(!scopeCurrent(notice.scope)){notice=null;recover();return undefined;}
+      return {kind:notice.kind,reward:notice.reward,near:false,route:notice.kind==='early'&&routeSet};
+    }
     if(!state)return undefined;
     return {kind:state.kind,reward:state.reward,near:closeToPoint(),route:routeSet};
   }
@@ -2593,38 +2638,83 @@ function typing(p) {
 }
 module.exports=function installSeatbelt(mp,isMenuOpen,findDriver,now=Date.now) {
   if(typeof mp.keys?.bind!=='function')return ()=>undefined;
-  let belt=null,last=-Infinity;
+  let belt=null,last=-Infinity,generation={},busy=false,releasing=null;
   function release(p,clear) {
     if(!belt)return;
-    const valid=p===belt.ped && safely(()=>p.handle)===belt.pedHandle;
-    const current=valid?getFlag(p):undefined;
-    // Do not write to a dropped/reused handle, or overwrite a flag another feature changed.
-    if(!valid || current!==false || belt.baseline===false || setFlag(p,belt.baseline) || clear)belt=null;
+    const held=belt;
+    if(releasing===held){if(clear)belt=null;return;}
+    releasing=held;
+    try{
+      const samePed=()=>belt===held&&p===held.ped&&safely(()=>mp.players.local)===p&&safely(()=>p.handle)===held.pedHandle&&belt===held;
+      const valid=samePed();
+      const current=valid?getFlag(p):undefined;
+      // Do not write to a dropped/reused handle, or overwrite a flag another feature changed.
+      if(!valid || !samePed() || current!==false || held.baseline===false || setFlag(p,held.baseline) || clear){if(belt===held)belt=null;}
+    }finally{if(releasing===held)releasing=null;}
   }
   function status(p,drive) {
+    const epoch=generation;
+    let held=belt;
     const car=drive?.car;
     const supported=!!car&&supportsBelt(drive.kind)&&typeof p?.setConfigFlag==='function';
-    if(belt && (!supported || p!==belt.ped || safely(()=>p.handle)!==belt.pedHandle ||
-      car!==belt.car || safely(()=>car.handle)!==belt.carHandle))release(p,true);
-    if(!supported || typing(p)===undefined)return undefined;
+    const retired=held&&(!supported||p!==held.ped||safely(()=>p.handle)!==held.pedHandle||
+      car!==held.car||safely(()=>car.handle)!==held.carHandle||safely(()=>car.model)!==held.model);
+    if(generation!==epoch||belt!==held)return undefined;
+    if(retired){
+      release(p,true);
+      if(generation!==epoch||belt!==null)return undefined;
+      held=null;
+    }
+    if(!supported||typing(p)===undefined)return undefined;
     const current=getFlag(p);
-    if(current===undefined)return undefined;
-    if(belt && current!==false)belt=null;
+    // A native getter can reenter B and return the flag it captured before
+    // that newer lease. This frame is unknown; never clear the new lease.
+    if(current===undefined||generation!==epoch||belt!==held)return undefined;
+    if(held&&current!==false)belt=null;
     return belt!==null;
   }
+  function inputAllowed(p,game){
+    return !!p&&safely(()=>mp.players.local)===p&&!isMenuOpen()&&safely(()=>mp.gui.cursor.visible)===false&&
+      safely(()=>game.ui.isPauseMenuActive())===false&&typing(p)===false;
+  }
+  function sameDrive(p,game,drive){
+    if(!drive||!inputAllowed(p,game))return false;
+    const latest=findDriver(game,p);
+    return !!latest&&latest.car===drive.car&&latest.pedHandle===drive.pedHandle&&latest.carHandle===drive.carHandle&&
+      latest.model===drive.model&&latest.kind===drive.kind&&inputAllowed(p,game)&&
+      safely(()=>p.vehicle===drive.car&&p.handle===drive.pedHandle&&drive.car.handle===drive.carHandle&&drive.car.model===drive.model)===true;
+  }
+  function restoreAttempt(p,drive,baseline){
+    // A setter may have written before a synchronous lifecycle event. Do
+    // not publish the retired attempt or restore a flag on a changed ped.
+    const samePed=()=>!belt&&safely(()=>mp.players.local)===p&&safely(()=>p.handle)===drive.pedHandle&&!belt;
+    if(baseline===true&&samePed()&&getFlag(p)===false&&samePed())setFlag(p,true);
+  }
   mp.keys.bind(KEY_B,false,()=>{
-    const p=safely(()=>mp.players.local), game=mp.game;
-    if(!p || isMenuOpen() || safely(()=>mp.gui.cursor.visible)===true ||
-      safely(()=>game.ui.isPauseMenuActive())===true || typing(p)!==false)return;
-    const drive=findDriver(game,p);
-    const previous=status(p,drive), at=now();
-    if(previous===undefined || at-last<250)return;
-    last=at;
-    if(previous){release(p,false);return;}
-    const baseline=getFlag(p);
-    if(baseline!==undefined && setFlag(p,false))belt={ped:p,pedHandle:p.handle,car:drive.car,carHandle:drive.car.handle,baseline};
+    if(busy||releasing)return;
+    busy=true;
+    const attempt=generation;
+    try{
+      const p=safely(()=>mp.players.local), game=mp.game;
+      if(!inputAllowed(p,game)||generation!==attempt)return;
+      const drive=findDriver(game,p);
+      const previous=status(p,drive), at=now();
+      if(previous===undefined || at-last<250 || generation!==attempt)return;
+      last=at;
+      if(previous){if(sameDrive(p,game,drive)&&generation===attempt)release(p,false);return;}
+      const baseline=getFlag(p);
+      // The last plain lifecycle check follows native reads. A reentrant
+      // death/leave/menu invalidates this attempt even if getters agree.
+      if(baseline===undefined||!sameDrive(p,game,drive)||generation!==attempt||belt)return;
+      const written=setFlag(p,false);
+      if(!written||generation!==attempt||!sameDrive(p,game,drive)||generation!==attempt||belt){
+        restoreAttempt(p,drive,baseline);
+        return;
+      }
+      belt={ped:p,pedHandle:drive.pedHandle,car:drive.car,carHandle:drive.carHandle,model:drive.model,baseline};
+    }finally{busy=false;}
   });
-  const reset=()=>release(safely(()=>mp.players.local),true);
+  const reset=()=>{generation={};release(safely(()=>mp.players.local),true);};
   mp.events.add('playerLeaveVehicle',reset);
   mp.events.add('playerDeath',p=>{if(!p || p===safely(()=>mp.players.local))reset();});
   for(const name of ['regal:auth:open','regal:characters:open','playerReady'])mp.events.add(name,reset);
