@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Closed native session bridge. No browser, key binding, boot registration or
 // optimistic money/vehicle changes. A future showroom owns its actual focus.
 module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>false,now=Date.now,normalizeScene=require('./dealer-scene').normalizeScene}={}){
@@ -17,7 +18,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  const denials=new Set(['position','denied','invalid','priceChanged','insufficient','conflict','busy']);
  const unresolved=new Map();let selected=null,locations=[],generation=null,lastClosed=null,offer=null,pending=null,receipt=null,receiptToken=null,recovery=null,error=null,seq=0,lastRemote=-Infinity,hadFocus=false;
  const intent=()=>selected?unresolved.get(selected):null;
- function near(target){try{const p=mp.players.local,v=p.position;return !!selected&&!!target&&!p.vehicle&&Number.isFinite(p.health)&&p.health>0&&p.dimension===target.point.dimension&&[v.x,v.y,v.z].every(Number.isFinite)&&distance({x:v.x,y:v.y,z:v.z,dimension:p.dimension},target.point)<=4;}catch(_){return false;}}
+ function near(target){try{const p=mp.players.local,v=p.position;return !!selected&&!!target&&!p.vehicle&&isLocalPlayerAlive(p)&&p.dimension===target.point.dimension&&[v.x,v.y,v.z].every(Number.isFinite)&&distance({x:v.x,y:v.y,z:v.z,dimension:p.dimension},target.point)<=4;}catch(_){return false;}}
  function controls(){try{const p=mp.players.local,t=p.isTypingInTextChat;return (typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}}
  function free(){try{return controls()&&!isMenuOpen()&&mp.gui.cursor.visible===false;}catch(_){return false;}}
  function focused(){try{return controls()&&isMenuOpen()===true&&ownsFocus()===true&&mp.gui.cursor.visible===true;}catch(_){return false;}}
@@ -91,7 +92,7 @@ module.exports=function installDealer(mp,{isMenuOpen=()=>false,ownsFocus=()=>fal
  function retryRecovery(){tick();if(!recovery||pending||recovery.attempts<MAX_READS||now()-lastRemote<INTERVAL)return false;recovery.attempts=0;recovery.nextAt=now();return recover();}
  function acknowledge(...args){
   tick();if(args.length||!receipt||!hex(receiptToken)||pending||recovery||intent()||!focused()||now()-lastRemote<INTERVAL)return false;
-  try{if(!(mp.players.local.health>0))return false;}catch(_){return false;}
+  try{if(!isLocalPlayerAlive(mp.players.local))return false;}catch(_){return false;}
   return send('ack',[receiptToken],{token:receiptToken});
  }
  mp.events.add(NS+'points',raw=>{if(!selected)return;const next=pointsOf(parse(raw));if(JSON.stringify(next)!==JSON.stringify(locations)){close();locations=next;}});

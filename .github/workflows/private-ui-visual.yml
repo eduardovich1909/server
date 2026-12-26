@@ -1,4 +1,4 @@
-name: Regal refuel, phone, customs and Fleeca browser checks
+name: Regal refuel, phone, customs, Fleeca and jobs browser checks
 
 on:
   pull_request:
@@ -7,12 +7,15 @@ on:
       - 'client_packages/regal/phone/**'
       - 'client_packages/regal/customs/**'
       - 'client_packages/regal/fleeca/**'
+      - 'client_packages/regal/jobs/**'
+      - 'client_packages/regal/map/**'
       - 'client_packages/regal/characters/fonts.css'
       - 'client_packages/regal/theme-cinematic.css'
       - 'tools/check-refuel-visual.py'
       - 'tools/check-phone-visual.py'
       - 'tools/check-customs-visual.py'
       - 'tools/check-fleeca-visual.py'
+      - 'tools/check-jobs-visual.py'
       - 'tools/fixtures/fleeca-a2.json'
       - '.github/workflows/private-ui-visual.yml'
   push:
@@ -22,12 +25,15 @@ on:
       - 'client_packages/regal/phone/**'
       - 'client_packages/regal/customs/**'
       - 'client_packages/regal/fleeca/**'
+      - 'client_packages/regal/jobs/**'
+      - 'client_packages/regal/map/**'
       - 'client_packages/regal/characters/fonts.css'
       - 'client_packages/regal/theme-cinematic.css'
       - 'tools/check-refuel-visual.py'
       - 'tools/check-phone-visual.py'
       - 'tools/check-customs-visual.py'
       - 'tools/check-fleeca-visual.py'
+      - 'tools/check-jobs-visual.py'
       - 'tools/fixtures/fleeca-a2.json'
       - '.github/workflows/private-ui-visual.yml'
 
@@ -39,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ui: [refuel, phone, customs, fleeca]
+        ui: [refuel, phone, customs, fleeca, jobs]
     name: browser (${{ matrix.ui }})
     runs-on: ubuntu-24.04
     timeout-minutes: 8

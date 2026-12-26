@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Internal passive renderer. No remote events, inventory or economy authority.
 const KEY='regal:construction:material',BONE=57005,MAX=64;
 const vec=(v,n)=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&Math.abs(x)<=n);
@@ -23,7 +24,7 @@ module.exports=function install(mp,now=()=>typeof performance!=='undefined'?perf
   }
   function eligible(p){
     try{return exactPlayer(p)&&!streamedOut.has(p)&&Number.isInteger(p.handle)&&p.handle>0&&
-      Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&Number.isSafeInteger(p.dimension)&&p.dimension>=0&&
+      isLocalPlayerAlive(p)&&!p.vehicle&&Number.isSafeInteger(p.dimension)&&p.dimension>=0&&
       p.dimension===mp.players.local.dimension&&[p.position.x,p.position.y,p.position.z].every(Number.isFinite)&&
       (p!==mp.players.local||selected);}catch(_){return false;}
   }

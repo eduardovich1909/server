@@ -8,7 +8,7 @@ const offers={code:'offers',dealerId:'premium',sessionId,expiresAt:1700000000000
 const receipt={vehicle:{id:'3',model:'blista',label:'Blista'},price:'100',balanceAfter:'900'};
 function setup(createPreview){
  let time=100000,fail=null,gen=0;const handlers=new Map(),requests=[],browsers=[],menus=new Set();
- const p={health:100,position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const p={health:100,getHealth(){return this.health;},isDead(){return this.health<=0;},position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
  const fire=(n,...args)=>{for(const f of handlers.get(n)||[])f(...args);};
  const cursor={visible:false,show(a,b){this.visible=a&&b;}};
  const mp={players:{local:p},events:{add(n,f){handlers.set(n,[...(handlers.get(n)||[]),f]);},callRemote(...a){requests.push(a);if(fail==='remote:'+a[0])throw Error('transport');}},

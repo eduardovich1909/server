@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Isolated local-only preview lifecycle. The caller must supply the exact
 // current browser generation and native offer context; no CEF/remote here.
 module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,normalizeScene=require('./dealer-scene').normalizeScene}={}){
@@ -15,7 +16,7 @@ module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,n
    if(!c||!generation(c.generation)||!Array.isArray(c.models)||c.models.length<1||c.models.length>25||
      !c.models.every(model)||new Set(c.models).size!==c.models.length)return null;
    const scene=normalizeScene(c.scene,{id:c.dealerId,point:c.point});
-   if(!scene||!p||!Number.isFinite(p.health)||p.health<=0||p.vehicle||p.dimension!==0||!vec(p.position)||distance(p.position,c.point)>4)return null;
+   if(!scene||!p||!isLocalPlayerAlive(p)||p.vehicle||p.dimension!==0||!vec(p.position)||distance(p.position,c.point)>4)return null;
    const key=JSON.stringify([c.generation,c.dealerId,c.point,scene,c.models]);return {key,scene,models:[...c.models],player:p};
   }catch(_){return null;}
  }

@@ -2,7 +2,7 @@
 (()=>{
   const NS='regal:jobsUI:', $=id=>document.getElementById(id);
   const emit=(name,...args)=>{if(window.mp&&typeof mp.trigger==='function')mp.trigger(NS+name,...args);};
-  let ready=false,nativeMap=false,pending=false,closed=false,courier=false,construction=null,lastWork='courier',schools=[],exam=false,view='courier',category=null,mapPoints=null,mapPlayer=null,roadLayer=null;
+  let ready=false,nativeMap=false,pending=false,closed=false,courier=false,trial=false,trialRouteEnabled=false,construction=null,lastWork='courier',schools=[],exam=false,view='courier',category=null,mapPoints=null,mapPlayer=null,roadLayer=null;
   const mapView=window.RegalMapView?.create($('interactive-map'),id=>{
     if(!ready||pending||closed||!mapPoints?.some(p=>p.id===id))return;
     if(id==='courier'&&courier)view=lastWork='courier';
@@ -14,8 +14,8 @@
   window.addEventListener('resize',resize);resize();
   function render(){
     const isSchool=ready&&view==='school',isConstruction=ready&&view==='construction',selected=schools.find(e=>e.category===category),usable=!!selected&&(!exam||selected.licensed===false);
-    document.body.classList.toggle('construction-mode',isConstruction);document.body.classList.toggle('school-mode',isSchool);document.body.classList.toggle('exam-mode',isSchool&&exam);
-    $('brand-label').textContent=isSchool||isConstruction?'RP':'DELIVERY';$('tabs').hidden=!ready||exam||!isConstruction&&(!(courier||construction)||!schools.length);
+    document.body.classList.toggle('trial-mode',ready&&trial);document.body.classList.toggle('construction-mode',isConstruction);document.body.classList.toggle('school-mode',isSchool);document.body.classList.toggle('exam-mode',isSchool&&exam);
+    $('brand-label').textContent=isSchool||isConstruction||trial?'RP':'DELIVERY';$('tabs').hidden=!ready||exam||!isConstruction&&(!(courier||construction)||!schools.length);
     $('tab-important').disabled=!schools.length;$('tab-work').disabled=!(courier||construction);
     $('professions').hidden=!ready||exam||isSchool||!courier||!construction;
     $('job-courier').setAttribute('aria-pressed',String(view==='courier'));$('job-construction').setAttribute('aria-pressed',String(isConstruction));
@@ -24,8 +24,8 @@
     $('construction-mark').disabled=pending||!isConstruction;
     $('construction-map').hidden=!nativeMap;$('construction-map').disabled=pending||!isConstruction||!nativeMap;
     $('tab-work').setAttribute('aria-pressed',String(!isSchool));$('tab-important').setAttribute('aria-pressed',String(isSchool));
-    $('title').textContent=isSchool?(exam?'Выбрать категорию':'Автошкола'):isConstruction?'Строитель':'Курьер';
-    $('description').textContent=isSchool?(exam?'Практический экзамен на\nслужебном транспорте.':'Получите водительские права\nв автошколе Лос-Сантоса.'):'Забирайте заказы на складе\nи доставляйте их по городу.';
+    $('title').textContent=isSchool?(exam?'Выбрать категорию':'Автошкола'):isConstruction?'Строитель':trial?'Пробная доставка':'Курьер';
+    $('description').textContent=isSchool?(exam?'Практический экзамен на\nслужебном транспорте.':'Получите водительские права\nв автошколе Лос-Сантоса.'):trial?(trialRouteEnabled?'Подойдите к точке выдачи\nи нажмите E пешком.':'Маршрут к выдаче недоступен.\nПроверьте текущее поручение.'):'Забирайте заказы на складе\nи доставляйте их по городу.';
     $('description').style.whiteSpace='pre-line';
     $('native-map').hidden=!ready||isSchool||isConstruction||!nativeMap;$('native-map').disabled=pending||!ready||isSchool||isConstruction||!nativeMap;
     $('office').hidden=!ready||isSchool||isConstruction;$('school-panel').hidden=!isSchool;
@@ -34,7 +34,7 @@
     if(ready&&!isSchool&&!isConstruction&&mapPoints&&mapView)mapped=mapView.set(mapPoints,'courier',mapPlayer,{courier:'Офис доставки',construction:'Стройплощадка','school:A':'A','school:B':'B'},roadLayer);
     else if(!mapPoints)mapView?.clear();
     $('office').classList.toggle('embedded',mapped);$('decorative-map').hidden=mapped;
-    if(!mapped)$('map-note').textContent='Иллюстрация • реальные точки в GTA';
+    if(!mapped)$('map-note').textContent=trial?'Иллюстрация • точка выдачи в GTA':'Иллюстрация • реальные точки в GTA';
 
     $('school-heading').textContent=exam?'Доступные категории':'Категория экзамена';$('school-help').hidden=!exam;$('school-help').textContent=exam&&!usable?'Все доступные категории уже открыты.':'Перед экзаменом необходимо завершить рабочую смену.';
     for(const key of ['A','B']){
@@ -42,12 +42,12 @@
       button.querySelector('small').textContent=exam?'Практический экзамен':key==='A'?'Права на скутер и мотоцикл':'Права на легковые автомобили';
       button.querySelector('span').textContent=exam&&entry?.licensed?'Права получены':exam&&category===key?'Выбрано':'';
     }
-    $('mark').textContent=isSchool?(exam?'Начать экзамен':'Отметить автошколу'):'Отметить офис на карте';$('mark').hidden=!ready||isConstruction||isSchool&&!usable;$('mark').disabled=pending||!ready||isConstruction||isSchool&&!usable;
+    $('mark').textContent=isSchool?(exam?'Начать экзамен':'Отметить автошколу'):trial?'Отметить точку выдачи':'Отметить офис на карте';$('mark').hidden=!ready||isConstruction||isSchool&&!usable;$('mark').disabled=pending||!ready||isConstruction||isSchool&&!usable||trial&&!trialRouteEnabled;
     $('school-map').hidden=!isSchool||exam||!nativeMap;$('school-map').disabled=pending||!usable||!nativeMap;
     $('status').hidden=ready;
   }
   function draw(raw){if(closed)return;let d;try{d=typeof raw==='string'?JSON.parse(raw):raw;}catch(_){}
-    courier=d?.job==='courier';construction=typeof d?.construction?.uniform==='boolean'?{uniform:d.construction.uniform}:null;schools=Array.isArray(d?.schools)?d.schools.filter(e=>['A','B'].includes(e?.category)):[];exam=d?.mode==='exam';
+    trial=d?.job==='trial-courier';trialRouteEnabled=trial&&d?.trialRouteEnabled===true;courier=d?.job==='courier'||trial;construction=typeof d?.construction?.uniform==='boolean'?{uniform:d.construction.uniform}:null;schools=Array.isArray(d?.schools)?d.schools.filter(e=>['A','B'].includes(e?.category)):[];exam=d?.mode==='exam';
     mapPoints=window.RegalMapGeometry?.validate(d?.mapPoints)||null;mapPlayer=d?.mapPlayer||null;roadLayer=d?.roadLayer||null;
     ready=d?.status==='ready'&&(courier||!!construction||schools.length>0);nativeMap=ready&&!exam&&d.nativeMap===true;pending=false;lastWork=courier?'courier':'construction';view=(courier||construction)&&!exam?lastWork:'school';category=schools.find(e=>!exam||e.licensed===false)?.category??null;
     $('status').textContent=d?.status==='loading'?'Загрузка…':'Объект недоступен. Откройте меню заново.';render();

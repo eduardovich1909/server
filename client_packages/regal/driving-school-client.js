@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client');
 // Native-only route for the isolated practical acceptance profile. No remote
 // requests, no fabricated checkpoints or CEF. Server owns every route point.
 module.exports=function installSchoolRoute(mp,now=Date.now){
@@ -34,7 +35,7 @@ module.exports=function installSchoolRoute(mp,now=Date.now){
   function sample(){
     if(!state)return;
     const p=state.point,local=mp.players?.local,t=now();
-    if(!selected||!local||!Number.isFinite(local.health)||local.health<=0||local.dimension!==p.dimension){forget();return;}
+    if(!selected||!local||!isLocalPlayerAlive(local)||local.dimension!==p.dimension){forget();return;}
     if(!Number.isFinite(t)||t>=state.expires){state=null;dropBlip();retry=-Infinity;return;}
     if(!blip){
       if(t-retry<2000)return;

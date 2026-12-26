@@ -1,4 +1,5 @@
 'use strict';
+const {isLocalPlayerAlive}=require('./phone/native-client.js');
 module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>false,nearGarage=()=>false,now=Date.now,bindKey=true){
   const ns='regal:courier:';
   const dollars=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)&&Number(v)<=Number.MAX_SAFE_INTEGER;
@@ -48,7 +49,7 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
     if(!state||pending||needSync||notice||isMenuOpen()||nearWelcome()||nearGarage())return false;
     try{
       const p=mp.players.local,v=p?.position,t=p?.isTypingInTextChat,target=state.point;
-      return !!p&&Number.isFinite(p.health)&&p.health>0&&!p.vehicle&&p.dimension===target.dimension&&
+      return isLocalPlayerAlive(p)&&!p.vehicle&&p.dimension===target.dimension&&
         (typeof t==='function'?t.call(p):t)===false&&!mp.gui.cursor.visible&&mp.gui.chat.active!==true&&
         !mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true&&
         [v?.x,v?.y,v?.z].every(Number.isFinite)&&(v.x-target.x)**2+(v.y-target.y)**2+(v.z-target.z)**2<=9;
@@ -121,5 +122,8 @@ module.exports=function installCourier(mp,isMenuOpen=()=>false,nearWelcome=()=>f
   }
   sample.interact=interact;
   sample.near=closeToPoint;
+  // F3 may mark pickup only while the actual current confirmed courier
+  // state is a pickup; active saved delivery/unknown never overwritten.
+  sample.canMarkPickup=expected=>{try{const target=point(expected);return !!target&&enabled&&selected&&!pending&&!needSync&&!notice&&state?.kind==='pickup'&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===state.point.dimension&&target.x===state.point.x&&target.y===state.point.y&&target.z===state.point.z&&target.dimension===state.point.dimension;}catch(_){return false;}};
   return sample;
 };

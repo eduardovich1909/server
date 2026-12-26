@@ -6,7 +6,7 @@ const offers={code:'offers',dealerId:'premium',sessionId,expiresAt:1700000000000
 const receipt={vehicle:{id:'3',model:'blista',label:'Blista'},price:'100',balanceAfter:'900'};
 function setup(){
  let time=100000,blocked=false,owned=false,fail=null;const handlers=new Map(),requests=[];
- const p={health:100,position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
+ const p={health:100,getHealth(){return this.health;},isDead(){return this.health<=0;},position:point,dimension:0,vehicle:null,isTypingInTextChat:false};
  const mp={players:{local:p},events:{add(n,f){handlers.set(n,f)},callRemote(...a){requests.push(a);if(a[0]===NS+fail)throw Error('lost send');}},gui:{cursor:{visible:false},chat:{active:false}},game:{ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false}}};
  const s=install(mp,{isMenuOpen:()=>blocked,ownsFocus:()=>owned,now:()=>time});
  const fire=(n,...a)=>handlers.get(n)?.(...a),advance=ms=>{time+=ms;return s.sample()},reply=(data,key=requests.at(-1)?.[1])=>fire(NS+'result',key,JSON.stringify(data));
@@ -86,4 +86,9 @@ test('native-only scene context is scoped to the current focused offer and confi
  assert.ok(f.s.choose('blista'));assert.equal(f.s.previewContext(),null);
  const g=setup();g.s.interact('premium');g.reply({...offers,scene:{...scene,id:'other'}});g.focus(true);g.advance(1150);assert.equal(g.s.previewContext(),null);assert.equal(g.s.sample().kind,'offers');
  const h=setup();h.s.interact('premium');h.reply({...offers,scene});h.focus(true);h.advance(1150);assert.ok(h.s.previewContext());h.p.position={...point,x:5};assert.equal(h.s.previewContext(),null);
+});
+test('method-only native showroom E and focused offer; absent/dead native proof denies purchase',()=>{
+ const f=setup();delete f.p.health;f.p.getHealth=()=>100;f.p.isDead=()=>false;
+ assert.equal(f.s.interaction(),'premium');opened(f);f.p.isDead=()=>true;assert.equal(f.s.choose('blista'),false);
+ f.p.isDead=undefined;assert.equal(f.s.interaction(),null);assert.equal(f.requests.filter(r=>r[0]===NS+'buy').length,0);
 });

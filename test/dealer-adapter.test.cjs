@@ -74,7 +74,7 @@ test('selected identity changes mid-read; no old snapshot or old quote becomes a
 });
 test('closed actual server and native client bridges reconcile committed purchase after lost native response',async t=>{
  const f=await fixture(t),handlers=new Map(),calls=[],tasks=[];let time=1000,focus=false,lose=false;
- const mp={players:{local:{...f.p,isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,fn),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.p,...args)));}},gui:{cursor:{get visible(){return focus;}}},game:{ui:{isPauseMenuActive:()=>false}}};
+ const mp={players:{local:{...f.p,getHealth(){return this.health;},isDead(){return this.health<=0;},isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,fn),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.p,...args)));}},gui:{cursor:{get visible(){return focus;}}},game:{ui:{isPauseMenuActive:()=>false}}};
  const native=require('../client_packages/regal/dealer-client')(mp,{now:()=>time,isMenuOpen:()=>focus,ownsFocus:()=>focus});
  f.p.call=(event,args)=>{if(lose&&event===ns+'result'){lose=false;return;}handlers.get(event)?.(...args);};
  const flush=async()=>{while(tasks.length)await Promise.all(tasks.splice(0));};
@@ -92,7 +92,7 @@ test('fresh native process discovers committed purchase, lost ack is read-only a
  const f=await fixture(t);await f.emit('open',f.p,'r1','premium');const offer=f.last(f.p),quote=offer.offers[0].quoteId;f.advance(1150);f.p.call=()=>{throw Error('lost purchase response');};
  await f.emit('buy',f.p,'b1',offer.sessionId,quote);assert.equal(await readCash(f.c,'alice',f.a),'900');f.emit('playerQuit',f.p);f.advance(1150);
  const handlers=new Map(),calls=[],tasks=[];let time=100000,focus=false,lose=false;
- const mp={players:{local:{...f.duplicate,isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,fn),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.duplicate,...args)));}},gui:{cursor:{get visible(){return focus;}}},game:{ui:{isPauseMenuActive:()=>false}}};
+ const mp={players:{local:{...f.duplicate,getHealth(){return this.health;},isDead(){return this.health<=0;},isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,fn),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.duplicate,...args)));}},gui:{cursor:{get visible(){return focus;}}},game:{ui:{isPauseMenuActive:()=>false}}};
  const native=require('../client_packages/regal/dealer-client')(mp,{now:()=>time,isMenuOpen:()=>focus,ownsFocus:()=>focus});
  f.duplicate.call=(event,args)=>{if(lose&&event===ns+'result'){lose=false;return;}handlers.get(event)?.(...args);};
  const flush=async()=>{while(tasks.length)await Promise.all(tasks.splice(0));};
@@ -110,7 +110,7 @@ test('closed showroom owner and CEF presenter recover lost committed buy and ack
  const f=await fixture(t),handlers=new Map(),calls=[],tasks=[],menus=new Set(),browsers=[];let time=100000,lose=false,seq=0;
  const UI='regal:dealerUI:',fire=(n,...args)=>{for(const fn of handlers.get(n)||[])fn(...args);};
  const cursor={visible:false,show(a,b){this.visible=a&&b;}};
- const mp={players:{local:{...f.p,isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,[...(handlers.get(n)||[]),fn]),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.p,...args)));}},gui:{cursor},game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(){
+ const mp={players:{local:{...f.p,getHealth(){return this.health;},isDead(){return this.health<=0;},isTypingInTextChat:false}},events:{add:(n,fn)=>handlers.set(n,[...(handlers.get(n)||[]),fn]),callRemote:(event,...args)=>{calls.push([event,...args]);tasks.push(Promise.resolve(f.emit(event.slice(ns.length),f.p,...args)));}},gui:{cursor},game:{ui:{isPauseMenuActive:()=>false}},browsers:{new(){
   let gen;const view=require('../client_packages/regal/dealer/view').createDealerView({now:()=>time,emit:(name,...args)=>fire(UI+name,gen,...args)});
   const b={view,destroy(){this.destroyed=true;},call(name,g,raw){if(name===UI+'bind'){gen=g;fire(UI+'ready',g);}else if(name===UI+'state')view.update(raw);else if(name===UI+'rejected')view.rejected(raw);}};browsers.push(b);return b;
  }}};

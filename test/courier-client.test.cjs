@@ -9,7 +9,7 @@ const job={jobId:'a'.repeat(32),routeId:'fixture',reward:'250',destination};
 function fixture(){
   let time=10000,modal=false,arrival=false;
   const events=new Map(),keys=new Map(),sent=[],blips=[];
-  const player={health:100,position:{...pickup},dimension:0,isTypingInTextChat:false};
+  const player={nativeHealth:200,getHealth(){return this.nativeHealth;},isDead(){return this.nativeHealth<=0;},position:{...pickup},dimension:0,isTypingInTextChat:false};
   const mp={events:{add:(k,f)=>events.set(k,f),callRemote:(...a)=>sent.push(a)},keys:{bind:(k,_release,f)=>keys.set(k,f)},
     players:{local:player},gui:{cursor:{visible:false},chat:{}},game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z});},
     blips:{new:(_sprite,position,options)=>{const b={position,options,handle:1,route:false,dead:false,setRoute(v){this.route=v;},destroy(){this.dead=true;}};blips.push(b);return b;}}};
@@ -25,12 +25,12 @@ test('available plus selected gates sync; only a validated response draws a task
   f.answer({code:'ready',pickup,reward:'250'},'wrong');
   assert.equal(f.sample(),undefined);assert.equal(f.blips.length,0);
   f.answer({code:'ready',pickup,reward:'250'});
-  assert.deepEqual(f.sample(),{kind:'pickup',reward:'250',near:true,route:true});
+  assert.deepEqual(f.sample(),{kind:'pickup',reward:'250',near:true,route:true});assert.equal(f.sample.canMarkPickup(pickup),true);assert.equal(f.sample.canMarkPickup({...pickup,x:pickup.x+1}),false);assert.equal(f.sample.canMarkPickup(),false);
   assert.equal(f.blips.length,1);assert.equal(f.blips[0].route,true);
   f.advance(1200);f.arrival(true);f.press();assert.equal(f.sent.length,1);assert.equal(f.sample().near,false);
   f.arrival(false);f.modal(true);f.press();assert.equal(f.sent.length,1);
   f.modal(false);f.press();assert.equal(f.sent.at(-1)[0],ns+'start');assert.equal(f.sent.at(-1).length,2);
-  f.answer({code:'started',job});
+  f.answer({code:'started',job});assert.equal(f.sample.canMarkPickup(pickup),false);
   assert.equal(f.blips[0].dead,true);
   assert.deepEqual(f.sample(),{kind:'delivery',reward:'250',near:false,route:true});
 });
@@ -52,7 +52,7 @@ test('malformed response and unknown state do not show fictitious earnings; boun
 });
 test('shared dispatcher mode leaves E binding to the entry point; arrival gets first choice',()=>{
   const keys=[],events=new Map(),sent=[];
-  const player={health:100,position:{...pickup},dimension:0,isTypingInTextChat:false};
+  const player={nativeHealth:200,getHealth(){return this.nativeHealth;},isDead(){return this.nativeHealth<=0;},position:{...pickup},dimension:0,isTypingInTextChat:false};
   const mp={events:{add:(k,f)=>events.set(k,f),callRemote:(...a)=>sent.push(a)},keys:{bind:(...args)=>keys.push(args)},
     players:{local:player},gui:{cursor:{visible:false},chat:{}},game:{ui:{isPauseMenuActive:()=>false}}};
   const welcome=require('../client_packages/regal/welcome-client')(mp,()=>10000,false);

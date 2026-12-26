@@ -200,7 +200,7 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  function connectClient(){
    const handlers=new Map(),keys=new Map(),intervals=new Map(),browsers=[],remote=[],waypoints=[],blips=[];let timerId=0;
    class Clock extends Date{static now(){return clock;}}
-   const local=p;local.isTypingInTextChat=false;
+   const local={id:p.id,getHealth:()=>200,isDead:()=>false,get position(){return p.position;},get dimension(){return p.dimension;},get vehicle(){return p.vehicle;},get seat(){return p.seat;},get model(){return p.model;},isTypingInTextChat:false};
    const gui={cursor:{visible:false,show(a,b){this.visible=b;}},chat:{push(){}}};
    const native={events:{add(k,fn){handlers.set(k,[...(handlers.get(k)||[]),fn]);},callRemote(...a){remote.push(a);}},
      players:{local},keys:{bind(k,up,fn){keys.set(k,[...(keys.get(k)||[]),fn]);}},gui,
