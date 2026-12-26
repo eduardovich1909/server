@@ -4,6 +4,58 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 163,
+      "mainSha": "9ddd4082c41e3abd69ac2c251ddf5c3c080d51ae",
+      "prSha": "33ec241e1f266511aeb144a0a4f97fbf03aad651",
+      "mergedAt": "2026-12-26T17:05:16Z",
+      "title": "Первичная загрузка жажды и дополнительные QA-сценарии",
+      "changes": [
+        "Воспроизведено и исправлено необратимое закрытие HUD жажды до первого подтверждённого нативного игрока. Начальное неизвестное состояние ждёт без полномочий, подмена и потеря привязки отзывают контекст; обычный guard питья остаётся строгим.",
+        "Реальная приёмка PR162 показала отсутствие жажды на свежем спавне, поэтому следующий нативный прогон должен подтвердить устранение причины и спидометр.",
+        "Расширены автоматический изолированный fixture активного телефона и независимая QA-карточка пробной доставки без подключения закрытой полной профессии."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "33ec241e1f266511aeb144a0a4f97fbf03aad651",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51979238196",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "9ddd4082c41e3abd69ac2c251ddf5c3c080d51ae",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51979841559",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1234,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "9ddd4082c4",
+          "observedAt": "2026-12-26T17:15:15Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 162,
       "mainSha": "0805644db9532b29fdb53af7b002e7488562d152",
       "prSha": "2fe0d9e418b24dd80c391ce5d401cfe011aa10cc",

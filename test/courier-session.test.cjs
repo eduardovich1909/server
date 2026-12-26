@@ -12,13 +12,14 @@ const NS='regal:courier:';
 const route={id:'fixture',pickup:{x:0,y:0,z:30,dimension:0},dropoff:{x:100,y:0,z:30,dimension:0},reward:'250',minSeconds:30,maxSeconds:900};
 const env={REGAL_COURIER_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_COURIER_ROUTE:JSON.stringify(route),REGAL_TEST_DATABASE_URL:'postgresql://regal_fixture@127.0.0.1:35432/regal_test'};
 const conf={bind:'127.0.0.1',announce:false};
-function fixture(getStore,ctx,prepare=prepareCourier,activeRoute=route){
+function fixture(getStore,ctx,prepare=prepareCourier,activeRoute=route,installAdapter=install){
   let time=0,context=ctx;
   const events=new Map(),outputs=[];
   const p={id:1,health:100,position:{...activeRoute.pickup},dimension:0,call:(name,args)=>outputs.push([name,...args])};
   const getContext=actor=>actor===p?context:null;
-  const api=install({events:{add:(name,fn)=>events.set(name,fn)},players:{at:id=>id===p.id?p:null,exists:q=>q===p}},{route:activeRoute,getStore,getIdentity:getContext,now:()=>time,prepare});
-  return {events,outputs,p,api,select:v=>context=v,advance:()=>time+=1001,
+  let pooled=p,existsHook=()=>{};
+  const api=installAdapter({events:{add:(name,fn)=>events.set(name,fn)},players:{at:id=>id===p.id?pooled:null,exists:q=>{existsHook(q);return q===p;}}},{route:activeRoute,getStore,getIdentity:getContext,now:()=>time,prepare});
+  return {events,outputs,p,api,select:v=>context=v,advance:()=>time+=1001,pool:v=>pooled=v,onExists:fn=>existsHook=fn,
     last:()=>{const [event,request,payload]=outputs.at(-1);assert.equal(event,NS+'result');return {request,...JSON.parse(payload)};}};
 }
 test('courier route is explicit, authorized, local and never read from client',()=>{
@@ -174,4 +175,35 @@ test('native actor rekey or lifecycle event while waiting revokes old request be
   revoke(f);release({connection:{query:async()=>{queries++;return {rows:[]};}}});await pending;
   assert.equal(queries,0);assert.deepEqual(f.outputs,[]);
  }
+});
+
+test('late native exists callback replacing the selected pool wrapper cannot authorize sync read',async()=>{
+ let reads=0,exists=0;
+ const f=fixture(async()=>({connection:{query:async()=>{reads++;return {rows:[]};}}}),Object.freeze({owner:'alice',characterId:'1'}),async()=>{});
+ f.onExists(()=>{if(++exists===4)f.pool({id:f.p.id});});
+ await f.events.get(NS+'sync')(f.p,'late-pool');
+ assert.equal(reads,0);assert.deepEqual(f.outputs,[]);
+});
+
+test('last native exists callback in payout guard replacing pool wrapper rolls back actual cash and exact job',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());
+ let f,arm=false,exists=0;
+ const c={query:(...a)=>db.query(...a),tx:fn=>db.transaction(tx=>fn({query:async(...a)=>{
+  const result=await tx.query(...a);
+  if(typeof a[0]==='string'&&a[0].startsWith("UPDATE regal_courier_jobs SET state='paid'")){arm=true;exists=0;}
+  return result;
+ }}))};
+ await prepareCourier(c);const store=new Store(c),a=await store.create('alice','late-pool','Анна','Север');
+ f=fixture(async()=>store,Object.freeze({owner:'alice',characterId:a.id}));
+ f.onExists(()=>{if(arm&&++exists===4){arm=false;f.pool({id:f.p.id});}});
+ await f.events.get(NS+'start')(f.p,'start');const job=f.last().job;
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ f.p.position={...route.dropoff};f.advance();await f.events.get(NS+'finish')(f.p,'late',job.jobId);
+ assert.equal(await readCash(c,'alice',a.id),'0');
+ assert.equal((await c.query('SELECT state FROM regal_courier_jobs WHERE job_id=$1',[job.jobId])).rows[0].state,'active');
+ f.pool(f.p);f.onExists(()=>{});f.advance();await f.events.get(NS+'finish')(f.p,'paid',job.jobId);
+ assert.equal(f.last().code,'paid');assert.equal(await readCash(c,'alice',a.id),'250');
+ f.advance();await f.events.get(NS+'finish')(f.p,'replay',job.jobId);
+ assert.equal(f.last().code,'replayed');assert.equal(await readCash(c,'alice',a.id),'250');
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,1);
 });

@@ -127,7 +127,7 @@ const groundEnabled=inventoryEnabled && (qaUrl?Boolean(qaGround):process.env.REG
 const groundPreviewEnabled=inventoryEnabled&&!groundEnabled&&Boolean(qaGroundPreview)&&
   typeof mp.players?.exists==='function'&&typeof mp.players?.at==='function';
 const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
-const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
+const courierRequested=accountsEnabled && (qaUrl?process.env.REGAL_QA_COURIER_TRIAL_ENABLED==='1':process.env.REGAL_COURIER_ENABLED==='1');
 const jobsRequested=accountsEnabled && process.env.REGAL_DELIVERY_OFFICE_ENABLED==='1';
 const schoolRequested=accountsEnabled && process.env.REGAL_DRIVING_SCHOOL_ENABLED==='1';
 const constructionRequested=accountsEnabled && process.env.REGAL_CONSTRUCTION_ENABLED==='1';
@@ -204,9 +204,15 @@ if(testUrl) {
       try {
         const courier=require('./jobs/session');
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-        const route=courier.options(process.env,config);
-        if(!route)throw new Error('Courier not configured');
-        courierView=courier.install(mp,{route,getStore,getIdentity:flow.selectedIdentity});
+        if(qaUrl){
+          const profile=courier.qaOptions(process.env,config);
+          if(!profile)throw new Error('QA courier not configured');
+          courierView=courier.installQa(mp,{profile,getStore,getIdentity:flow.selectedIdentity});
+        }else{
+          const route=courier.options(process.env,config);
+          if(!route)throw new Error('Courier not configured');
+          courierView=courier.install(mp,{route,getStore,getIdentity:flow.selectedIdentity});
+        }
       } catch(_) {
         console.warn('[Regal] Доставка отключена: нужна локальная тестовая конфигурация и настроенный маршрут.');
       }
