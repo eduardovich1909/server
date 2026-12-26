@@ -23,6 +23,15 @@ test('PostgreSQL: ground storage survives reconnect, with one winner across inde
     await Promise.all([prepareGround(c),prepareGround(d)]);
     await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES ($1,1,'water',2)",[id]);
     const v=(await snapshot(c,owner,id)).version;
+    let live=at();const guarded={...c,tx:fn=>c.tx(t=>fn({query:async(sql,args)=>{
+      const r=await t.query(sql,args);if(sql.includes('INSERT INTO regal_ground_receipts'))live=null;return r;
+    }}))};
+    const revoked=await transfer(guarded,owner,id,{version:v,req:'revoked',action:'drop',slot:1},()=>live);
+    assert.equal(revoked.code,'unavailable');assert.equal((await snapshot(d,owner,id)).version,v);
+    assert.deepEqual((await snapshot(d,owner,id)).items.map(x=>x.quantity),[2]);
+    assert.deepEqual(await nearby(d,owner,id,at),[]);
+    assert.equal((await d.query('SELECT count(*)::int AS n FROM regal_ground_receipts')).rows[0].n,0);
+
     const race=await Promise.all([
       transfer(c,owner,id,{version:v,req:'release',action:'drop',slot:1},at),
       moveStack(d,owner,id,'move',v,1,2)

@@ -49,7 +49,7 @@ async function forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround)
   }
   return byMode.get(mode);
 }
-function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, allowBackpack=false, allowGround=false, onThirst=()=>{}, onBackpack=()=>{},
+function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, allowMove=false, allowDrink=false, allowBackpack=false, allowGround=false, onThirst=()=>{}, onBackpack=()=>{},
   getInventory = () => forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround),
   getGround = () => require('./ground').forStore(getStore), now = Date.now, onNotSelected = () => {}}) {
   const sessions = new Map();
@@ -58,12 +58,21 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
     return c && typeof c.owner === 'string' && c.owner.length > 0 &&
       typeof c.characterId === 'string' && /^[1-9][0-9]{0,9}$/.test(c.characterId) ? c : null;
   }
+  function identityFor(player,c){
+    if(typeof getIdentity!=='function')return null; // legacy ordinary callers
+    try{const i=getIdentity(player);return i&&typeof i==='object'&&i.owner===c.owner&&i.characterId===c.characterId?i:null;}catch(_){return null;}
+  }
+  function groundPermitted(player,c){
+    try{return allowGround&&typeof canGround==='function'&&canGround(player,c)===true;}catch(_){return false;}
+  }
   function open(player) {
     const c=valid(player); if (!c) { onNotSelected(player); return; }
+    const identity=identityFor(player,c);if(typeof getIdentity==='function'&&!identity)return;
     const prev=sessions.get(player);
-    if(prev && prev.owner===c.owner && prev.characterId===c.characterId && (prev.busy || now()-prev.opened < 700)) return;
-    sessions.set(player,{owner:c.owner, characterId:c.characterId,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
-    player.call(NS+'open',allowGround?[true]:[]);
+    if(prev && prev.owner===c.owner && prev.characterId===c.characterId&&prev.identity===identity && (prev.busy || now()-prev.opened < 700)) return;
+    const groundOpen=groundPermitted(player,c);
+    sessions.set(player,{owner:c.owner, characterId:c.characterId,identity,groundOpen,groundRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
+    player.call(NS+'open',groundOpen?[true]:[]);
   }
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
   async function handle(action,player,args) {
@@ -85,8 +94,15 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
     const requestId=args[0], s=sessions.get(player);
     const current=() => {
       const c=valid(player);
-      return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId;
+      return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId&&
+        (typeof getIdentity!=='function'||identityFor(player,c)===s.identity);
     };
+    function groundCurrent(){
+      if(!s?.groundOpen||s.groundRevoked)return false;
+      if(!current()||!groundPermitted(player,valid(player))||!current()){s.groundRevoked=true;return false;}
+      return true;
+    }
+    if(grounding&&!groundCurrent())return;
     const last=moving?'lastMove':drinking?'lastDrink':action==='wear'?'lastBagWear':
       action==='stow'?'lastBagStow':action==='bagMove'?'lastBag':claim?'lastBagClaim':grounding?'lastGround':'lastRead';
     if (!current() || s.busy || now()-s[last]<(grounding?250:120)) return;
@@ -100,7 +116,7 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
           const health=player.health;
           return Number.isFinite(health) && health>0;
         };
-        const sample=()=>current()?require('./world-proximity').interactionOrigin(player):null;
+        const sample=()=>groundCurrent()?require('./world-proximity').interactionOrigin(player):null;
         let groundLoading;
         const groundService=()=>groundLoading??(groundLoading=Promise.resolve().then(getGround));
         let op;
@@ -135,7 +151,7 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
           extra.canDrink=true;
           extra.thirst=onThirst(player,s.characterId,{thirst:view.thirst,revision:view.thirstRevision}) ?? view.thirst;
         }
-        if(allowGround){
+        if(s.groundOpen){
           extra.ground={status:'unavailable'};
           if(sample()){
             try{
@@ -147,7 +163,7 @@ function install(mp, {getContext, getStore, allowMove=false, allowDrink=false, a
             }catch(_) { /* Keep the ordinary inventory recoverable. */ }
           }
         }
-        if(op)extra.outcome=op.code;
+        if(op)extra.outcome=grounding&&!groundCurrent()?'unknown':op.code;
         send('ready',extra);
       } else {
         const items=await service.list(s.owner,s.characterId);

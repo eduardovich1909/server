@@ -60,3 +60,33 @@ test('full ground storage and a lost live actor leave personal items untouched',
   assert.equal((await transfer(c,'test-owner',a.id,{...spec,version:'9223372036854775808'},()=>point)).code,'invalid');
   assert.equal((await transfer(c,'test-owner',a.id,{...spec,action:'pick',dropId:'9223372036854775808'},()=>point)).code,'invalid');
 });
+
+test('ground mutation revocation during SQL writes rolls back both stores, version and receipts; post-COMMIT loss is unknown',async t=>{
+  const {PGlite}=require('@electric-sql/pglite'),{Store,migrate}=require('../packages/rp/characters/store'),{snapshot}=require('../packages/rp/inventory/move');
+  const pg=new PGlite();t.after(()=>pg.close());const c={query:(sql,p)=>pg.query(sql,p),tx:f=>pg.transaction(f)};
+  await migrate(c);await prepareGround(c);const owner='ground-guard',a=await new Store(c).create(owner,'guard','Ivan','North');
+  await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES ($1,1,'water',2)",[a.id]);
+  const initial=(await snapshot(c,owner,a.id)).version;
+  let live=point;const sample=()=>live,drop={version:initial,req:'guard-drop',action:'drop',slot:1};
+  for(const needle of ['INSERT INTO regal_ground_items','DELETE FROM regal_inventory_slots','INSERT INTO regal_ground_receipts','DELETE FROM regal_ground_receipts']){
+    live=point;const wrapped={...c,tx:fn=>c.tx(t=>fn({query:async(sql,args)=>{const r=await t.query(sql,args);if(sql.includes(needle))live=null;return r;}}))};
+    assert.equal((await transfer(wrapped,owner,a.id,drop,sample)).code,'unavailable');
+    assert.equal((await snapshot(c,owner,a.id)).version,initial);
+    assert.deepEqual((await snapshot(c,owner,a.id)).items.map(x=>x.quantity),[2]);
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_items')).rows[0].n,0);
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_receipts')).rows[0].n,0);
+  }
+  live=point;const committed={...c,tx:async fn=>{const r=await c.tx(fn);live=null;return r;}};
+  assert.equal((await transfer(committed,owner,a.id,drop,sample)).code,'unknown');
+  assert.deepEqual((await snapshot(c,owner,a.id)).items,[]);
+  live=point;const replay=await transfer(c,owner,a.id,drop,sample);assert.equal(replay.code,'replayed');
+  const v=(await snapshot(c,owner,a.id)).version,pick={version:v,req:'guard-pick',action:'pick',slot:2,dropId:replay.dropId};
+  for(const needle of ['INSERT INTO regal_inventory_slots','DELETE FROM regal_ground_items','INSERT INTO regal_ground_receipts']){
+    live=point;const wrapped={...c,tx:fn=>c.tx(t=>fn({query:async(sql,args)=>{const r=await t.query(sql,args);if(sql.includes(needle))live={...point,dimension:1};return r;}}))};
+    assert.equal((await transfer(wrapped,owner,a.id,pick,sample)).code,'out_of_range');
+    assert.equal((await snapshot(c,owner,a.id)).version,v);assert.deepEqual((await snapshot(c,owner,a.id)).items,[]);
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_items')).rows[0].n,1);
+    assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_receipts')).rows[0].n,1);
+  }
+  live=point;assert.equal((await transfer(c,owner,a.id,pick,sample)).code,'picked');assert.equal((await snapshot(c,owner,a.id)).items[0].quantity,2);
+});

@@ -152,3 +152,41 @@ test('actual authenticated boot, generated native HUD and CEF display real balan
  const q=await connect(true);assert.equal(q.cash(),'900');
  const off=await connect(false);await off.tick(60000);assert.equal(off.cash(),undefined);assert.equal(off.hud.nodes['cash-row'].hidden,true);assert.equal(off.b.output.filter(x=>x[1]===NS+'result').length,0);
 });
+
+const qaEnv={REGAL_AUTH_ENABLED:'1',REGAL_QA_CASH_HUD_ENABLED:'1',REGAL_QA_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_qa',
+ REGAL_QA_DIAGNOSTICS_ENABLED:'1',REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7',REGAL_QA_BUILD_SHA:'a'.repeat(40),
+ REGAL_QA_RESOURCE_DIGEST:'b'.repeat(64),REGAL_QA_BOOT_ID:'c'.repeat(32)};
+const qaConfig={...config,port:22105};
+test('dedicated QA cash HUD requires exact explicit isolated proof, not an ordinary flag',()=>{
+ const {enabled}=require('../packages/rp/economy/cash-snapshot');
+ assert.equal(enabled(qaEnv,qaConfig),true);
+ for(const patch of [{REGAL_QA_CASH_HUD_ENABLED:'0',REGAL_CASH_HUD_ENABLED:'1'},{REGAL_QA_BUILD_SHA:undefined},
+  {REGAL_QA_DIAGNOSTICS_ACCOUNT_IDS:'7,7'},{REGAL_TEST_DATABASE_URL:env.REGAL_TEST_DATABASE_URL},{REGAL_AUTH_ENABLED:'0'},
+  {REGAL_QA_DATABASE_URL:env.REGAL_TEST_DATABASE_URL}])assert.equal(enabled({...qaEnv,...patch},qaConfig),false);
+ assert.equal(enabled(qaEnv,config),false);
+});
+test('QA selected capability and real scoped cash read allow only approved account, discard revoked read',async t=>{
+ const {c,store}=await fixture(t),b=bus();
+ const a=(await store.create('account:7','qa-a','Анна','Море')).id;
+ const other=(await store.create('account:8','qa-b','Игорь','Море')).id;
+ await require('../packages/rp/economy/cash').prepareCash(c);
+ await applyCash(c,{owner:'account:7',characterId:a,operationKey:'qa:actual-receipt',source:'job:payout',delta:'91'});
+ const {options}=require('../packages/rp/qa/features'),policy=options(qaEnv,qaConfig,'cash');
+ let loads=0,revoke=false,p;
+ const flow=require('../packages/rp/characters/session').install(b.mp,()=>store,()=>{},b.now,x=>x.rgscId,
+  {cashHudAvailable:player=>policy.allows(flow.selectedIdentity(player)?.owner)});
+ assert.equal(install(b.mp,{env:qaEnv,config:qaConfig,getStore:()=>{loads++;return {connection:{...c,query:async(...args)=>{
+  const rows=await c.query(...args);if(revoke&&args[0].startsWith('SELECT COALESCE'))await b.fire(p,'playerQuit');return rows;
+ }}}},getIdentity:flow.selectedIdentity,now:b.now}),true);
+ p=b.player('account:7');const q=b.player('account:8');
+ for(const [actor,id] of [[p,a],[q,other]]){
+  flow.ready(actor);await b.fire(actor,'regal:characters:select','selected',id);
+  const selected=JSON.parse(b.output.filter(x=>x[0]===actor&&x[1]==='regal:characters:state').at(-1)[2]);
+  assert.equal(selected.cashHud,actor===p?true:undefined);
+ }
+ await b.fire(q,NS+'request','unlisted');assert.equal(loads,0);assert.deepEqual(result(b,q),[]);
+ await b.fire(p,NS+'request','allowed');assert.deepEqual(result(b,p),[['allowed',{kind:'balance',amount:'91'}]]);
+ b.advance(5000);revoke=true;await b.fire(p,NS+'request','revoked');
+ assert.deepEqual(result(b,p),[['allowed',{kind:'balance',amount:'91'}]]);
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,1);
+});

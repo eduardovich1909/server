@@ -111,7 +111,15 @@ const appearanceEnabled=accountsEnabled && process.env.REGAL_APPEARANCE_ENABLED=
 const backpackEnabled=inventoryEnabled && process.env.REGAL_BACKPACK_ENABLED==='1';
 const backpackVisualFlag=backpackEnabled?process.env.REGAL_BACKPACK_VISUAL_ENABLED:undefined;
 const backpackVisualEnabled=backpackEnabled && (backpackVisualFlag===undefined || backpackVisualFlag==='1');
-const groundEnabled=inventoryEnabled && process.env.REGAL_GROUND_ENABLED==='1';
+// The separate QA runtime never inherits ordinary feature flags. Only a
+// wrapper-identified, explicit profile may opt in to these existing systems.
+let qaCash=null,qaPhone=null,qaGround=null;
+if(qaUrl)try{
+  const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+  const qa=require('./qa/features');
+  qaCash=qa.options(process.env,config,'cash');qaPhone=qa.options(process.env,config,'phone');qaGround=qa.options(process.env,config,'ground');
+}catch(_){ /* Unsupported QA remains disabled; ordinary settings do not substitute. */ }
+const groundEnabled=inventoryEnabled && (qaUrl?Boolean(qaGround):process.env.REGAL_GROUND_ENABLED==='1');
 const garageRequested=accountsEnabled && process.env.REGAL_GARAGE_ENABLED==='1';
 const courierRequested=accountsEnabled && process.env.REGAL_COURIER_ENABLED==='1';
 const jobsRequested=accountsEnabled && process.env.REGAL_DELIVERY_OFFICE_ENABLED==='1';
@@ -153,11 +161,11 @@ if(testUrl) {
   if(authFlag==='1') {
     // Character commands only see an initialized session after server-side authentication.
     let auth,cashView;
-    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled,cashHudAvailable:()=>cashView===true});
+    const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled,cashHudAvailable:p=>cashView===true&&(!qaUrl||qaCash?.allows(flow.selectedIdentity(p)?.owner)===true)});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     selectedContext=flow.selectedContext;
-    if(process.env.REGAL_CASH_HUD_ENABLED==='1')try{
+    if(qaUrl?Boolean(qaCash):process.env.REGAL_CASH_HUD_ENABLED==='1')try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       cashView=require('./economy/cash-snapshot').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
       if(!cashView)
@@ -167,7 +175,7 @@ if(testUrl) {
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       require('./vehicles/owned-cars-command').install(mp,{env:process.env,config,getStore,getContext:flow.selectedContext,getIdentity:flow.selectedIdentity});
     }catch(_){console.warn('[Regal] Личные автомобили: чтение недоступно в текущем профиле.');}
-    if(process.env.REGAL_PHONE_PREVIEW_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_PHONE_PREVIEW_ENABLED===true)try{
+    if(qaUrl?Boolean(qaPhone):process.env.REGAL_PHONE_PREVIEW_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_PHONE_PREVIEW_ENABLED===true)try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
     }catch(_){console.warn('[Regal] Телефон: чтение недоступно в текущем профиле.');}
@@ -271,7 +279,7 @@ if(testUrl) {
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
-        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,allowGround:groundEnabled,
+        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,allowGround:groundEnabled,getIdentity:flow.selectedIdentity,canGround:(p,c)=>!qaUrl||qaGround?.allows(c?.owner)===true,
         onBackpack:(p,id,next)=>backpackLook?.observe(p,id,next),
         onThirst:(p,id,next)=>{
           const hydration=hudPlayers.get(p)?.hydration;
