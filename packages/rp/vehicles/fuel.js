@@ -52,7 +52,7 @@ async function initialize(c,input){
   if(!validInit(input))return {code:'invalid'};
   const p={owner:input.owner,characterId:input.characterId,vehicleId:input.vehicleId,
     capacityMl:input.capacityMl,initialMl:input.initialMl};
-  return c.tx(async t=>{
+  try{return await c.tx(async t=>{
     if(!await lockOwned(t,p))return {code:'denied'};
     const state=await lockedFuel(t,p.vehicleId);
     if(state)return state.capacityMl===p.capacityMl&&state.initialMl===p.initialMl?
@@ -60,7 +60,7 @@ async function initialize(c,input){
     await t.query('INSERT INTO regal_vehicle_fuel(vehicle_id,capacity_ml,initial_ml,remaining_ml) VALUES($1::bigint,$2,$3,$3)',
       [p.vehicleId,p.capacityMl,p.initialMl]);
     return {code:'initialized',state:{capacityMl:p.capacityMl,remainingMl:p.initialMl}};
-  });
+  });}catch(e){if(e?.code==='23514'&&e.constraint==='regal_storage_kind_conflict')return {code:'conflict'};throw e;}
 }
 async function byKey(t,key){
   return (await t.query('SELECT vehicle_id::text AS "vehicleId",character_id::text AS "characterId",capacity_ml AS "capacityMl",requested_ml AS "requestedMl",'+

@@ -92,6 +92,24 @@ test('real PostgreSQL Fleeca: concurrent sequential opening, exact movements, gl
       assert.equal((await b.readCashMoveReceipt(other.connection,withdrawal)).bankAfter,'5');
       assert.equal((await b.readAccount(other.connection,alt)).balance,'5');
       assert.equal(await readCash(other.connection,alt.owner,alt.characterId),'15');
+      await Promise.all([b.prepareCashMoveIntents(a.connection),b.prepareCashMoveIntents(other.connection)]);
+      const paid={owner:'cash-quote',characterId:(await a.create('cash-quote','cash-quote','Иван','Иванов')).id};
+      await applyCash(a.connection,{...paid,operationKey:'fixture:quote-credit',source:'fixture:credit',delta:'100'});
+      const policy=b.createOpeningPolicy({version:'fixture-open',fees:{standard:'10',premium:'20',luxury:'30'}});
+      const issued=await b.openWithCard(a.connection,policy,{...paid,branchId:'fixture-branch',operationKey:'bank:open:cash-quote',...b.quoteOpening(policy,'standard')});
+      const quoted={...paid,accountNumber:issued.receipt.accountNumber,operationKey:'bank:cash:quote-pg',kind:'deposit',amount:'20',
+        openingOperationKey:'bank:open:cash-quote',openingPolicyVersion:'fixture-open',initialFee:'10',tariff:'standard',fee:'0',
+        siteId:'fixture-branch',siteKind:'branch',policyVersion:'fixture-cash',entitlementProofId:'fixture-current',maxAmount:'30',limitBasis:'single-operation'};
+      let commits=0;
+      const lost={tx:async fn=>{const r=await a.connection.tx(fn);if(++commits===2)throw Error('lost debit commit');return r;}};
+      assert.equal((await b.settleCashMoveIntent(lost,quoted,()=>true)).code,'unknown');
+      const replay=await Promise.all([b.settleCashMoveIntent(a.connection,quoted,()=>true),b.settleCashMoveIntent(other.connection,quoted,()=>true)]);
+      assert.deepEqual(replay.map(r=>r.code),['recoveryRequired','recoveryRequired']);
+      const recovered=await b.recoverCashMoveIntent(other.connection,quoted,()=>true);
+      assert.equal(recovered.code,'settled');assert.equal(recovered.receipt.bankAfter,'20');assert.equal(recovered.receipt.fee,'0');
+      assert.equal((await b.readAccount(other.connection,paid)).balance,'20');assert.equal(await readCash(other.connection,paid.owner,paid.characterId),'70');
+      assert.equal((await b.recoverCashMoveIntent(other.connection,{...quoted,...bob},()=>true)).code,'unknown');
+
     }finally{await independent.close();}
 
   }finally{await n.close();}

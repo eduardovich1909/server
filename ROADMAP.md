@@ -1,5 +1,9 @@
 # Regal RP: дорожная карта
 
+## 26.12 10:00: двадцатая параллельная интеграция
+
+Fleeca — closed bank/ATM cash entry and withdrawal settlement for explicit verified zero-fee and single-operation authorization only; actual fees/limits/card rights pending. Electro — independent energy storage/estimate, next actual operator profile and guarded consumption/charging settlement. Phone — private accepted endpoint bridge, next genuine native focus/transport provider and real GTA acceptance. No activation.
+
 ## 26.12 09:00: девятнадцатая параллельная интеграция
 
 Fleeca — closed A2 focus/selected-site binding and exact pending recovery, next verified terms and actual native transport. АЗС — closed approved A reconnect presenter, next real operator profile/native transport, Electro separately. Messages — closed accepted exact-page read marker / recovery, next actual native focus and whole-page evidence. Preserve disabled flags and test actual GTA before activation.

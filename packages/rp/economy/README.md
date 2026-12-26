@@ -298,3 +298,33 @@ historical outgoing receipt; the approved A2 panel has no history list.
 Existing A2 artwork and fixture geometry are unchanged. This is a closed
 transport contract, not live GTA/CEF registration, and no fee/card policy or
 payment operation is exposed.
+
+### Closed branch/ATM cash quote and durable original (119)
+`createCashMoveQuotes` uses the existing branch/ATM spatial and explicit
+schedule gate, actual owned paid initial issuance (exact opening receipt),
+and a trusted server-only injected `getAuthorization(player,request)`.
+It accepts only the same immutable, exact approved authorization object
+throughout quote/consent/transaction: owner, character, account, tariff,
+paid opening key/version/fee, exact site/kind/principal, explicit current
+entitlement proof reference, version, and explicit per-operation amount
+limit and approval. `getConsent` must give an exact stable server proof
+for the generated operation key. These are injection contracts, not proof
+that any actual game entitlement, tariff or clock has been approved.
+**Only explicitly authorized fee "0" is supported**, because the existing
+two linked journals represent principal without a fee; absent, unverified
+or nonzero fee and cumulative limit policies fail closed. No default free
+operations, production policy, actual card clock or fee source is supplied.
+Migration 119 is explicitly prepared on the isolated DB. The trusted
+settlement reserves the original exact terms and private attempt token in
+a separate committed transaction before debit. Only that invocation can
+move the principal, and the actual paid issuance is rechecked under the
+locked account. Existing linked cash/bank ledgers and the intent receipt
+link commit atomically; current authorization and consent are checked
+before/after each SQL and final callback. Unresolved original blocks other
+cash moves including legacy paths; no automatic expiry/release, even after
+known precommit refusal, and no resend. Exact owner/key recovery reads the
+original stored receipt plus zero-fee/policy metadata without paying again.
+The persisted receipt also remains available via existing owner-scoped
+history. No new UI/native/public event/boot/activation. A future trusted
+resolution contract, actual card/fee/limit approval and positive-fee atomic
+ledger semantics remain necessary before gameplay enablement.
