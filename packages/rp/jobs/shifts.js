@@ -107,4 +107,11 @@ async function endVehicleShift(c,input,{authorize,returned}={}){
   if(!valid(input)||!motorized(input.transport)||typeof authorize!=='function'||typeof returned!=='function')return {code:'invalid'};
   return endInternal(c,input,authorize,returned);
 }
-module.exports={prepareShifts,startShift,startVehicleShift,activeShift,endShift,endVehicleShift};
+async function readShiftReport(c,input){
+  if(!valid(input))return {code:'invalid'};
+  const row=await read(c,'WHERE shift_id=$3 AND character_id IN (SELECT id FROM regal_characters WHERE owner_id=$1 AND id=$2)',[input.owner,input.characterId,input.shiftId]);
+  if(!row)return {code:'unavailable'};
+  if(row.state==='active')return {code:'notEnded',shift:record(row)};
+  return row.state==='ended'?{code:'replayed',shift:record(row),report:report(row)}:{code:'unavailable'};
+}
+module.exports={readShiftReport,prepareShifts,startShift,startVehicleShift,activeShift,endShift,endVehicleShift};

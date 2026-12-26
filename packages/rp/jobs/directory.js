@@ -3,7 +3,7 @@ const {testConfig}=require('../characters/domain');
 const {rankOptions,readRank,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
 const {randomBytes}=require('crypto');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
-const {prepareShifts,activeShift,startShift,endShift}=require('./shifts');
+const {prepareShifts,activeShift,startShift,endShift,readShiftReport}=require('./shifts');
 const ns='regal:jobs:';
 const listings=new WeakSet();
 function position(p){if(!p||![p.x,p.y,p.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)||!Number.isSafeInteger(p.dimension)||p.dimension<0)return null;return {x:p.x,y:p.y,z:p.z,dimension:p.dimension};}
@@ -30,7 +30,7 @@ function installListing(mp,{getContext,getJobs,getSchools=()=>[],embeddedMap=fal
   });
   mp.events.add('playerQuit',p=>requests.delete(p));listings.add(mp);return true;
 }
-function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],getConstruction=()=>null,embeddedMap=false,roadLayer=null,thresholds=DEFAULT_THRESHOLDS}){
+function install(mp,{office:configured,getContext,getIdentity,getStore,ordersAvailable=()=>false,uniformKit=null,getService=()=>null,now=Date.now,coordinator=null,getSchools=()=>[],getConstruction=()=>null,embeddedMap=false,roadLayer=null,thresholds=DEFAULT_THRESHOLDS}){
   const office=normalize(configured),cfg=normalizeThresholds(thresholds);if(!cfg||!office||typeof getContext!=='function')throw new Error('Invalid delivery office');
   // The actual dispatcher is a native static ped; no fake workplace is
   // advertised if it could not be instantiated. Verified coordinates required.
@@ -120,6 +120,37 @@ function install(mp,{office:configured,getContext,getStore,ordersAvailable=()=>f
     if(builder)jobs.push(builder);return jobs;
   }});
   if(typeof getStore==='function')for(const action of ['officeOpen','officeStart','officeEnd','officeRestore'])mp.events.add(ns+action,(p,...args)=>handle(action,p,args));
+  // Exact historical report lookup is SELECT-only; never run the end
+  // mutation, transport return, uniform changes or lazy migrations.
+  if(typeof getStore==='function'&&typeof getIdentity==='function'&&typeof mp.players?.at==='function'&&typeof mp.players?.exists==='function')
+    mp.events.add(ns+'officeReport',async(p,...args)=>{
+      const [key,shiftId]=args;
+      if(args.length!==2||typeof key!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(key)||typeof shiftId!=='string'||!/^[0-9a-f]{32}$/.test(shiftId))return;
+      let identity,id;
+      try{identity=getIdentity(p);id=p.id;}catch(_){return;}
+      if(!identity||!Number.isSafeInteger(id)||id<0)return;
+      const owner=identity.owner,characterId=identity.characterId;
+      const previous=officeRequests.get(p),time=now();
+      if(previous&&(previous.busy||time-(previous.readAt??-Infinity)<1000))return;
+      const request={...previous,busy:true,readAt:time};
+      let lost=false;
+      const current=()=>{
+        if(lost)return false;
+        try{
+          if(officeRequests.get(p)===request&&near(p)&&p.id===id&&mp.players.at(id)===p&&mp.players.exists(p)===true&&
+            mp.players.at(id)===p&&p.id===id&&getIdentity(p)===identity&&mp.players.at(id)===p&&p.id===id&&
+            getIdentity(p)===identity&&identity.owner===owner&&identity.characterId===characterId&&officeRequests.get(p)===request)return true;
+        }catch(_){}
+        lost=true;return false;
+      };
+      officeRequests.set(p,request);
+      try{
+        if(!current())return;
+        let result={code:'unavailable'};
+        try{const store=await getStore();if(!current())return;result=await readShiftReport(store.connection,{owner,characterId,shiftId});}catch(_){}
+        if(current())try{p.call(ns+'officeResult',[key,JSON.stringify(result)]);}catch(_){}
+      }finally{if(officeRequests.get(p)===request)request.busy=false;}
+    });
   if(uniform)mp.events.add('playerSpawn',p=>{if(getContext(p))void uniform.refresh(p);});
   mp.events.add('playerQuit',p=>{officeRequests.delete(p);uniform?.drop(p);});
   return {announce,isNear:near,refreshUniform:p=>uniform?.refresh(p),uniformBaseApplied:(p,id,complete)=>uniform?.baseApplied(p,id,complete)};

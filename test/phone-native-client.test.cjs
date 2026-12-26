@@ -94,7 +94,7 @@ function cefFixture(){
  sandbox.window=sandbox;vm.createContext(sandbox);
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
- return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,filter:id=>get(id).style.filter,hidden:id=>get(id).hidden,children:id=>get(id).children,disabled:id=>get(id).disabled,click:id=>get(id).onclick(),change:(id,v)=>{get(id).value=v;get(id).onchange();},expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,filter:id=>get(id).style.filter,hidden:id=>get(id).hidden,children:id=>get(id).children,scroll:(id,v)=>{if(v!==undefined)get(id).scrollTop=v;return get(id).scrollTop;},disabled:id=>get(id).disabled,click:id=>get(id).onclick(),change:(id,v)=>{get(id).value=v;get(id).onchange();},expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
 }
 test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
  const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false},{kind:'home',weatherEnabled:false},{kind:'weather',temperature:20}];
@@ -394,7 +394,20 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  tick();holdOpen=true;const beforeTenth=browsers.length;keys.get(0x26)();await drain();upDown=true;tick();holdOpen=false;
  ce.get(P+'opened')(...heldOpen);const tenth=browsers.at(-1);assert.equal(browsers.length,beforeTenth+1);ce.get('browserDomReady')(tenth);
  assert.equal(tenth.cef.hidden('lock'),false);upDown=false;tick();await drain();
- assert.equal(tenth.destroyed,true);assert.equal(cursor.visible,false);
+ assert.equal(tenth.destroyed,true);assert.equal(cursor.visible,false);keys.get(0x26)();
+ // Real owner-scoped keyset page, deep card and identical list return.
+ for(let i=0;i<25;i++)await recordAcquisition(c,{...b,acquisitionKey:'fixture:page'+i,model:'futo'});
+ tick();const eleventh=await open();await click(eleventh,'unlock');await click(eleventh,'open-garage');
+ assert.equal(eleventh.cef.children('rows').length,25);assert.equal(eleventh.cef.hidden('next'),false);
+ eleventh.cef.scroll('rows',1500);eleventh.cef.children('rows')[15].onclick();await dispatch(eleventh);
+ assert.equal(eleventh.cef.hidden('detail'),false);eleventh.cef.scroll('rows',0);await click(eleventh,'close-detail');
+ assert.equal(eleventh.cef.scroll('rows'),1500);
+ tick();await click(eleventh,'next');assert.equal(eleventh.cef.children('rows').length,1);
+ assert.equal(eleventh.cef.scroll('rows'),0);assert.equal(eleventh.cef.hidden('next'),true);
+ eleventh.cef.escape();await dispatch(eleventh);tick();scope=a;
+ const twelfth=await open();await click(twelfth,'unlock');await click(twelfth,'open-garage');
+ assert.equal(twelfth.cef.children('rows').length,1);assert.equal(twelfth.cef.children('rows')[0].children[1].textContent,'Blista');
+ assert.equal(twelfth.cef.scroll('rows'),0);twelfth.cef.escape();await dispatch(twelfth);
  assert.ok(remotes.every(([n])=>n===P+'open'||n===P+'read'));
- assert.equal((await db.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,2);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,27);
 });

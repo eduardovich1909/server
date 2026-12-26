@@ -1,0 +1,74 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {PGlite}=require('@electric-sql/pglite');
+const {Store}=require('../packages/rp/characters/store');
+const {prepareCourier}=require('../packages/rp/jobs/courier');
+const {readCash}=require('../packages/rp/economy/cash');
+const directory=require('../packages/rp/jobs/directory'),warehouse=require('../packages/rp/jobs/warehouse');
+const installOffice=require('../client_packages/regal/delivery-office-client');
+const office={x:1,y:2,z:3,dimension:0,heading:90},pickup={x:21,y:2,z:3,dimension:0},dropoff={x:121,y:2,z:3,dimension:0};
+const route={id:'documents_local',type:'documents',address:'Адрес проверенного стенда',pickup,dropoff,reward:'150',xp:5,minSeconds:30,maxSeconds:900};
+const config={bind:'127.0.0.1',announce:false};
+const env={REGAL_DELIVERY_OFFICE_ENABLED:'1',REGAL_DELIVERY_ORDERS_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_INVENTORY_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgresql://fixture@127.0.0.1/regal_test',REGAL_DELIVERY_OFFICE_POINT:JSON.stringify(office),REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify([route])};
+const NS='regal:jobs:',UI='regal:deliveryOfficeUI:';
+async function scenario(t,replaceBeforeReady=false){
+ const pg=new PGlite();t.after(()=>pg.close());let readOnly=false,reportReads=0;const c={query:(...a)=>{if(readOnly){assert.match(a[0],/^SELECT /);reportReads++;}return pg.query(...a);},tx:fn=>{assert.equal(readOnly,false,'report read must not start mutation transaction');return pg.transaction(fn);}};
+ await prepareCourier(c);const store=new Store(c),owner='fixture-office-wire',char=await store.create(owner,'office-wire','Анна','Север');
+ let selected=Object.freeze({owner,characterId:char.id});const server=new Map(),client=new Map(),sent=[],results=[],operations=[],browsers=[],timers=new Map();
+ let time=1000,drop=false,timerId=0;
+ const add=(map,n,fn)=>map.set(n,[...(map.get(n)||[]),fn]);
+ const emit=(n,...args)=>{for(const fn of client.get(n)||[])fn(...args);};
+ const actor={id:1,health:100,dimension:0,position:office,playAnimation(){},stopAnimation(){},call(n,args){results.push([n,...args]);if(drop&&n===NS+'officeResult'){drop=false;return;}emit(n,...args);}};
+ const npc={},mp={events:{add:(n,fn)=>add(server,n,fn)},players:{at:id=>id===actor.id?actor:null,exists:p=>p===actor},peds:{new:()=>npc,exists:p=>p===npc},joaat:()=>1,Vector3:function(x,y,z){Object.assign(this,{x,y,z});}};
+ const getContext=p=>p===actor?selected:null,now=()=>time,getStore=async()=>store;
+ const wh=warehouse.install(mp,{warehouse:warehouse.options(env,config,office),getContext,getStore,now,pause:async ms=>{time+=ms;}});
+ const api=directory.install(mp,{office:directory.options(env,config),getContext,getIdentity:getContext,getStore,now,ordersAvailable:()=>!!wh});
+ const local={getHealth:()=>200,isDead:()=>false,get position(){return actor.position;},dimension:0,isTypingInTextChat:false};
+ const native={events:{add:(n,fn)=>add(client,n,fn),callRemote:(n,...args)=>{sent.push([n,...args]);for(const fn of server.get(n)||[])operations.push(Promise.resolve(fn(actor,...args)));}},
+  players:{local},gui:{cursor:{visible:false,show(v){this.visible=v;}},chat:{}},game:{ui:{isPauseMenuActive:()=>false}},
+  browsers:{new:()=>{const b={calls:[],closed:false,call(...args){this.calls.push(args);},destroy(){this.closed=true;}};browsers.push(b);return b;}}};
+ const view=installOffice(native,()=>{},()=>false,now,{set:(fn,ms)=>{timers.set(++timerId,{fn,at:now()+ms});return timerId;},clear:id=>timers.delete(id)});
+ const advance=ms=>{time+=ms;for(const [id,p] of [...timers])if(p.at<=time&&timers.has(id)){timers.delete(id);p.fn();}};
+ const drain=()=>Promise.all(operations.splice(0));
+ const state=()=>JSON.parse(browsers.at(-1).calls.findLast(a=>a[0]===UI+'state')[1]);
+ api.announce(actor);wh.announce(actor);emit('regal:characters:state',JSON.stringify({status:'selected',characterId:char.id}));
+ view.interact();await drain();emit(UI+'ready');assert.equal(state().shift,null);
+ emit(UI+'start');await drain();const shift=state().shift;assert.equal(shift.state,'active');emit(UI+'close');
+ const delivery=async(action,...args)=>{time+=1200;const key='fixture'+time;for(const fn of server.get('regal:delivery:'+action)||[])await fn(actor,key,...args);return JSON.parse(results.findLast(a=>a[0]==='regal:delivery:result'&&a[1]===key)[2]);};
+ actor.position=pickup;const issued=await delivery('start',route.id);assert.equal(issued.code,'started');
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[issued.job.jobId]);
+ actor.position=dropoff;assert.equal((await delivery('finish',issued.job.jobId)).code,'paid');
+ actor.position=office;advance(1200);view.interact();await drain();emit(UI+'ready');assert.equal(state().shift.shiftId,shift.shiftId);
+ advance(1200);drop=true;emit(UI+'end');await drain();
+ const row=(await c.query('SELECT state,report_earned::text AS earned,report_xp::text AS xp FROM regal_delivery_shifts WHERE shift_id=$1',[shift.shiftId])).rows[0];
+ assert.deepEqual(row,{state:'ended',earned:'150',xp:'5'});
+ readOnly=true;advance(8001);assert.equal(browsers.at(-1).closed,true);view.interact();await drain();
+ if(replaceBeforeReady){
+   const old=browsers.at(-1);native.players.local={...local};
+   emit(UI+'ready');
+   assert.equal(old.calls.filter(a=>a[0]===UI+'state').length,0,'replacement local wrapper cannot see original report');
+   assert.equal(old.closed,true);assert.equal(native.gui.cursor.visible,false);
+   assert.equal(sent.filter(a=>a[0]===NS+'officeEnd').length,1);
+   assert.equal(await readCash(c,owner,char.id),'150');
+   assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,1);
+   advance(1200);view.interact();await drain();emit(UI+'ready');
+   assert.equal(sent.at(-1)[0],NS+'officeOpen');assert.equal(state().shift,null);assert.equal(state().code,'ready');
+   return;
+ }
+ emit(UI+'ready');
+ assert.equal(state().shift?.shiftId,shift.shiftId);
+ assert.equal(state().shift.state,'ended');assert.equal(state().report.earned,'150');assert.equal(state().report.xp,'5');assert.equal(state().report.deliveries,1);
+ assert.equal(sent.filter(a=>a[0]===NS+'officeEnd').length,1);
+ assert.equal(sent.filter(a=>a[0]===NS+'officeReport').length,1);assert.equal(reportReads,1);
+ const report=state().report;
+ advance(1200);selected=Object.freeze({owner:'foreign',characterId:char.id});
+ for(const fn of server.get(NS+'officeReport'))await fn(actor,'foreign',shift.shiftId);
+ assert.deepEqual(JSON.parse(results.at(-1)[2]),{code:'unavailable'});
+ advance(1200);selected=Object.freeze({owner,characterId:char.id});
+ for(const fn of server.get(NS+'officeReport'))await fn(actor,'repeated',shift.shiftId);
+ assert.deepEqual(JSON.parse(results.at(-1)[2]).report,report);
+ assert.equal(await readCash(c,owner,char.id),'150');
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_cash_ledger')).rows[0].n,1);
+}
+test('actual committed office end with lost ACK can recover exact immutable report without repeating end',t=>scenario(t));
+test('actual recovered office report cannot cross local wrapper replacement before DOM ready',t=>scenario(t,true));

@@ -4,6 +4,58 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 173,
+      "mainSha": "81fe4df3a60a0449044a3cfcdbdf50dae1bd7efa",
+      "prSha": "0fe542d26533dc6cc954514f9c56ef3524653cf3",
+      "mergedAt": "2026-12-26T23:00:50Z",
+      "title": "Игровые сессии HUD, клавиши телефона и жажда в инвентаре",
+      "changes": [
+        "При смене серверной сессии прежний спидометр скрывается; новый кадр передаётся по свежему измерению даже при одинаковой скорости.",
+        "Отпускание ранее удерживаемой стрелки вверх после закрытия через Esc не открывает телефон повторно. Новое полноценное нажатие работает штатно.",
+        "Подтверждённое обновление жажды между снимком инвентаря и готовностью интерфейса сохраняется в точном окне. При смене окна или персонажа старое наблюдение не переносится."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "0fe542d26533dc6cc954514f9c56ef3524653cf3",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52019478279",
+            "browser": "52019478311"
+          }
+        },
+        "push": {
+          "sha": "81fe4df3a60a0449044a3cfcdbdf50dae1bd7efa",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52021827108",
+            "browser": "52021827155"
+          }
+        },
+        "localTests": {
+          "passed": 1286,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "81fe4df3a6",
+          "observedAt": "2026-12-26T23:30:48Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 172,
       "mainSha": "29d68a8ab9fb5ca0ae95969c8cb31c0dc961a658",
       "prSha": "f83dbcdf403fd61fd8bf1d31537abca8702015b6",
