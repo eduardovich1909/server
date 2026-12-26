@@ -27,7 +27,51 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   if(exact(r.object)===false){record=null;return true;}return false;
  }
  function reject(code){report(code);failed=true;cleanup();}
+ // The wrapper returns void. Native engine readback can lag; a negative read
+ // in the same frame does not establish failure. All reads and writes concern
+ // this exact owned object and the exact still-selected local actor.
+ function validHandle(v){return Number.isSafeInteger(v)&&v>0;}
+ function link(r,a){
+  const o=r.object;
+  if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
+  let direct=null,parent=null,wrapper=null;
+  try{const n=mp.game.entity?.isAttachedToEntity?.(r.handle,a.handle);if(typeof n==='boolean')direct=n;}catch(_){}
+  try{const n=mp.game.entity?.getAttachedTo?.(r.handle);if(Number.isSafeInteger(n)&&n>=0)parent=n;}catch(_){}
+  try{const n=o.isAttachedTo(a.handle);if(typeof n==='boolean')wrapper=n;}catch(_){}
+  if(exact(o)!==true||o.handle!==r.handle||!same(a,current()))return null;
+  if(parent>0&&parent!==a.handle)return 'foreign';
+  if(direct===true&&parent!==0||parent===a.handle&&direct!==false)return true;
+  if(direct===false||parent===0)return false;
+  return wrapper;
+ }
+ function requestAttach(r,a,native){
+  const o=r.object;
+  if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
+  let bone;
+  try{bone=a.p.getBoneIndex(FIELD_BACKPACK.bone);}catch(_){reject('prop-bone-unavailable');return false;}
+  if(!Number.isInteger(bone)||bone<0||!same(a,current())||exact(o)!==true||o.handle!==r.handle){reject('prop-bone-unavailable');return false;}
+  report('prop-bone-ready');
+  try{if(o.setCollision(false,false)===false){reject('prop-collision');return false;}}catch(_){reject('prop-collision');return false;}
+  const args=[a.handle,bone,...FIELD_BACKPACK.offset,...FIELD_BACKPACK.rotation,false,false,false,true,2,true];
+  if(exact(o)!==true||o.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return false;}
+  if(native)report('prop-attach-native');
+  try{
+   const output=native?mp.game.entity.attachToEntity(r.handle,...args):o.attachTo(...args);
+   report(output===false?'prop-attach-rejected':'prop-attach-requested');
+  }catch(_){report('prop-attach-exception');}
+  return true; // Await exact readback even if the native wrapper throws.
+ }
+ function confirm(r,a,t){
+  const attached=link(r,a);
+  if(attached==='foreign'){reject('prop-foreign-attachment');return true;}
+  if(attached!==true)return false;
+  if(exact(r.object)!==true||r.object.handle!==r.handle||!same(a,current())){reject('prop-actor-changed');return true;}
+  try{if(r.object.setAlpha(255)===false){reject('prop-reveal-failed');return true;}}
+  catch(_){reject('prop-reveal-failed');return true;}
+  r.attached=true;r.nextCheck=t+250;report('prop-attached');return true;
+ }
  function pulse(){
+  if(!wanted&&!record)return;
   const t=time();if(t===null){wanted=false;cleanup();return;}
   if(record?.closing){cleanup();return;}
   if(!wanted){cleanup();return;}
@@ -43,7 +87,8 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
     if(hash!==spec.hash||stream.isModelValid(hash)!==true||stream.isModelInCdimage(hash)!==true){reject('prop-model-invalid');return;}
     if(!same(a,current())){reject('prop-actor-changed');return;}
     const v=a.position,o=mp.objects.new(hash,new mp.Vector3(v.x,v.y,v.z),{rotation:new mp.Vector3(0,0,0),alpha:0,dimension:a.dimension});
-    record={object:o,attachAt:t+150,attachDeadline:t+1200,attached:false,closing:false};
+    record={object:o,handle:validHandle(o?.handle)?o.handle:null,handleSince:t,attachDeadline:t+2000,
+            requested:false,fallback:false,fallbackAt:0,attached:false,nextCheck:0,closing:false};
     if(exact(o)!==true||o.setCollision(false,false)===false){reject('prop-collision');return;}
     report('prop-created');
    }catch(_){reject('prop-create-failed');}
@@ -52,19 +97,33 @@ module.exports.createBackpackProp=function createBackpackProp(mp,{now=Date.now,a
   const r=record,o=r.object;
   try{
    if(exact(o)!==true){reject('prop-object-lost');return;}
+   if(r.handle!==null&&o.handle!==r.handle){reject('prop-handle-changed');return;}
    if(r.attached){
-    if(o.isAttachedTo(a.handle)!==true)reject('prop-detached');
+    if(t<r.nextCheck)return;r.nextCheck=t+250;
+    if(link(r,a)!==true)reject('prop-detached');
     return;
    }
-   if(t<r.attachAt)return;
-   if(!Number.isInteger(o.handle)||o.handle<=0){if(t>=r.attachDeadline)reject('prop-handle-timeout');return;}
-   const bone=a.p.getBoneIndex(FIELD_BACKPACK.bone);
-   if(!Number.isInteger(bone)||bone<0||!same(a,current())){reject('prop-bone-unavailable');return;}
-   if(o.setCollision(false,false)===false||
-      o.attachTo(a.handle,bone,...FIELD_BACKPACK.offset,...FIELD_BACKPACK.rotation,false,false,false,true,2,true)===false||
-      !same(a,current())||o.isAttachedTo(a.handle)!==true||o.setAlpha(255)===false){reject('prop-attach-failed');return;}
-   r.attached=true;report('prop-attached');
-  }catch(_){reject('prop-attach-failed');}
+   if(t>=r.attachDeadline){reject(r.handle===null?'prop-handle-timeout':'prop-attach-readback-timeout');return;}
+   if(r.handle===null){
+    if(!validHandle(o.handle))return;
+    r.handle=o.handle;r.handleSince=t;
+   }
+   if(t-r.handleSince<200)return;
+   if(!r.requested){
+    r.requested=true;r.fallbackAt=t+400;
+    if(typeof o.attachTo!=='function'&&typeof mp.game.entity?.attachToEntity==='function'){
+     r.fallback=true;if(!requestAttach(r,a,true))return;
+    }else if(!requestAttach(r,a,false))return;
+   }
+   if(confirm(r,a,t))return;
+   report('prop-readback-wait');
+   // One documented handle-level fallback, only after the wrapper's request
+   // has had time to settle and exact readback still says not attached.
+   if(!r.fallback&&t>=r.fallbackAt&&typeof mp.game.entity?.attachToEntity==='function'&&link(r,a)===false){
+    r.fallback=true;if(!requestAttach(r,a,true))return;
+    confirm(r,a,t);
+   }
+  }catch(_){reject('prop-stage-exception');}
  }
  function authorize(show){
   if(show!==true){wanted=false;target=null;failed=false;cleanup();return;}

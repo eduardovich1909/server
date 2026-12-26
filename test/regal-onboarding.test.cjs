@@ -51,7 +51,7 @@ test('new account drafts appearance before persistence and chooses a spawn after
       attachTo(h,bone){assert.equal(h,local.handle);assert.equal(bone,38);this.attachedTo=h;},isAttachedTo(h){return this.attachedTo===h;},destroy(){objects.delete(n);}};
     objects.set(n,o);return o;
   }};
-  const attached=()=>{assert.equal(objects.size,1);const o=[...objects.values()][0];now+=175;emit(client,'render');assert.equal(o.alpha,255);assert.equal(o.attachedTo,local.handle);};
+  const attached=()=>{assert.equal(objects.size,1);const o=[...objects.values()][0];now+=225;emit(client,'render');assert.equal(o.alpha,255);assert.equal(o.attachedTo,local.handle);};
   vm.runInNewContext(source('client_packages/index.js'),{mp,Date:Clock,console,setTimeout:()=>1,clearTimeout(){}});
   const flush=async()=>{while(waiting.length)await waiting.shift();};
   const action=async(k,...a)=>{emit(client,k,...a);await flush();};

@@ -100,7 +100,7 @@ function installBackpackPropFixture(b){
     attachTo(h,bone){assert.equal(h,42);assert.equal(bone,38);this.attachedTo=h;},isAttachedTo(h){return this.attachedTo===h;},destroy(){objects.delete(id);}};
    objects.set(id,o);return o;
  }};
- return {objects,assertAttached(){assert.equal(objects.size,1);const o=[...objects.values()][0];assert.equal(o.alpha,0);b.advance(175);b.emit('render');assert.equal(o.alpha,255);assert.equal(o.attachedTo,42);b.emit('render');assert.equal(objects.size,1);}};
+ return {objects,assertAttached(){assert.equal(objects.size,1);const o=[...objects.values()][0];assert.equal(o.alpha,0);b.advance(225);b.emit('render');assert.equal(o.alpha,255);assert.equal(o.attachedTo,42);b.emit('render');assert.equal(objects.size,1);}};
 }
 
 test('actual selected spawn projects the durable backpack on the local ped even when server clothing stays empty',async t=>{
