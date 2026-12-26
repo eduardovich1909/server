@@ -240,7 +240,7 @@
       hasIdentity=false;panel.hidden=true;id.textContent='';text(label);text(onlineValue);online.hidden=true;
       renderCash();renderVitals({});renderCar();renderLocation({});renderCourier();renderProfession();renderConstruction();groundVisibility();show();return;
     }
-    if(!hasIdentity||id.textContent!==String(value.sessionId)){renderCash();text(date);syncWorldVisibility();}
+    if(!hasIdentity||id.textContent!==String(value.sessionId)){renderCash();renderCar();text(date);syncWorldVisibility();}
     id.textContent=String(value.sessionId);
     text(label,value.name);
     const count=Number.isSafeInteger(value.online)&&value.online>=0;
@@ -265,6 +265,6 @@
     const builder=renderConstruction(value.construction,common||value.delivery?.near===true,professional);
     renderCourier(professional||builder.task?null:value.courier,common||builder.action);
     renderLocation(value);renderCash(value.cash);
-    syncVitalsVisibility();renderCar(value.vehicle);show();
+    syncVitalsVisibility();renderCar(hasIdentity?value.vehicle:undefined);show();
   });
 }());

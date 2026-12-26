@@ -9,7 +9,7 @@ function page() {
     addEventListener(k,f){(this.events??={})[k]=f;},focus(){if(document.activeElement!==this){document.activeElement=this;this.events?.focus?.();}}};}
   const mp={events:{add:(k,f)=>handlers[k]=f},trigger:(...a)=>sent.push(a)};
   vm.runInNewContext(fs.readFileSync(path.join(dir,'app.js'),'utf8'),{document,window:{mp}});
-  return {nodes,events,sent,document,state:v=>handlers['regal:inventoryUI:state'](JSON.stringify(v)),refresh:()=>handlers['regal:inventoryUI:refreshing']?.(),parcelResult:v=>handlers['regal:inventoryUI:parcelResult'](JSON.stringify(v))};
+  return {nodes,events,sent,document,thirst:v=>handlers['regal:inventoryUI:thirst'](v),state:v=>handlers['regal:inventoryUI:state'](JSON.stringify(v)),refresh:()=>handlers['regal:inventoryUI:refreshing']?.(),parcelResult:v=>handlers['regal:inventoryUI:parcelResult'](JSON.stringify(v))};
 }
 const water={slot:1,item:'water',label:'Вода',quantity:2};
 const ready=(p,items=[water],other={})=>p.state({status:'ready',items,version:'2',canMove:true,...other});
@@ -209,4 +209,64 @@ test('actual personal drag denied by server uses move feedback, not water; next 
  assert.deepEqual(await movement.snapshot(c,owner,character.id),saved);
  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_inventory_moves')).rows[0].n,1);
  events.get('regal:inventoryUI:close')();
+});
+
+test('actual passive hydration after initial read but before CEF ready keeps water available on opening inventory',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),{Store,migrate}=require('../packages/rp/characters/store');
+ const backend=require('../packages/rp/inventory'),movement=require('../packages/rp/inventory/move'),water=require('../packages/rp/inventory/water');
+ const pg=new PGlite();t.after(()=>pg.close());const c={query:(...a)=>pg.query(...a),tx:fn=>pg.transaction(fn)};
+ await migrate(c);const store=new Store(c),owner='fixture-load-thirst',character=await store.create(owner,'load-water','Анна','Север');
+ await backend.migrateInventory(c);await movement.migrateMovement(c);await water.migrateWater(c);
+ await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES($1,1,'water',2)",[character.id]);
+ const pageUi=page(),events=new Map(),server=new Map(),requests=[];
+ let time=1000,uiOffset=0,remoteOffset=0;
+ const actor={id:1,health:100,call:(name,args)=>events.get(name)?.(...args)};
+ const identity=Object.freeze({owner,characterId:character.id});
+ let hydration;
+ const service=backend.install({players:{at:id=>id===actor.id?actor:null,exists:p=>p===actor},events:{add:(name,fn)=>server.set(name,fn)}},{
+   getContext:()=>identity,getIdentity:()=>identity,getStore:async()=>store,allowMove:true,allowDrink:true,now:()=>time,
+   onThirst:(_p,id,next)=>{hydration.observe(id,next);return hydration.value;}
+ });
+ const {tracker}=require('../packages/rp/inventory/hydration-session');
+ hydration=tracker(service,()=>identity,actor,owner,character.id,()=>time,()=>actor.call('regal:inventory:thirst',[hydration.value]));
+ await hydration.pulse();assert.equal(hydration.value,100);
+ require('../client_packages/regal/inventory-client')({
+   events:{add:(name,fn)=>events.set(name,fn),callRemote:(...args)=>requests.push(args)},
+   gui:{cursor:{visible:false,show(){}}},browsers:{new:()=>({call(name,raw){
+     if(name==='regal:inventoryUI:state')pageUi.state(JSON.parse(raw));
+     else if(name==='regal:inventoryUI:thirst')pageUi.thirst(raw);
+   },destroy(){}})}
+ },()=>{},()=>false,()=>time);
+ t.after(()=>events.get('regal:inventoryUI:close')?.());
+ async function drainRemote(){while(remoteOffset<requests.length){const [name,...args]=requests[remoteOffset++];await server.get(name)(actor,...args);}}
+ async function drain(){while(uiOffset<pageUi.sent.length){const [name,...args]=pageUi.sent[uiOffset++];events.get(name)?.(...args);}await drainRemote();}
+ time+=59999;server.get('regal:inventory:requestOpen')(actor);await drainRemote();
+ assert.equal(pageUi.nodes.slots.children.length,0,'real initial read still buffered before CEF ready');
+ time+=1;await hydration.pulse();assert.equal((await water.readThirst(c,owner,character.id)).thirst,99);
+ await drain();action(pageUi,1,'click');
+ assert.equal(pageUi.nodes.drink.disabled,false,'latest actual thirst must enable drinking after CEF ready');
+ time+=120;pageUi.nodes.drink.events.click();await drain();
+ assert.equal((await water.readThirst(c,owner,character.id)).thirst,100);
+ assert.equal((await movement.snapshot(c,owner,character.id)).items[0].quantity,1);
+});
+
+test('buffered thirst keeps only the latest observation after snapshot and never crosses selection',()=>{
+ const handlers=new Map(),requests=[],frames=[];
+ const mp={events:{add:(name,fn)=>handlers.set(name,fn),callRemote:(...args)=>requests.push(args)},gui:{cursor:{visible:false,show(){}}},
+   browsers:{new:()=>({call:(...args)=>frames.push(args),destroy(){}})}};
+ require('../client_packages/regal/inventory-client')(mp);
+ const call=(name,...args)=>handlers.get(name)(...args);
+ const selected=id=>call('regal:characters:state',JSON.stringify({status:'selected',characterId:id}));
+ const open=()=>call('regal:inventory:open');
+ const snapshot=thirst=>call('regal:inventory:state',JSON.stringify({requestId:requests.at(-1)[1],status:'ready',items:[water],version:'1',canDrink:true,thirst}));
+ const live=value=>call('regal:inventory:thirst',value);
+ const ready=()=>call('regal:inventoryUI:ready');
+ try{
+   selected('1');open();live(98);snapshot(100);live(99);live(98);live(-1);ready();
+   assert.equal(JSON.parse(frames[0][1]).thirst,100);assert.deepEqual(frames[1],['regal:inventoryUI:thirst',98]);
+   live(97);assert.deepEqual(frames.at(-1),['regal:inventoryUI:thirst',97]);
+   call('regal:inventoryUI:close');frames.length=0;
+   open();snapshot(100);live(99);call('regal:characters:open');selected('2');open();snapshot(100);ready();
+   assert.equal(frames.length,1);assert.equal(JSON.parse(frames[0][1]).thirst,100);
+ }finally{call('regal:inventoryUI:close');}
 });

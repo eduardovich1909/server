@@ -72,10 +72,11 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     if(!visible)cash?.suspend();
     if(visible){drawHud();drawContext();}
   };
-  let contextTimer=null, lastContext=null;
+  let contextTimer=null, lastContext=null,hudSession=null;
   function drawContext() {
     builderPrompt=null;dealerPrompt=null;
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
+    const session=hudSession,endpoint=hud;
     try {
       const local=sampleLocal(),welcome=!!nearWelcome(),garage=!!nearGarage(),deliveryOffice=!!nearOffice(),schoolOffice=!!nearSchool();
       construction.resumePresentation();
@@ -92,19 +93,22 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
       const cashBalance=cash?.sample();
       const current=JSON.stringify({...local,cash:cashBalance,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
         delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
+      // Native context getters may overlap a fresh server identity.
+      if(hudSession!==session||hud!==endpoint||!hudReady||modals.size)return;
       if (current!==lastContext) {
-        hud.call('regal:hud:context',current);
+        endpoint.call('regal:hud:context',current);
+        if(hudSession!==session||hud!==endpoint)return;
         lastContext=current;
       }
       if(publicBuilder&&['officeOpen','pickup','build'].includes(action))builderPrompt={action,at:Date.now()};
       if(dealerAction)dealerPrompt={action:dealerAction,at:Date.now()};
-    } catch (_) { resetHud(); }
+    } catch (_) { if(hud===endpoint&&hudSession===session)resetHud(); }
   }
 
   function resetHud() {
     cash?.suspend();
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
+    hud=null; hudReady=false; snapshot=null;hudSession=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);
@@ -135,6 +139,9 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
     // Forward only the explicitly public fields; never pass account metadata through to CEF.
     const normalized=JSON.stringify({v:1,sessionId:s.sessionId,name:s.name,health:vital(s.health),armour:vital(s.armour),online:Number.isSafeInteger(s.online)&&s.online>=0?s.online:undefined,thirst:vital(s.thirst)});
     if (normalized===snapshot) return;
+    // A different server session cannot inherit the previous vehicle frame;
+    // send a fresh sample even if its serialized context is unchanged.
+    if(hudSession?.id!==s.sessionId){lastContext=null;hudSession={id:s.sessionId};}
     snapshot=normalized; drawHud();
   });
   mp.events.add('browserDomReady',b=>{

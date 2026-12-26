@@ -274,14 +274,14 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  const b=Object.freeze({owner:'fixture-b',characterId:(await store.create('fixture-b','b','Борис','Денисов')).id});
  await recordAcquisition(c,{...a,acquisitionKey:'fixture:own',model:'blista'});await recordAcquisition(c,{...b,acquisitionKey:'fixture:foreign',model:'sultan'});
  const P='regal:phonePreview:',se=new Map(),ce=new Map(),keys=new Map(),modals=new Set(),remotes=[],pending=[],browsers=[];
- let now=1000,locked=false,minute=5,day=31,month=11,year=2013,unknown=false,scope=a,heldOpen=null,holdOpen=false;
+ let now=1000,locked=false,minute=5,day=31,month=11,year=2013,unknown=false,scope=a,heldOpen=null,holdOpen=false,upDown=false;
  const player={id:1,health:100,call:(n,args)=>{if(holdOpen&&n===P+'opened'){heldOpen=args;return;}ce.get(n)?.(...args);}};
  const sv={events:{add:(n,f)=>se.set(n,f)},players:{at:id=>id===1?player:null,exists:p=>p===player}};
  require('../packages/rp/phone/preview-session').install(sv,{env:{REGAL_AUTH_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_test'},config:{bind:'127.0.0.1',announce:false,port:22005},getStore:()=>store,getIdentity:()=>scope,now:()=>now});
  const cursor={visible:false,show:v=>{cursor.visible=v;}},focusMenu=(n,on)=>{if(on){modals.add(n);locked=true;}else modals.delete(n);};
  const read=v=>{if(unknown)throw Error('fixture unavailable');return v;};
  const mp={events:{add:(n,f)=>ce.set(n,f),callRemote:(n,...args)=>{remotes.push([n,...args]);pending.push(Promise.resolve(se.get(n)?.(player,...args)));}},
-  keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},gui:{cursor},
+  keys:{bind:(k,d,f)=>keys.set(k,f),isDown:()=>upDown},players:{local:{getHealth:()=>200,isDead:()=>false}},gui:{cursor},
   game:{ui:{isPauseMenuActive:()=>false},clock:{getHours:()=>read(8),getMinutes:()=>read(minute),getDayOfMonth:()=>read(day),getMonth:()=>read(month),getYear:()=>read(year)},gameplay:{getPrevWeatherTypeHashName:()=>read(0x54A69840),getNextWeatherTypeHashName:()=>read(0x54A69840)}},
   browsers:{new:()=>{const cef=cefFixture(),browser={cef,inputEnabled:false,mouseInputEnabled:false,call:(...args)=>cef.call(...args),destroy(){this.destroyed=true;}};browsers.push(browser);return browser;}}};
  require('../client_packages/regal/phone/preview-client')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
@@ -377,6 +377,24 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  tick();holdOpen=true;keys.get(0x26)();await drain();holdOpen=false;
  const beforeExpired=browsers.length;now+=8000;ce.get(P+'opened')(...heldOpen);
  assert.equal(browsers.length,beforeExpired);assert.equal(cursor.visible,false);
+ // A press begun to close the handset must not open a new one if Esc
+ // has already closed it while Up is still physically held.
+ tick();const eighth=await open();await click(eighth,'unlock');await click(eighth,'open-weather');
+ upDown=true;tick();eighth.cef.escape();await dispatch(eighth);assert.equal(eighth.destroyed,true);
+ const beforeRelease=remotes.length;upDown=false;tick();await drain();
+ assert.equal(remotes.length,beforeRelease,'release from retired handset must not reopen');
+ keys.get(0x26)();await drain();assert.equal(remotes.length,beforeRelease,'late native keyup must coalesce with ignored polled release');
+ assert.equal(cursor.visible,false);assert.equal(modals.size,0);
+ // A new, complete physical press remains a genuine open intention.
+ upDown=true;tick();upDown=false;tick();await drain();const ninth=browsers.at(-1);ce.get('browserDomReady')(ninth);
+ assert.equal(ninth.cef.hidden('lock'),false);
+ upDown=true;tick();upDown=false;tick();await drain();assert.equal(ninth.destroyed,true,'ordinary held close remains active');keys.get(0x26)();
+ // A pending open that succeeds during a held Up retains the same
+ // intention, so releasing the key can still close that exact handset.
+ tick();holdOpen=true;const beforeTenth=browsers.length;keys.get(0x26)();await drain();upDown=true;tick();holdOpen=false;
+ ce.get(P+'opened')(...heldOpen);const tenth=browsers.at(-1);assert.equal(browsers.length,beforeTenth+1);ce.get('browserDomReady')(tenth);
+ assert.equal(tenth.cef.hidden('lock'),false);upDown=false;tick();await drain();
+ assert.equal(tenth.destroyed,true);assert.equal(cursor.visible,false);
  assert.ok(remotes.every(([n])=>n===P+'open'||n===P+'read'));
  assert.equal((await db.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,2);
 });
