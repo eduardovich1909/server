@@ -7,7 +7,7 @@ const root=path.join(__dirname,'../packages/rp');
 const flags=require('../packages/rp/gameplay-flags.json');
 const fixed=new Set(['REGAL_AUTH_ENABLED','REGAL_APPEARANCE_ENABLED','REGAL_INVENTORY_ENABLED',
   'REGAL_INVENTORY_MOVE_ENABLED']);
-const reserved=/_(?:ADMIN|AUTH|DATABASE|DB|DEBUG|ROOT|SECRET|TOKEN|PASSWORD|ACCESS|PUBLIC|NETWORK|SSH|BYPASS|DEV|CHEAT|MIGRATION|RESET|QA)_/;
+const reserved=/_(?:ADMIN|AUTH|DATABASE|DB|DEBUG|ROOT|SECRET|TOKEN|PASSWORD|ACCESS|PUBLIC|NETWORK|SSH|BYPASS|DEV|CHEAT|MIGRATION|RESET|QA|MONITOR|PULSE)_/;
 function validate(values,used){
   assert.ok(values && typeof values==='object' && !Array.isArray(values));
   for(const [key,value] of Object.entries(values)){
@@ -29,7 +29,7 @@ test('cloud gameplay options match the released server switches',()=>{
 test('new switches need an explicit choice and cannot carry credentials or change auth',()=>{
   const key='REGAL_EXAMPLE_ENABLED';
   for(const value of [true,false])validate({[key]:value},[key]);
-  for(const invalid of [{},{[key]:'1'},{[key]:true,REGAL_AUTH_ENABLED:false},{[key]:true,REGAL_ADMIN_ENABLED:true},{REGAL_TEST_DATABASE_URL:'secret'}]){
+  for(const invalid of [{},{[key]:'1'},{[key]:true,REGAL_AUTH_ENABLED:false},{[key]:true,REGAL_ADMIN_ENABLED:true},{[key]:true,REGAL_MONITOR_ENABLED:true},{[key]:true,REGAL_MONITOR_STOP_ENABLED:true},{[key]:true,REGAL_PULSE_ENABLED:true},{REGAL_TEST_DATABASE_URL:'secret'}]){
     assert.throws(()=>validate(invalid,[key]));
   }
 });

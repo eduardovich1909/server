@@ -4,6 +4,55 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 144,
+      "mainSha": "b4acb1701a20ed862b1d833b3d89e3e1b5476f44",
+      "prSha": "067cc5cd71ec4d7548d7fc76ded3ff87eb69bba8",
+      "mergedAt": "2026-12-26T07:23:45Z",
+      "title": "История обновлений, безопасное обновление и отдельная REGAL QA",
+      "changes": [
+        "Добавлен русскоязычный журнал обновлений с раздельными отметками разработки, установки и проверки в GTA. Подключение журнала в Pulse ещё не подтверждено.",
+        "Добавлена проверяемая политика безопасного обновления только при точной подтверждённой версии, успешном CI и достоверно пустом тестовом сервере. Автоматическая установка этой записью не подтверждается.",
+        "Усилена изоляция REGAL QA и проверка точного состава подготовленной тестовой сборки. Реальный запуск и игровая приёмка ещё не подтверждены.",
+        "Браузерные проверки не запускались: пользовательские интерфейсы не изменялись."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "067cc5cd71ec4d7548d7fc76ded3ff87eb69bba8",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51914574871",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "b4acb1701a20ed862b1d833b3d89e3e1b5476f44",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51915099297",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 867,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "unknown",
+        "evidence": null
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 143,
       "mainSha": "fe07f6c16407a2d3c7c95d345f940aabaf306269",
       "prSha": "9a1a0d36720acfa0ce73c9d03ba0c586ce1e12b1",

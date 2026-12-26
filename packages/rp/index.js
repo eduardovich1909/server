@@ -140,10 +140,11 @@ function unavailable(command) {
 }
 if(testUrl) {
   let db;
-  const getStore=()=>{
+  const getDb=()=>{
     if(!db) db=require('./characters/database').connect(testUrl,undefined,Boolean(qaUrl));
-    return db.store();
+    return db;
   };
+  const getStore=()=>getDb().store();
   if(appearanceEnabled) appearance=require('./appearance').install(mp,getStore,{
     onUnavailable:p=>reply(p,'appearance','Regal: сохранённая внешность временно недоступна. Переподключитесь.'),
     onApplied:(p,id,complete)=>{backpackLook?.reconcile(p,id);jobsView?.uniformBaseApplied?.(p,id,complete);constructionView?.uniformBaseApplied(p,id,complete);}
@@ -289,6 +290,17 @@ if(testUrl) {
       }
       if(welcomeEnabled) welcome=require('./inventory/welcome').install(mp,inventoryOptions);
     }
+    if(legacyUrl&&!qaUrl&&process.env.REGAL_MONITOR_ENABLED==='1')try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      const monitor=require('./monitoring/status'),profile=monitor.options(process.env,config);
+      if(profile){
+        // Explicit supervised Linux mode only: guarded monitor already rechecks
+        // current native count synchronously; signal this exact process, never an arbitrary PID.
+        const managed=process.env.REGAL_MONITOR_STOP_ENABLED==='1'&&process.env.REGAL_PULSE_MANAGED_RUNTIME==='1'&&process.platform==='linux'&&Number.isSafeInteger(process.pid)&&process.pid>1&&typeof process.kill==='function';
+        const requestStop=managed?proof=>proof?.sha===process.env.REGAL_MONITOR_BUILD_SHA&&proof?.bootId===process.env.REGAL_MONITOR_BOOT_ID&&['update','rollback'].includes(proof.reason)&&process.kill(process.pid,'SIGTERM')===true:undefined;
+        monitor.startMonitoring(mp,profile,{readDbHealth:()=>getDb().health(),requestStop});
+      }
+    }catch(_){console.warn('[Regal] Закрытый мониторинг недоступен.');}
     mp.events.add('playerReady',auth.ready);
   } else {
     const flow=install(mp,getStore,spawn,Date.now,undefined,{spawnSelection});

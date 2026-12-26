@@ -11,9 +11,20 @@ function fail(message){throw Error(message);}
 function root(value){
   try{const p=path.resolve(value),s=fs.lstatSync(p);if(s.isSymbolicLink())fail('Resource symlink');if(!s.isDirectory())fail('Missing resource directory');return fs.realpathSync(p);}catch(e){if(/^Resource symlink|^Missing resource directory/.test(e.message))throw e;fail('Missing resource directory');}
 }
+// Local Git/npm tooling needs only OS discovery, profile, temporary and
+// locale context. Never forward unrelated process.env values (DB, service
+// and monitor credentials, auth tokens, loaders or tool-configuration flags).
+const OS_ENV=new Set(['PATH','HOME','USERPROFILE','HOMEDRIVE','HOMEPATH','SYSTEMROOT','WINDIR','TEMP','TMP','TMPDIR','PATHEXT','COMSPEC','LANG','LANGUAGE','LC_ALL','LC_CTYPE','LC_NUMERIC','LC_TIME','LC_COLLATE','LC_MONETARY','LC_MESSAGES','LC_PAPER','LC_NAME','LC_ADDRESS','LC_TELEPHONE','LC_MEASUREMENT','LC_IDENTIFICATION']);
+function minimalOsEnv(input=process.env){
+  const out={};
+  for(const [key,value] of Object.entries(input)){
+    const normalized=process.platform==='win32'?key.toUpperCase():key;
+    if(OS_ENV.has(normalized)&&typeof value==='string')out[normalized]=value;
+  }
+  return out;
+}
 function git(project,...args){
-  const env={...process.env,GIT_OPTIONAL_LOCKS:'0'};
-  for(const key of ['GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_EXTERNAL_DIFF'])delete env[key];
+  const env={...minimalOsEnv(),GIT_OPTIONAL_LOCKS:'0',GIT_TERMINAL_PROMPT:'0',GIT_CONFIG_NOSYSTEM:'1'};
   try{return execFileSync('git',['-C',project,'-c','core.fsmonitor=false','-c','core.untrackedCache=false',...args],{env,encoding:'utf8',stdio:['ignore','pipe','ignore'],maxBuffer:4*1024*1024,windowsHide:true,timeout:20000});}catch(_){fail('Cannot verify Git checkout');}
 }
 function cleanHead(project,expected){
@@ -100,4 +111,4 @@ function verifyBuildProof(project,runtime,proof,expectedSha){
   if(staged.resourcesSha256!==proof.resourcesSha256||staged.fileCount!==proof.fileCount)fail('Staged resource mismatch');
   cleanHead(project,expectedSha);return source;
 }
-module.exports={createBuildProof,verifyBuildProof};
+module.exports={createBuildProof,verifyBuildProof,minimalOsEnv};

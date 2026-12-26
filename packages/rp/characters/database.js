@@ -19,6 +19,6 @@ function connect(value, config = JSON.parse(fs.readFileSync(path.resolve('conf.j
   return { store:()=>{
     if (!ready) ready=migrate(connection).then(()=>new Store(connection)).catch(e=>{ready=null;throw e;});
     return ready;
-  }, close:()=>pool.end() };
+  }, health:async()=>{try{const r=await pool.query({text:'SELECT 1 AS ok',query_timeout:1000});return r?.rows?.length===1&&r.rows[0].ok===1;}catch(_){return false;}}, close:()=>pool.end() };
 }
 module.exports = { connect };
