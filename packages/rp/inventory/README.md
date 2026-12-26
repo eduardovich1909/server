@@ -282,3 +282,16 @@ test/inventory-drink-ui.test.cjs`. Отдельный fixture harness без и�
 ### Hydration transaction scope
 
 Passive hydration and water consumption retain the existing -1 per complete living online minute and +25 per bottle (cap 100), no catch-up or damage at zero. Runtime guards bind the exact selected identity reference and original native player ID/pool; a contradictory scope is retired, and death/spawn interrupts any in-flight debit even if the actor becomes alive again. Every SQL await and the transaction callback boundary recheck authorization. A known pre-commit revocation rolls back hydration, stock, revision and drink receipt together. A COMMIT/transport failure is not a definitive refusal; existing exact receipt replay and next-minute passive policy remain unchanged. Tests are isolated PGlite and native doubles, not GTA acceptance.
+
+### Personal-stack move: current selected native scope
+
+Explicit authorized inventory movement retains the existing whole-stack,
+empty-destination, version and exact receipt replay rules. The server
+captures the selected identity/native pool ID when opening the inventory;
+move capability is enabled only for the exact verified scope. Death/spawn,
+actor/pool/identity loss or replacement revokes an in-flight move. The
+same live scope is checked before/after each SQL await and at the final
+transaction callback. A known pre-commit revocation rolls back the slot,
+inventory revision and receipt together; ambiguous commit/transport
+results are recovered by a fresh owned read, not an automatic move replay.
+No change to water, backpack, ground transfers or item/rate definitions.

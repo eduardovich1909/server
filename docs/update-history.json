@@ -4,6 +4,57 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 167,
+      "mainSha": "31d3c3a1a80001ca16ff1f7aba177e0a61f006ad",
+      "prSha": "9e0ff2e920927eec846b00f0ecf212a862df6385",
+      "mergedAt": "2026-12-26T19:24:13Z",
+      "title": "Исправление конкурентной записи политики Fleeca",
+      "changes": [
+        "Обработаны оба уникальных ключа при конкуренции разных счетов. Победившая сохранённая политика по-прежнему сопоставляется по базису времени и всем тарифам; несовпадение не принимается. Схема и денежные операции не меняются.",
+        "Реальные обязательные проверки PostgreSQL до и после слияния прошли, включая ранее упавший сценарий. Pulse подтвердил установку исправленной версии и готовность; отдельная GTA проверка пока ожидается."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "9e0ff2e920927eec846b00f0ecf212a862df6385",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51995696315",
+            "browser": null
+          }
+        },
+        "push": {
+          "sha": "31d3c3a1a80001ca16ff1f7aba177e0a61f006ad",
+          "status": "passed",
+          "tests": null,
+          "browser": "unknown",
+          "runs": {
+            "standard": "51996648681",
+            "browser": null
+          }
+        },
+        "localTests": {
+          "passed": 1246,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "31d3c3a1a8",
+          "observedAt": "2026-12-26T19:32:02Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 166,
       "mainSha": "e659f7b0721f10e07d383eeb462a79db28d7bc9a",
       "prSha": "29d208ae77ea85a0614d7fc026268fa5befeacf7",

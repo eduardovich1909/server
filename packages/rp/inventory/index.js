@@ -91,7 +91,22 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
     if(allowDrink)try{drinkScope=require('./hydration-session').selectedScope(mp,player,player.id,getIdentity,owner,id);}catch(_){}
     // Bind immediately at inventory admission, not on the first later drink.
     const canDrink=drinkScope?.()===true;
-    sessions.set(player,{drinkScope:canDrink?drinkScope:null,drinkEpoch:0,owner:allowGroundPreview===true?owner:c.owner, characterId:allowGroundPreview===true?id:c.characterId,identity,nativeId,groundOpen,groundRevoked:false,previewOpen,previewRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
+    let moveScope=null;
+    if(allowMove)try{
+      const originalId=player.id,selected=require('./hydration-session').selectedScope(mp,player,originalId,getIdentity,owner,id);
+      let retired=false;
+      moveScope=()=>{
+        if(retired)return false;
+        try{
+          // The final exists() in the strict scope can overlap a pool
+          // replacement. Reprove the exact original native reference.
+          if(selected()===true&&mp.players.at(originalId)===player&&player.id===originalId)return true;
+        }catch(_){}
+        retired=true;return false;
+      };
+    }catch(_){}
+    const canMove=moveScope?.()===true;
+    sessions.set(player,{moveScope:canMove?moveScope:null,moveEpoch:0,drinkScope:canDrink?drinkScope:null,drinkEpoch:0,owner:allowGroundPreview===true?owner:c.owner, characterId:allowGroundPreview===true?id:c.characterId,identity,nativeId,groundOpen,groundRevoked:false,previewOpen,previewRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
     player.call(NS+'open',groundOpen?[true]:previewOpen?['preview']:[]);
   }
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
@@ -112,8 +127,30 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
     if(drinking && (!allowDrink || !water.validDrink(args[0],args[1],args[2])))return;
     if(moving && (!allowMove || !movement.validMove(args[0],args[1],args[2],args[3])))return;
     const requestId=args[0], s=sessions.get(player);
-    const drinkEpoch=s?.drinkEpoch;let drinkLost=false;
+    const drinkEpoch=s?.drinkEpoch,moveEpoch=s?.moveEpoch;
+    const moveOwner=s?.owner,moveCharacter=s?.characterId,moveIdentity=s?.identity;
+    let drinkLost=false,moveLost=false;
+    // Session map/epoch/immutable captured terms are internal data, not
+    // native or selected-context callbacks. Keep this barrier last.
+    const moveBarrier=()=>!!s&&sessions.get(player)===s&&s.moveEpoch===moveEpoch&&
+      s.owner===moveOwner&&s.characterId===moveCharacter&&s.identity===moveIdentity;
+    const sameMoveIdentity=()=>{
+      const c=valid(player);
+      return !!c&&c.owner===moveOwner&&c.characterId===moveCharacter&&moveIdentity!=null&&identityFor(player,c)===moveIdentity;
+    };
+    const moveCurrent=()=>{
+      if(moveLost)return false;
+      try{
+        // A native getter may synchronously deliver quit/close or replace
+        // selection while returning the old wrapper. Reprove identity after
+        // the native callbacks, then apply the callback-free session barrier.
+        if(moveBarrier()&&sameMoveIdentity()&&(!s.previewOpen||exactPreviewPlayer(player,s.nativeId))&&
+          s.moveScope?.()===true&&sameMoveIdentity()&&moveBarrier())return true;
+      }catch(_){}
+      moveLost=true;return false;
+    };
     const current=() => {
+      if(moving)return moveCurrent();
       const c=valid(player);
       return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId&&
         (typeof getIdentity!=='function'||identityFor(player,c)===s.identity)&&(!s.previewOpen||exactPreviewPlayer(player,s.nativeId))&&(!drinking||s.drinkScope?.()===true);
@@ -171,6 +208,13 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
       const service=await getInventory(); if (!current()) return;
       if (allowMove || allowDrink || allowBackpack || allowGround) {
         const active=()=>{
+          if(moving){
+            if(moveLost)return false;
+            try{
+              if(s.moveScope?.()===true&&moveCurrent()&&Number.isFinite(player.health)&&player.health>0&&s.moveScope()&&moveCurrent()&&moveBarrier())return true;
+            }catch(_){}
+            moveLost=true;return false;
+          }
           if(drinking){
             if(drinkLost)return false;
             try{
@@ -195,7 +239,7 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
             }catch(_) { /* Ground failures must not hide the rest of inventory. */ }
           }
         }
-        else if(moving)op=await service.move(s.owner,s.characterId,...args);
+        else if(moving)op=active()?await service.move(s.owner,s.characterId,...args,active):{code:'unavailable'};
         else if(drinking||bagging||claim){
           if(!active())op={code:'unavailable'};
           else if(drinking)op=await service.drink(s.owner,s.characterId,...args,active);
@@ -207,7 +251,7 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
         if(!current())return;
         if(!view){send('error',{});return;}
         const extra={items:view.items,version:view.version};
-        if(allowMove)extra.canMove=true;
+        if(allowMove&&s.moveScope?.()===true)extra.canMove=true;
         if(allowBackpack){
           extra.canBackpack=true; extra.backpack=view.backpack;
           // Rendering is derivative: a native appearance problem cannot mask a saved operation.
@@ -250,12 +294,12 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
   if(allowGround){
     for(const action of ['groundDrop','groundPick'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   }
-  if(allowGround||allowGroundPreview===true)mp.events.add(NS+'close',(p,...args)=>{if(!args.length)sessions.delete(p);});
+  if(allowMove||allowGround||allowGroundPreview===true)mp.events.add(NS+'close',(p,...args)=>{if(!args.length)sessions.delete(p);});
   if(allowGroundPreview===true){
     const retirePreview=p=>{if(sessions.get(p)?.previewOpen)sessions.delete(p);};
     mp.events.add('playerDeath',retirePreview);mp.events.add('playerSpawn',retirePreview);
   }
-  if(allowDrink)for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{const s=sessions.get(p);if(s)s.drinkEpoch++;});
+  if(allowDrink||allowMove)for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{const s=sessions.get(p);if(s){s.drinkEpoch++;s.moveEpoch++;}});
   mp.events.add('playerQuit',player=>sessions.delete(player));
   return {
     async readBackpack(owner,id) { return allowBackpack ? (await getInventory()).backpackEquipped(owner,id) : null; },

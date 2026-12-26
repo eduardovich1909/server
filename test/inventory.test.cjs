@@ -49,9 +49,9 @@ test('read-only clients never acquire cursor over another modal; stale snapshots
 test('movement is feature gated and uses only the authenticated selected character',async()=>{
   for(const enabled of [false,true]){
     const ev={},cmd={},calls=[],out=[];let time=1000;
-    const player={call:(...a)=>out.push(a)};
-    const service={move:async(...a)=>{calls.push(a);return{code:'moved'};},snapshot:async()=>({version:'4',items:[]})};
-    backend().install({events:{add:(k,f)=>ev[k]=f,addCommand:(k,f)=>cmd[k]=f}},{getContext:()=>({owner:'real',characterId:'12'}),getInventory:async()=>service,allowMove:enabled,now:()=>time});
+    const player={id:1,health:100,call:(...a)=>out.push(a)},identity=Object.freeze({owner:'real',characterId:'12'});
+    const service={move:async(...a)=>{const current=a.pop();assert.equal(current(),true);calls.push(a);return{code:'moved'};},snapshot:async()=>({version:'4',items:[]})};
+    backend().install({players:{at:id=>id===player.id?player:null,exists:p=>p===player},events:{add:(k,f)=>ev[k]=f,addCommand:(k,f)=>cmd[k]=f}},{getContext:()=>identity,getIdentity:()=>identity,getInventory:async()=>service,allowMove:enabled,now:()=>time});
     const apply=ev['regal:inventory:move'];if(!enabled){assert.equal(apply,undefined);continue;}
     await apply(player,'r','3',1,4);assert.deepEqual(calls,[]);ev['regal:inventory:requestOpen'](player);
     await apply(player,'r','3',1,4,'another-char');assert.deepEqual(calls,[]);

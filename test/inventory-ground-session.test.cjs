@@ -119,8 +119,8 @@ test('trusted per-player gate and exact selected identity deny ground capability
 test('revoked QA ground entitlement stays unavailable through same session and leaves other inventory actions usable',async()=>{
   let allowed=true,identity={owner:'account:7',characterId:'12'},time=1000,loads=0,resolve,entered;
   const waiting=new Promise(r=>entered=r),events={},sent=[];
-  const p={health:100,vehicle:null,dimension:0,position:{x:1,y:2,z:3},call:(name,args)=>sent.push([name,...args])};
-  install({events:{add:(k,f)=>events[k]=f}},{allowGround:true,allowMove:true,getContext:()=>({...identity}),getIdentity:()=>identity,canGround:()=>allowed,
+  const p={id:1,health:100,vehicle:null,dimension:0,position:{x:1,y:2,z:3},call:(name,args)=>sent.push([name,...args])};
+  install({players:{at:id=>id===p.id?p:null,exists:q=>q===p},events:{add:(k,f)=>events[k]=f}},{allowGround:true,allowMove:true,getContext:()=>({...identity}),getIdentity:()=>identity,canGround:()=>allowed,
     now:()=>time,getInventory:async()=>({snapshot:async()=>({version:'1',items:[]}),move:async()=>({code:'moved'})}),
     getGround:async()=>{loads++;entered();return new Promise(r=>resolve=r);}
   });

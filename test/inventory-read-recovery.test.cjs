@@ -38,8 +38,9 @@ test('lost actual PGlite move acknowledgement recovers saved revision without a 
  await migrate(c);const store=new Store(c),id=(await store.create('fixture','inv-recovery','Анна','Север')).id;
  await backend.migrateInventory(c);await migrateMovement(c);await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES($1,1,'water',1)",[id]);
  const f=fixture(),hooks={};let hideReply=false,cursor=0;
- const player={health:100,call:(name,args)=>{if(hideReply&&name===ns+'state'){hideReply=false;return;}f.fire(name,...args);}};
- backend.install({events:{add:(k,v)=>hooks[k]=v,addCommand(){}}},{getContext:()=>({owner:'fixture',characterId:id}),getStore:async()=>store,allowMove:true,now:f.now});
+ const identity=Object.freeze({owner:'fixture',characterId:id});
+ const player={id:1,health:100,call:(name,args)=>{if(hideReply&&name===ns+'state'){hideReply=false;return;}f.fire(name,...args);}};
+ backend.install({players:{at:n=>n===player.id?player:null,exists:p=>p===player},events:{add:(k,v)=>hooks[k]=v,addCommand(){}}},{getContext:()=>identity,getIdentity:()=>identity,getStore:async()=>store,allowMove:true,now:f.now});
  async function drain(){while(cursor<f.remote.length){const [event,...args]=f.remote[cursor++];await hooks[event](player,...args);}}
  hooks[ns+'requestOpen'](player);f.fire(ui+'ready');await drain();
  const first=JSON.parse(f.views[0].calls.at(-1)[1]);assert.equal(first.version,'1');
