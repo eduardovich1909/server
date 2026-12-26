@@ -538,7 +538,14 @@ objects and call `pulse()` on its existing lifecycle/render loop.
 **not** actual whole-page presentation or acknowledgement proof.
 `deliver(lease,browser,event,...args)` accepts only the existing
 trusted bind/state/hide wire, exact browser/lease, one generation and
-contiguous sequence; `command(lease,actualSourceBrowser,generation,
+contiguous sequence. Before advancing that sequence or calling the
+browser, the owner parses the complete exact state shape with
+`state-wire.js`, the **same parser** loaded by the CEF HTML. A malformed
+matching-generation initial or subsequent state retires the original
+lease/browser and releases its cursor/modal (rather than letting a
+CEF-only rejection hide the interface while retaining focus). This
+validation is not proof of browser presentation.
+`command(lease,actualSourceBrowser,generation,
 seq,name,...args)` accepts only existing bounded CEF actions from
 the actual observed browser reference, one dispatch per state (close
 still available), canonical bounded text, no route/ACK/related-peer
@@ -562,7 +569,10 @@ owned Garage, actual Messages persistence and endpoint close. This is
 not live GTA/native transport proof. Also actual browser create/
 loading/dispatch failure, pause/selection/competing focus, stale
 browser/lease, malformed/gapped frame, revoked input and owner
-disposal. No CEF markup/style/commands or harness changes, all 148
-previous captures retained. Future integration requires explicit
+disposal. Real CEF script event handlers execute against DOM doubles
+for every supported state kind and malformed initial/subsequent
+frames. Only the shared parser script was added to the HTML; no
+visual markup/style/commands or harness changes, all 148 previous
+capture fixtures retained. Future integration requires explicit
 shared client entry/bundle registration and accepted transport/source/
 focus authority before any activation.

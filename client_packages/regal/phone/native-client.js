@@ -2,19 +2,14 @@
 // Uninstalled local owner of the approved phone CEF. Uses the same actual
 // modal focus API and browser/cursor calls as the existing client entry.
 // No keys, public events, network registration or claimed server authority.
-const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000,MAX_RAW=160000;
+const NS='regal:phoneUI:',MENU='phone',URL='http://package/regal/phone/index.html',WAIT=15000;
 const installed=new WeakSet();
 const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
-const token=v=>typeof v==='string'&&v.length===32&&/^[0-9a-f]{32}$/.test(v);
+const {parse,token,validDraft}=require('./state-wire');
 const simple=new Set(['unlock','garage','back','home','close','refresh','next','messages','compose','messagesRefresh','dialogueRefresh','olderMessages','olderThreads','recoverMessage','contacts','contactNoTarget','contactDone','contactRefresh','contactApply','contactCancel']);
-const kinds=new Set(['lock','home','loading','list','detail','error','routePending','routeUnknown','threads','dialogue','compose','dialoguePending','dialogueUnknown','messagesError','messagesLoading','contacts','contactsLoading','contactsError','contactConfirm','contactPending','contactRecovery','contactUnavailable','contactNoTarget']);
-function validText(v){
-  if(typeof v!=='string'||v.length<1||v.length>2048||!v.trim()||/[\x00-\x09\x0b-\x1f\x7f-\x9f\uD800-\uDFFF]/u.test(v))return false;
-  try{if(v!==v.normalize('NFC'))return false;let bytes=0;for(const c of v){const n=c.codePointAt(0);bytes+=n<=0x7f?1:n<=0x7ff?2:n<=0xffff?3:4;if(bytes>2048)return false;}return true;}catch(_){return false;}
-}
 function validAction(name,args){
   if(simple.has(name))return args.length===0;
-  if(name==='sendMessage')return args.length===1&&validText(args[0]);
+  if(name==='sendMessage')return args.length===1&&validDraft(args[0]);
   const max=name==='inspect'||name==='thread'?25:name==='contactRemove'?100:0;
   return max>0&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&args[0]<max;
 }
@@ -87,8 +82,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFo
         a.generation=args[0];
       }else if(event===NS+'state'){
         if(args.length!==2||!a.generation||args[0]!==a.generation)return false;
-        if(typeof args[1]!=='string'||args[1].length>MAX_RAW)throw Error('Invalid CEF state');
-        const s=JSON.parse(args[1]);if(!s||!Number.isSafeInteger(s.seq)||s.seq<1||!kinds.has(s.kind))throw Error('Invalid CEF state');
+        const s=parse(args[1]);if(!s)throw Error('Invalid CEF state');
         if(s.seq<=a.seq)return false;
         if(s.seq!==a.seq+1)throw Error('Missing CEF state');
         a.seq=s.seq;a.sentSeq=null;

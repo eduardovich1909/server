@@ -82,3 +82,40 @@ test('client state sequence gap, revoked input or malformed frame fail closed; o
  f.render();const c=ui.open();ui.browserDomReady(c.endpoint);ui.deliver(c.lease,c.endpoint,NS+'bind',G);assert.equal(ui.deliver(c.lease,c.endpoint,NS+'state',G,'not json'),false);assert.deepEqual(f.destroyed,[a.endpoint,b.endpoint,c.endpoint]);
  assert.equal(ui.dispose(),true);assert.equal(ui.open(),null);f.render();const next=f.make();assert.ok(next.open());assert.equal(next.dispose(),true);
 });
+
+// Load the actual scripts in their HTML order. Only the native DOM boundary
+// is doubled; the real CEF state/event handlers and rendering code execute.
+function cefFixture(){
+ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path'),root=path.resolve(__dirname,'../client_packages/regal/phone');
+ const elements=new Map(),events=new Map(),keys=new Map(),commands=[];
+ function node(){return {hidden:true,children:[],style:{setProperty(){}},classList:{toggle(){}},replaceChildren(...x){this.children=x;},append(...x){this.children.push(...x);},setAttribute(){},removeAttribute(){},toggleAttribute(){},addEventListener(){}};}
+ function get(id){if(!elements.has(id))elements.set(id,node());return elements.get(id);}
+ const sandbox={document:{getElementById:get,querySelector:get,createElement:node,addEventListener:(n,f)=>keys.set(n,f)},mp:{events:{add:(n,f)=>events.set(n,f)},trigger:(...args)=>commands.push(args)},innerWidth:1920,innerHeight:1080,addEventListener(){},setTimeout(){},clearTimeout(){},TextEncoder};
+ sandbox.window=sandbox;vm.createContext(sandbox);
+ const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
+ for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+}
+test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
+ const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false}];
+ for(const prior of [false,true])for(const frame of bad){
+   const cef=cefFixture();cef.call(NS+'bind',G);if(prior)cef.call(NS+'state',G,JSON.stringify({kind:'lock',seq:1}));
+   const raw=JSON.stringify({...frame,seq:prior?2:1});
+   cef.call(NS+'state',G,raw);assert.equal(cef.visible(),false);cef.escape();assert.equal(cef.commands.length,0);
+   const f=fixture(),ui=f.make(),a=ui.open();ui.browserDomReady(a.endpoint);ui.deliver(a.lease,a.endpoint,NS+'bind',G);
+   if(prior)assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,JSON.stringify({kind:'lock',seq:1})),true);
+   assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,raw),false,frame.kind);
+   assert.equal(f.calls.some(x=>x[1]===NS+'state'&&x[3]===raw),false);
+   assert.equal(ui.pulse(),false);assert.deepEqual(f.destroyed,[a.endpoint]);assert.deepEqual(f.retired,[{lease:a.lease,b:a.endpoint}]);assert.equal(f.modals.size,0);assert.equal(f.cursor.visible,false);
+   f.render();assert.ok(ui.open());ui.dispose();
+ }
+});
+test('native owner and actual CEF accept each supported state kind with contiguous sequence and unchanged close',()=>{
+ const vehicle={model:'blista',label:'Blista',registryState:'unknown'},m={direction:'incoming',text:'Привет',timestamp:'2026-12-26T00:00:00.000Z'},ttl={remainingMs:100};
+ const frames=[...['lock','home','loading','error','messagesError','messagesLoading','contactsLoading','contactsError','contactPending','contactUnavailable','contactNoTarget'].map(kind=>({kind})),{kind:'list',vehicles:[vehicle],hasMore:false,...ttl},{kind:'detail',vehicle,...ttl},{kind:'routePending',vehicle,...ttl},{kind:'routeUnknown',vehicle:null,...ttl},{kind:'threads',threads:[{...m,nickname:'Анна',unread:true}],hasOlder:false,...ttl},{kind:'dialogue',nickname:'Анна',messages:[m],hasOlder:false,sendEnabled:true,...ttl},{kind:'compose',nickname:'Анна',sendEnabled:true,...ttl},{kind:'dialoguePending',nickname:'Анна',messages:[],draft:'🙂\nПривет',...ttl},{kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'Привет',...ttl},{kind:'contacts',contacts:['Анна'],...ttl},{kind:'contactConfirm',contacts:['Анна'],nickname:'Анна',operation:'remove',...ttl},{kind:'contactRecovery',contacts:['Анна'],reason:'unknown',...ttl}];
+ const f=fixture(),ui=f.make(),a=ui.open(),cef=cefFixture();ui.browserDomReady(a.endpoint);
+ const nativeCall=a.endpoint.call;a.endpoint.call=function(...args){nativeCall.apply(this,args);cef.call(...args);};
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'bind',G),true);
+ for(const [i,s] of frames.entries()){const raw=JSON.stringify({...s,seq:i+1});assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,raw),true,s.kind);assert.equal(cef.visible(),true,s.kind);assert.equal(ui.pulse(),true);}
+ cef.escape();assert.deepEqual(cef.commands,[[NS+'action',G,frames.length,'close']]);assert.equal(ui.command(a.lease,a.endpoint,G,frames.length,'close'),true);assert.equal(cef.visible(),false);assert.equal(f.cursor.visible,false);assert.equal(f.modals.size,0);
+});
