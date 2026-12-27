@@ -119,7 +119,7 @@ async function transfer(c,owner,id,op,sample){
     await t.query('INSERT INTO regal_ground_receipts(character_id,request_key,expected_version,intent,drop_id) VALUES($1,$2,$3,$4,$5)',[id,req,version,intent,actualId]);
     await t.query('DELETE FROM regal_ground_receipts WHERE character_id=$1 AND op_id IN (SELECT op_id FROM regal_ground_receipts WHERE character_id=$1 ORDER BY op_id DESC OFFSET 128)',[id]);
     check();return {code,dropId:actualId};
-    });
+    },()=>{check();});
     // Once COMMIT has returned, never claim a live success under revoked
     // authority. The original durable receipt remains the read-only recovery.
     if(['dropped','picked','replayed'].includes(result.code)){
