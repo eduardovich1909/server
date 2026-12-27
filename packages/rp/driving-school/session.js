@@ -120,6 +120,7 @@ function install(mp,{settings,getStore,getContext,now=Date.now,prepare=prepareLi
   });
   mp.events.add('playerExitVehicle',p=>{if(requests.get(p)?.state)remove(p,true);});
   mp.events.add('playerDeath',p=>remove(p,true));
+  mp.events.add('playerSpawn',p=>remove(p,true));
   mp.events.add('playerQuit',p=>{remove(p,false);last.delete(p);sequences.delete(p);});
   schedule(()=>pulse().catch(()=>{}),250);
   let instructors;

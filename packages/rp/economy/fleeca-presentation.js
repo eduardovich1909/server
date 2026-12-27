@@ -10,7 +10,7 @@ function cashMoveView(r){
   return {operation:r.kind,amount:r.amount,fee:r.fee,total:r.amount,account:r.accountNumber};
 }
 function createFleecaPresentation(host){
-  if(!host||typeof host.openBank!=='function'||typeof host.invalidate!=='function')throw TypeError('Fleeca host required');
+  if(!host||typeof host.openBank!=='function'||typeof host.readBankReceipt!=='function'||typeof host.invalidate!=='function')throw TypeError('Fleeca host required');
   const sessions=new WeakMap();
   async function read(player,site){try{return await host.openBank(player,site);}catch(_){return {code:'unknown'};}}
   async function open(player,site){
@@ -34,7 +34,7 @@ function createFleecaPresentation(host){
     const s=object(player)&&sessions.get(player),expected=s&&s.choices.get(token);
     if(!expected)return result('unavailable');
     s.choices.clear();
-    const r=await read(player,s.site);
+    let r;try{r=await host.readBankReceipt(player,expected.receiptKey);}catch(_){return result('unknown');}
     if(sessions.get(player)!==s||r.code!=='ready'||!r.account||r.account.accountNumber!==s.account||!Array.isArray(r.history))return result('unknown');
     const row=r.history.find(x=>x.receiptKey===expected.receiptKey&&x.kind===expected.kind&&['amount','fee','counterpartyName','counterpartyAccountNumber','recordedAt','bankAfter'].every(k=>x[k]===expected[k]));
     if(!row||!money(row.amount)||!money(row.fee)||BigInt(row.amount)+BigInt(row.fee)>9007199254740991n)return result('unknown');

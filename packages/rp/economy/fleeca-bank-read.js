@@ -43,10 +43,14 @@ const intentPageSql=pageSql.replace('b.amount::text AS amount,NULL::text AS fee'
   "b.amount::text AS amount,CASE WHEN i.settled_key=b.operation_key AND i.terms->>'owner'=$1 AND i.terms->>'fee'='0' THEN i.terms->>'fee' ELSE NULL END AS fee")
   .replace("AND l.delta=CASE WHEN b.kind='deposit' THEN -b.amount ELSE b.amount END WHERE o.tariff IS NOT NULL",
     "AND l.delta=CASE WHEN b.kind='deposit' THEN -b.amount ELSE b.amount END LEFT JOIN regal_bank_cash_move_intents i ON i.operation_key=b.operation_key AND i.account_number=b.account_number AND i.character_id=b.character_id AND i.kind=b.kind AND i.amount=b.amount WHERE o.tariff IS NOT NULL");
-async function readPage(db,owner,characterId,cursor,current){
+const receiptKey=v=>typeof v==='string'&&/^bank:(cash|transfer):[a-zA-Z0-9_.:-]{1,86}$/.test(v);
+const exactSql=sql=>sql.replace(boundary('b'),' AND b.operation_key=$3 ').split(boundary('r')).join(' AND r.operation_key=$3 ');
+const receiptPageSql=exactSql(pageSql),receiptIntentPageSql=exactSql(intentPageSql);
+async function readPage(db,owner,characterId,cursor,current,exact=null){
   const prepared=await db.query('SELECT version FROM regal_migrations WHERE version=119');
   if(!current())return {code:'denied'};
-  const rows=(await db.query(prepared.rows.length?intentPageSql:pageSql,[owner,characterId,cursor?cursor.recordedAt:null,cursor?cursor.receiptKey:null])).rows;
+  const rows=(await db.query(exact===null?(prepared.rows.length?intentPageSql:pageSql):(prepared.rows.length?receiptIntentPageSql:receiptPageSql),
+    exact===null?[owner,characterId,cursor?cursor.recordedAt:null,cursor?cursor.receiptKey:null]:[owner,characterId,exact])).rows;
   const h=rows[0];
   if(!h)return {code:'denied'};
   if(h.accountNumber===null)return {code:'unopened'};
@@ -67,22 +71,27 @@ function createBankReadSession(config){
   const actor=b=>JSON.stringify([b.terms.owner,b.terms.characterId]);
   function current(player,s){return sessions.get(player)===s&&s.bound.current();}
   function invalidate(player){if(object(player)){sessions.delete(player);access.invalidate(player);}}
-  async function run(player,s,cursor){
+  async function run(player,s,cursor,exact=null){
     const a=actor(s.bound);
     if(players.has(player)||actors.has(a)||actors.size>=4)return {code:'pending'};
     players.add(player);actors.add(a);
     try{
       if(!current(player,s))return {code:'denied'};
       const {owner,characterId,siteId,kind}=s.bound.terms;
-      const result=await readPage(db,owner,characterId,cursor,()=>current(player,s));
+      const result=await readPage(db,owner,characterId,cursor,()=>current(player,s),exact);
       if(!current(player,s))return {code:'unknown'};
       if(result.code==='denied')return {code:'denied'};
       if(result.code!=='ready'){
-        if(cursor)return {code:'unknown'};
+        if(cursor||exact!==null)return {code:'unknown'};
         return Object.freeze({...result,siteId,kind,operations});
       }
       if(s.accountNumber&&s.accountNumber!==result.account.accountNumber)return {code:'unknown'};
       s.accountNumber=result.account.accountNumber;
+      if(exact!==null){
+        if(result.history.length!==1||result.history[0].receiptKey!==exact)return {code:'unknown'};
+        return Object.freeze({code:'ready',siteId,kind,account:result.account,history:result.history,operations});
+      }
+      s.observed=new Set(result.history.map(row=>row.receiptKey));
       s.cursor=result.cursor;s.nextToken=result.cursor?randomBytes(16).toString('hex'):null;
       return Object.freeze({code:'ready',siteId,kind,account:result.account,history:result.history,nextToken:s.nextToken,operations});
     }catch(_){return {code:'unavailable'};}
@@ -95,7 +104,7 @@ function createBankReadSession(config){
     if(!bound)return {code:'denied'};
     const a=actor(bound);
     if(actors.has(a)||actors.size>=4)return {code:'pending'};
-    const s={bound,cursor:null,nextToken:null,accountNumber:null};sessions.set(player,s);
+    const s={bound,cursor:null,nextToken:null,accountNumber:null,observed:new Set()};sessions.set(player,s);
     let result=await run(player,s,null);
     if(['ready','unopened','unissued'].includes(result.code)&&!current(player,s))result={code:'unknown'};
     if(result.code!=='ready'&&sessions.get(player)===s)invalidate(player);
@@ -114,6 +123,20 @@ function createBankReadSession(config){
     if(result.code!=='ready'&&sessions.get(player)===s)invalidate(player);
     return result;
   }
-  return Object.freeze({open,page,invalidate});
+  // Only a previously observed row in the current bounded owned page can
+  // be looked up. No generic historical enumeration or public raw key.
+  async function receipt(player,key,...extra){
+    if(extra.length||!object(player)||!receiptKey(key))return {code:'invalid'};
+    if(players.has(player))return {code:'pending'};
+    const s=sessions.get(player);
+    if(!s||!s.accountNumber||!s.observed.has(key)||!current(player,s))return {code:'denied'};
+    const a=actor(s.bound);
+    if(actors.has(a)||actors.size>=4)return {code:'pending'};
+    s.observed.clear();
+    const result=await run(player,s,null,key);
+    if(result.code==='ready'&&!current(player,s))return {code:'unknown'};
+    return result;
+  }
+  return Object.freeze({open,page,receipt,invalidate});
 }
 module.exports={createBankReadSession};

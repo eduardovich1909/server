@@ -53,7 +53,7 @@ function install(mp,{settings,getStore,getContext,startExam,now=Date.now,registe
     lastDirectory.set(p,now());const schools=directory(p);if(schools.length)try{p.call(jobs+'result',[key,JSON.stringify({status:'ready',jobs:[],schools})]);}catch(_){}
   });
   const clear=p=>{offers.delete(p);requests.delete(p);lastDirectory.delete(p);};
-  mp.events.add('playerQuit',clear);mp.events.add('playerDeath',clear);
+  mp.events.add('playerQuit',clear);mp.events.add('playerDeath',clear);mp.events.add('playerSpawn',clear);
   return {directory,announce};
 }
 module.exports={install};

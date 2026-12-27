@@ -249,6 +249,12 @@ test('closed trusted entry and independent timer deliver confirmed progress and 
   let timer,time=1000;
   const host=schoolSession.install(f.mp,{settings,getStore:()=>({connection:c}),getContext:f.options.getContext,now:()=>time,schedule:fn=>{timer=fn;}});
   assert.equal(commands.has('school'),false);await host.startExam(p,'B');
+  assert.equal(outputs.at(-1).code,'ready');
+  // A new native spawn must cancel the allocated but unfinished exam.
+  events.get('playerSpawn')?.(p);await timer();
+  assert.equal(outputs.at(-1).code,'clear');assert.equal(f.vehicles.size,0);
+  assert.equal(await hasLicense(c,'acct',a.id,'B'),false);
+  time+=1001;outputs.length=0;chat.length=0;await host.startExam(p,'B');
   const v=[...f.vehicles.values()][0];
   assert.ok(v);assert.equal(outputs[0].code,'ready');
   p.vehicle=v;p.seat=0;p.position=f.point(8);v.occupants=[p];
@@ -264,6 +270,10 @@ test('closed trusted entry and independent timer deliver confirmed progress and 
   assert.equal(chat.filter(s=>s.includes('экзамен сдан')).length,1);
   assert.ok(outputs.every((o,i)=>i===0||o.attempt===outputs[0].attempt&&o.seq>outputs[i-1].seq));
   p.vehicle=null;v.occupants=[];await timer();assert.equal(f.vehicles.size,0);
+  events.get('playerQuit')(p);const fresh=f.player(a.id);fresh.outputChatBox=s=>chat.push(s);
+  time+=1001;await host.startExam(fresh,'B');assert.equal(f.vehicles.size,0);
+  assert.ok(chat.at(-1).includes('категория уже открыта'));
+  assert.equal(await hasLicense(c,'acct',a.id,'B'),true);
 });
 
 test('native school denies previously persisted courier shift, trial job or construction shift before allocating any car',async t=>{
@@ -299,4 +309,20 @@ test('native school denies previously persisted courier shift, trial job or cons
   assert.equal((await D.endShift(c,build,()=>p)).code,'ended');
   assert.equal((await school.request(p,'school-b')).code,'ready');
   school.cancel(p);assert.equal(f.vehicles.size,0);
+});
+
+test('school instructor offer cannot start an exam after the same actor respawns',async t=>{
+  const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store');
+  const {prepareLicenses}=require('../packages/rp/driving-school/licenses');
+  const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:fn=>db.transaction(fn)};
+  await prepareLicenses(c);const {id}=await new Store(c).create('acct','instructor-spawn','Анна','Север');
+  const f=fixture(),p=f.player(id),events=new Map(),out=[],starts=[];
+  p.call=(n,args)=>out.push([n,...args]);f.mp.events={add:(n,fn)=>events.set(n,fn)};
+  f.mp.peds={new:()=>({}),exists:()=>true};
+  let now=1000;
+  require('../packages/rp/driving-school/instructors').install(f.mp,{settings:schoolRoutes(f),getStore:()=>({connection:c}),getContext:f.options.getContext,startExam:(actor,category)=>starts.push([actor,category]),now:()=>now});
+  await events.get('regal:school:officeOpen')(p,'first');assert.equal(JSON.parse(out.at(-1)[2]).status,'ready');
+  events.get('playerSpawn')(p);
+  await events.get('regal:school:officeStart')(p,'first','B');assert.deepEqual(starts,[]);
+  now+=1001;await events.get('regal:school:officeOpen')(p,'fresh');await events.get('regal:school:officeStart')(p,'fresh','B');assert.deepEqual(starts,[[p,'B']]);
 });

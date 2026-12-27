@@ -93,3 +93,29 @@ test('invalid native scope, pending read and stale selection fail closed, no sta
   f.identities.set(f.pa,{owner:'bob',characterId:f.a.characterId});
   assert.deepEqual(await f.make().open(f.pa,'fixture-branch'),{code:'denied'});
 });
+
+test('exact selected receipt is once-only, owner/page bound and denies missing or revoked read',async t=>{
+ const f=await fixture(t);
+ assert.equal((await move(f.c,f.a,'history-a','deposit','40')).code,'applied');
+ assert.equal((await move(f.c,f.z,'history-b','deposit','20')).code,'applied');
+ assert.equal((await transfer(f.c,f.a,f.z,'2','history-send','5','1')).code,'applied');
+ const key='bank:transfer:history-send',s=f.make(),first=await s.open(f.pa,'fixture-branch');
+ assert.ok(first.history.some(x=>x.receiptKey===key));
+ assert.deepEqual(await s.receipt(f.pz,key),{code:'denied'});
+ assert.deepEqual(await s.receipt(f.pa,'bank:cash:history-b'),{code:'denied'});
+ const exact=await s.receipt(f.pa,key);assert.equal(exact.code,'ready');assert.equal(exact.history.length,1);assert.equal(exact.history[0].fee,'1');
+ assert.deepEqual(await s.receipt(f.pa,key),{code:'denied'});
+ await s.open(f.pa,'fixture-branch');
+ let pause=false;const revoked=f.make({query:async(...a)=>{const r=await f.c.query(...a);if(pause&&a[0].startsWith('WITH owned'))f.identities.set(f.pa,{...f.a});return r;}});
+ await revoked.open(f.pa,'fixture-branch');pause=true;
+ assert.deepEqual(await revoked.receipt(f.pa,key),{code:'unknown'});
+ f.identities.set(f.pa,f.a);
+ const missing=f.make();await missing.open(f.pa,'fixture-branch');
+ // Disposable pre-intent fixture only: prove absent exact row cannot be
+ // replaced by another current receipt or inferred from the account balance.
+ await f.c.query('DELETE FROM regal_bank_transfers WHERE operation_key=$1',[key]);
+ assert.deepEqual(await missing.receipt(f.pa,key),{code:'unknown'});
+ const cash='bank:cash:history-a',cashView=await missing.open(f.pa,'fixture-branch');assert.ok(cashView.history.some(x=>x.receiptKey===cash));
+ await f.c.query("UPDATE regal_cash_ledger SET source='fixture:contradiction' WHERE operation_key=$1",[cash]);
+ assert.deepEqual(await missing.receipt(f.pa,cash),{code:'unknown'});
+});

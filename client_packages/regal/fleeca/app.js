@@ -35,7 +35,7 @@
   function send(action){if(generation&&window.mp&&typeof mp.trigger==='function')mp.trigger(ns+'command',generation,action,revision);}
   function close(){if(!generation)return;send('close');generation=null;stage.hidden=true;mode=null;}
   $('back').addEventListener('click',close);
-  $('primary').addEventListener('click',()=>{if(!['receipt','unknown'].includes(mode)||$('primary').disabled)return;$('primary').disabled=true;send(mode==='receipt'?'refresh':'recover');});
+  $('primary').addEventListener('click',()=>{if(!['receipt','unknown'].includes(mode)||$('primary').disabled)return;$('primary').disabled=true;$('primary').className='';set('primary',mode==='receipt'?'Обновляем данные…':'Проверяем результат…');send(mode==='receipt'?'refresh':'recover');});
   addEventListener('keydown',e=>{if(e.key==='Escape')close();});
   if(window.mp&&mp.events&&typeof mp.events.add==='function'){
     mp.events.add(ns+'bind',g=>{if(!token(g)||generation)return;generation=g;revision=0;stage.hidden=true;mp.trigger(ns+'ready',g);});

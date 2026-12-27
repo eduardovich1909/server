@@ -5,15 +5,27 @@ const {validateHistory,toRussianHistory}=require('../tools/update-history.cjs');
 const file=path.join(__dirname,'../docs/update-history.json');
 const history=()=>JSON.parse(fs.readFileSync(file,'utf8'));
 const sha='fe07f6c16407a2d3c7c95d345f940aabaf306269';
-test('published project history preserves exact PR141–174 evidence and observed prefix evidence',()=>{
+test('published project history preserves exact PR141–175 evidence and observed prefix evidence',()=>{
  const h=history();assert.equal(validateHistory(h),true);
- assert.deepEqual(h.releases.map(x=>x.pr),[174,173,172,171,170,169,168,167,166,165,164,163,162,161,160,159,158,157,156,155,154,153,152,151,150,149,148,147,146,145,144,143,142,141]);
+ assert.deepEqual(h.releases.map(x=>x.pr),[175,174,173,172,171,170,169,168,167,166,165,164,163,162,161,160,159,158,157,156,155,154,153,152,151,150,149,148,147,146,145,144,143,142,141]);
  const qa=h.releases.find(x=>x.pr===146);
  const latest147=h.releases.find(x=>x.pr===147);
  const latest148=h.releases.find(x=>x.pr===148);
  const latest149=h.releases.find(x=>x.pr===149);
  const latest150=h.releases.find(x=>x.pr===150);
- const latest174=h.releases[0];
+ const latest175=h.releases[0];
+ assert.equal(latest175.mainSha,'23d85463c17bcdff79425861c4501db9f4b388fa');
+ assert.equal(latest175.prSha,'859fd9c7703eb3b1c9328170f44a463eecbf0c8e');
+ assert.equal(latest175.mergedAt,'2026-12-27T00:32:58Z');
+ assert.deepEqual(latest175.development.localTests,{passed:1293,skipped:24,failed:0});
+ assert.deepEqual(latest175.development.pullRequest.runs,{standard:'52029535127',browser:'52029535102'});
+ assert.deepEqual(latest175.development.push.runs,{standard:'52032068817',browser:'52032068882'});
+ assert.equal(latest175.development.pullRequest.status,'passed');
+ assert.equal(latest175.development.push.status,'passed');
+ assert.equal(latest175.development.push.browser,'passed');
+ assert.deepEqual(latest175.installation,{status:'prefix-verified',evidence:{prefix:'23d85463c1',observedAt:'2026-12-27T00:41:31Z',kind:'version-prefix-readback'}});
+ assert.deepEqual(latest175.gta,{status:'pending',evidence:null});
+ const latest174=h.releases.find(x=>x.pr===174);
  assert.equal(latest174.mainSha,'b6a482fc3de7663a5d3b8988e5b491132bd35180');
  assert.equal(latest174.prSha,'6d35208953563c006593d6bcd18f7f9a294c1d70');
  assert.equal(latest174.mergedAt,'2026-12-26T23:50:13Z');
@@ -24,7 +36,12 @@ test('published project history preserves exact PR141–174 evidence and observe
  assert.equal(latest174.development.push.status,'passed');
  assert.equal(latest174.development.push.browser,'passed');
  assert.deepEqual(latest174.installation,{status:'prefix-verified',evidence:{prefix:'b6a482fc3d',observedAt:'2026-12-27T00:00:12Z',kind:'version-prefix-readback'}});
- assert.deepEqual(latest174.gta,{status:'pending',evidence:null});
+ assert.equal(latest174.gta.status,'partial');
+ assert.equal(latest174.gta.evidence.prefix,'b6a482fc3d');
+ assert.equal(latest174.gta.evidence.observedAt,'2026-12-27T00:30:13Z');
+ assert.equal(latest174.gta.evidence.installationObservedAt,'2026-12-27T00:00:12Z');
+ assert.match(latest174.gta.evidence.summary,/18 из 18.*спидометр 0 км/);
+ assert.match(toRussianHistory(h).find(r=>r.pr===174).gta,/Частично.*префикс/i);
  const latest173=h.releases.find(x=>x.pr===173);
  assert.equal(latest173.mainSha,'81fe4df3a60a0449044a3cfcdbdf50dae1bd7efa');
  assert.equal(latest173.prSha,'0fe542d26533dc6cc954514f9c56ef3524653cf3');
@@ -331,7 +348,7 @@ test('published project history preserves exact PR141–174 evidence and observe
   assert.deepEqual(r.installation,{status:'unknown',evidence:null});assert.deepEqual(r.gta,{status:'pending',evidence:null});
  }
  const ru=toRussianHistory(h);
- assert.equal(ru.length,34);const ru146=ru.find(r=>r.pr===146);assert.match(ru146.developed,/Разработано/);
+ assert.equal(ru.length,35);const ru146=ru.find(r=>r.pr===146);assert.match(ru146.developed,/Разработано/);
  assert.match(ru146.installed,/Префикс.*feee53879e/);assert.match(ru146.gta,/Частично.*префикс/i);
  assert.match(ru146.ci.push,/Пройдено/);assert.match(ru146.localTests,/924 прошло/);
  assert.match(ru146.ci.push,/число тестов не зафиксировано/);
