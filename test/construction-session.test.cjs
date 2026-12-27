@@ -18,17 +18,17 @@ async function fixture(t,uniform=false,material=false){
  const db=new PGlite();t.after(()=>db.close());
  const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
  await D.prepare(c);const store=new Store(c),id=(await store.create('alice','build-a','Анна','Север')).id,other=(await store.create('bob','build-b','Игорь','Савинов')).id;
- const events=new Map(),peds=new Map(),sent=[],scenario=[];let time=1000,pauseHook=()=>{},pulse=()=>{};
- const mp={events:{add:(name,fn)=>events.set(name,fn)},joaat:()=>0xD7DA9E99,Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},peds:{new:(model,position,o)=>{const ped={id:1,model,position,dimension:o.dimension,destroy(){peds.delete(1);}};peds.set(1,ped);return ped;},exists:p=>peds.get(p.id)===p,at:id=>peds.get(id)}};
+ const events=new Map(),peds=new Map(),players=new Map(),sent=[],scenario=[];let playerId=0;let time=1000,pauseHook=()=>{},pulse=()=>{};
+ const mp={players:{at:i=>players.get(i),exists:p=>players.get(p.id)===p},events:{add:(name,fn)=>events.set(name,fn)},joaat:()=>0xD7DA9E99,Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},peds:{new:(model,position,o)=>{const ped={id:1,model,position,dimension:o.dimension,destroy(){peds.delete(1);}};peds.set(1,ped);return ped;},exists:p=>peds.get(p.id)===p,at:id=>peds.get(id)}};
  const getContext=p=>p.ctx,getStore=async()=>store,coordinator=createCoordinator({getContext,getStore});
  function player(owner='alice',characterId=id){
   const data=new Map(),clothes=new Map(kit.map(([s])=>[s,{drawable:s+20,texture:1,palette:0}])),props=new Map([[0,{drawable:30,texture:1}]]);
-  return {position:point(0),dimension:0,health:100,model:0xD7DA9E99,ctx:{owner,characterId},clothes,props,data,getVariable:k=>data.get(k),setVariable:(k,v)=>data.set(k,v),getClothes:s=>({...clothes.get(s)}),setClothes:(s,drawable,texture,palette)=>clothes.set(s,{drawable,texture,palette}),getProp:s=>({...props.get(s)}),setProp:(s,drawable,texture)=>props.set(s,{drawable,texture}),call:(name,args)=>sent.push({name,args}),playScenario:name=>scenario.push(name),stopAnimation:()=>scenario.push('stop')};
+  const actor={id:++playerId,position:point(0),dimension:0,health:100,model:0xD7DA9E99,ctx:{owner,characterId},clothes,props,data,getVariable:k=>data.get(k),setVariable:(k,v)=>data.set(k,v),getClothes:s=>({...clothes.get(s)}),setClothes:(s,drawable,texture,palette)=>clothes.set(s,{drawable,texture,palette}),getProp:s=>({...props.get(s)}),setProp:(s,drawable,texture)=>props.set(s,{drawable,texture}),call:(name,args)=>sent.push({name,args}),playScenario:name=>scenario.push(name),stopAnimation:()=>scenario.push('stop')};players.set(actor.id,actor);return actor;
  }
- const p=player(),session=S.install(mp,{settings:S.options({...env,...(uniform?uniformEnv:{}),...(material?materialEnv:{})},cfg),schedule:fn=>{pulse=fn;},getStore,getContext,coordinator,now:()=>time,pause:async ms=>{time+=ms;await pauseHook();}});
+ const p=player(),session=S.install(mp,{settings:S.options({...env,...(uniform?uniformEnv:{}),...(material?materialEnv:{})},cfg),schedule:fn=>{pulse=fn;},getStore,getContext,getIdentity:getContext,coordinator,now:()=>time,pause:async ms=>{time+=ms;await pauseHook();}});
  const act=async(p,a,...args)=>{time+=1100;sent.length=0;await events.get(NS+a)(p,'key',...args);const msg=sent.find(s=>s.name===NS+'result');return msg?JSON.parse(msg.args[1]):null;};
  const age=taskId=>c.query("UPDATE regal_construction_tasks SET started_at=clock_timestamp()-interval '10 seconds' WHERE task_id=$1",[taskId]);
- return {c,id,other,p,player,session,act,age,events,peds,sent,scenario,coordinator,setPause:fn=>{pauseHook=fn;},advance:n=>{time+=n;pulse();}};
+ return {c,id,other,p,player,players,session,act,age,events,peds,sent,scenario,coordinator,setPause:fn=>{pauseHook=fn;},advance:n=>{time+=n;pulse();}};
 }
 test('construction closed standalone profile excludes concurrent unintegrated profiles',()=>{
  assert.ok(S.options(env,cfg));
@@ -117,4 +117,17 @@ test('another selected entity cannot republish material while the shared build l
  f.setPause(async()=>{if(!checked){checked=true;observed=await f.session.refreshMaterial(other);}});
  const paid=await act(p,'build',shift.shiftId,task.taskId);
  assert.equal(paid.code,'paid');assert.equal(observed,'unavailable');assert.equal(other.data.get(materialKey)??'','');
+});
+
+test('receipt recovery is exact and read-only, scope changes at callable acquisition suppress publication',async t=>{
+ const f=await fixture(t),{c,id,p,act}=f;
+ const {shift}=await act(p,'start');p.position=point(20);const {task}=await act(p,'pickup',shift.shiftId);
+ await f.age(task.taskId);p.position=point(80);
+ const paid=await act(p,'build',shift.shiftId,task.taskId);assert.equal(paid.code,'paid');
+ const snapshot=JSON.stringify(f.scenario);p.position=point(0);assert.equal((await act(p,'end',shift.shiftId)).code,'ended');
+ const q=f.player();q.position=point(150);assert.deepEqual(await act(q,'receipt',shift.shiftId,task.taskId),{code:'receipt',status:'paid',shiftId:shift.shiftId,taskId:task.taskId,receipt:paid.receipt});
+ const foreign=f.player('bob',f.other);assert.equal((await act(foreign,'receipt',shift.shiftId,task.taskId)).code,'denied');
+ const original=q.call;Object.defineProperty(q,'call',{get(){q.ctx={...q.ctx};return original;}});
+ assert.equal(await act(q,'receipt',shift.shiftId,task.taskId),null);
+ assert.equal(JSON.stringify(f.scenario),snapshot);assert.equal(await readCash(c,'alice',id),'150');
 });

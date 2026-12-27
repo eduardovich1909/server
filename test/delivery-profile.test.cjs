@@ -166,16 +166,18 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
  const events=new Map(),commands=new Map(),peds=new Map(),vehicles=new Map(),pulses=[],out=[],warnings=[],clothing=new Map([3,4,6,8,11].map(k=>[k,{drawable:1,texture:0,palette:0}]));
  let seq=0,clock=1000,selected=false,client=null,spawnSelected,postSpawn;const props=new Map([[0,{drawable:30,texture:1}]]),data=new Map();
  const p={id:1,model:101,health:100,dimension:0,position:f.office,vehicle:null,seat:0,call:(name,args)=>{out.push({name,args});client?.emit(name,...args);},spawn(position){this.position=position;},outputChatBox(){},playAnimation(){return true;},playScenario(){return true;},stopAnimation(){return true;},getProp:k=>props.get(k),setProp:(k,drawable,texture)=>props.set(k,{drawable,texture}),getVariable:k=>data.get(k),setVariable:(k,v)=>data.set(k,v),getClothes:k=>clothing.get(k),setClothes:(k,drawable,texture,palette)=>clothing.set(k,{drawable,texture,palette})};
- const getContext=q=>selected&&q===p?{owner:'fixture',characterId:id}:null;
+ const selectedIdentity=Object.freeze({owner:'fixture',characterId:id});
+ const getContext=q=>selected&&q===p?{...selectedIdentity}:null;
+ const getIdentity=q=>selected&&q===p?selectedIdentity:null;
  const range=items=>(pos,n,dim,cb)=>{for(const e of items)if(e.dimension===dim&&Math.hypot(pos.x-e.position.x,pos.y-e.position.y,pos.z-e.position.z)<=n)cb(e);};
  const create=(pool,model,position,opts)=>{const entity={id:++seq,model,position,dimension:opts.dimension,heading:opts.heading,bodyHealth:1000,engineHealth:1000,occupants:[],velocity:{x:0,y:0,z:0},getOccupant(n){return this.occupants[n]||null;},getOccupants(){return this.occupants;},destroy(){pool.delete(this.id);}};pool.set(entity.id,entity);return entity;};
  const poolApi=pool=>({new:(...a)=>create(pool,...a),at:i=>pool.get(i),exists:e=>pool.get(e?.id)===e,forEachInRange:(...a)=>range(pool.values())(...a)});
- const mp={events:{add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),addCommand:(n,fn)=>commands.set(n,fn)},players:{forEachInRange:range([p])},peds:poolApi(peds),vehicles:poolApi(vehicles),
+ const mp={events:{add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),addCommand:(n,fn)=>commands.set(n,fn)},players:{forEachInRange:range([p]),at:i=>i===p.id?p:null,exists:q=>q===p},peds:poolApi(peds),vehicles:poolApi(vehicles),
  Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},joaat:k=>({mp_m_freemode_01:101,s_m_m_postal_01:102,a_m_y_business_01:103,s_m_m_autoshop_01:104,s_m_y_construct_01:105,faggio:201,speedo:202,blista:203})[k]};
  const schedule=(fn,ms)=>pulses.push({fn,ms});
  vm.runInNewContext(fs.readFileSync(path.join(base,'index.js'),'utf8'),{mp,process:{env:f.env},console:{warn:m=>warnings.push(m),error:m=>warnings.push(m)},require:k=>{
    if(k==='fs')return {readFileSync:()=>JSON.stringify(f.config)};if(k==='path')return path;
-   if(k==='./characters/session')return {install:(_mp,_store,spawn)=>{spawnSelected=spawn;return {ready(){},selectedContext:getContext};}};
+   if(k==='./characters/session')return {install:(_mp,_store,spawn)=>{spawnSelected=spawn;return {ready(){},selectedContext:getContext,selectedIdentity:getIdentity};}};
    if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
    if(k==='./characters/database')return {connect:()=>({store:async()=>store})};
    const real=require(path.join(base,k));
@@ -397,6 +399,71 @@ test('actual walking-only server boot reads configured professional rank without
  assert.equal((await c.query('SELECT version FROM regal_migrations WHERE version=52')).rows.length,0);assert.deepEqual(warnings,[]);
 });
 
+test('restored narrow ordinary boot shares a lease and durable exclusion between walking and builder across reconnect',async t=>{
+ const f=fixture(),base=path.join(__dirname,'../packages/rp'),vm=require('node:vm');
+ for(const k of Object.keys(f.env))if(/^REGAL_(DRIVING_SCHOOL|SHARED_ACTIVITIES|DELIVERY_(TRANSPORT|CITY|FRAGILE|BATCH|PRICING|RECIPIENT_NPC|EMBEDDED_MAP|UNIFORM|ROAD_LAYER))/.test(k))delete f.env[k];
+ const building=builder(f);f.env.REGAL_WALKING_CONSTRUCTION_ENABLED='1';f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes.slice(0,1));f.env.REGAL_DELIVERY_RANK_THRESHOLDS='{"courier":5,"senior":10,"forwarder":20}';
+ const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store'),db=new PGlite();t.after(()=>db.close());
+ const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+ await require('../packages/rp/jobs/courier').prepareCourier(c);const store=new Store(c),id=(await store.create('walk','walk-profile','Анна','Север')).id;
+ const events=new Map(),out=[],warnings=[],npc={};let clock=1000;
+ let generation=Object.freeze({owner:'walk',characterId:id});const p={id:1,health:100,dimension:0,position:f.office,call:(name,args)=>out.push({name,args}),playAnimation(){return true;},stopAnimation(){return true;}};
+ const mp={events:{add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),addCommand(){}},players:{at:i=>i===1?p:null,exists:q=>q===p},Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z})}},joaat:()=>102,peds:{new:(model,position,o)=>Object.assign(npc,{id:1,model,position,dimension:o.dimension}),at:i=>i===1?npc:null,exists:p=>p===npc}};
+ vm.runInNewContext(fs.readFileSync(path.join(base,'index.js'),'utf8'),{mp,process:{env:f.env},console:{warn:m=>warnings.push(m),error:m=>warnings.push(m)},require:k=>{
+   if(k==='fs')return {readFileSync:()=>JSON.stringify(f.config)};if(k==='path')return path;
+   if(k==='./characters/session')return {install:()=>({ready(){},selectedContext:q=>q===p?{...generation}:null,selectedIdentity:q=>q===p?generation:null})};
+   if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
+   if(k==='./characters/database')return {connect:()=>({store:async()=>store})};
+   const real=require(path.join(base,k));
+   if(['./jobs/directory','./jobs/warehouse','./jobs/construction-session','./inventory'].includes(k))return {...real,install:(m,o)=>real.install(m,{...o,now:()=>clock,schedule:()=>{},pause:async ms=>{clock+=ms;}})};
+   return real;
+ }});
+ let sequence=0;
+ const invoke=async(ns,action,...args)=>{clock+=1200;const key='walk'+(++sequence);for(const cb of events.get(ns+action)||[])await cb(p,key,...args);const res=out.findLast(o=>o.args[0]===key&&o.name===ns+(ns==='regal:jobs:'?'officeResult':'result'));return res&&JSON.parse(res.args[1]);};
+ const office=(...a)=>invoke('regal:jobs:',...a),delivery=(...a)=>invoke('regal:delivery:',...a);
+ const build=(...a)=>invoke('regal:construction:',...a);
+ assert.equal(events.get('regal:jobs:request').length,1);
+ p.position=building.office;const work=await build('start');assert.equal(work.code,'started');
+ p.position=f.office;assert.equal((await office('officeStart','walk')).code,'activityBusy');
+ generation=Object.freeze({...generation});
+ assert.equal((await office('officeStart','walk')).code,'activityBusy');
+ p.position=building.office;assert.equal((await build('end',work.shift.shiftId)).code,'ended');
+ p.position=f.office;
+ const before=await office('officeOpen');assert.equal(before.service.rank.nextXp,'5');assert.equal(before.service.transportAvailable,false);assert.equal(before.ordersReady,true);
+ assert.equal(events.has('playerEnterVehicle'),false);assert.equal((await office('officeStart','scooter')).code,'invalid');
+ const shift=await office('officeStart','walk');assert.equal(shift.code,'started');
+ p.position=building.office;assert.equal((await build('start')).code,'activityBusy');
+ generation=Object.freeze({...generation});assert.equal((await build('start')).code,'activityBusy');
+ p.position=f.pickup;const job=await delivery('start','docs');assert.equal(job.code,'started');
+ await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.job.jobId]);
+ p.position=job.job.destination;assert.equal((await delivery('finish',job.job.jobId)).code,'paid');
+ p.position=f.office;const ended=await office('officeEnd',shift.shift.shiftId);
+ assert.equal(ended.code,'ended');assert.equal(ended.report.xp,'10');assert.equal(ended.service.rank.id,'senior');assert.equal(ended.service.xp,'10');assert.equal(ended.service.transportAvailable,false);
+ assert.equal((await c.query('SELECT version FROM regal_migrations WHERE version=52')).rows.length,0);assert.deepEqual(warnings,[]);
+});
+
+test('restored walking-only acceptance checker is configuration only and refuses unsafe settings',()=>{
+ const f=fixture();
+ for(const k of Object.keys(f.env))if(/^REGAL_(DRIVING_SCHOOL|SHARED_ACTIVITIES|DELIVERY_(TRANSPORT|CITY|FRAGILE|BATCH|PRICING|RECIPIENT_NPC|EMBEDDED_MAP|UNIFORM|ROAD_LAYER))/.test(k))delete f.env[k];
+ f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes.slice(0,1));
+ const inspect=require('../tools/check-delivery-walking-profile.cjs').inspect;
+ assert.deepEqual(inspect(f.env,f.config),{configReady:true,nativeAccepted:false,activationAllowed:false,mode:'walking',issues:[]});
+ assert.equal(inspect(f.env,{...f.config,port:22005}).configReady,false);
+ assert.equal(inspect({...f.env,REGAL_COURIER_ENABLED:'1'},f.config).configReady,false);
+ assert.equal(inspect({...f.env,REGAL_DELIVERY_WAREHOUSE_ROUTES:JSON.stringify(f.routes.slice(0,2))},f.config).configReady,false);
+});
+test('restored narrow profile rejects overlap, advanced features and partial flags',()=>{
+ const f=fixture();builder(f);
+ for(const k of Object.keys(f.env))if(/^REGAL_(DRIVING_SCHOOL|SHARED_ACTIVITIES|DELIVERY_(TRANSPORT|CITY|FRAGILE|BATCH|PRICING|RECIPIENT_NPC|EMBEDDED_MAP|UNIFORM|ROAD_LAYER))/.test(k))delete f.env[k];
+ f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes.slice(0,1));
+ f.env.REGAL_WALKING_CONSTRUCTION_ENABLED='1';
+ const profile=require('../packages/rp/jobs/walking-construction-profile');
+ assert.ok(profile.options(f.env,f.config));
+ for(const k of ['REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_DEALER_ENABLED'])assert.equal(profile.options({...f.env,[k]:'1'},f.config),null);
+ assert.equal(profile.options({...f.env,REGAL_DELIVERY_ORDERS_ENABLED:'0'},f.config),null);
+ assert.equal(profile.options(f.env,{...f.config,port:22005}),null);
+ builder(f,f.office);assert.equal(profile.options(f.env,f.config),null);
+});
 test('standalone boot registers builder only for an explicitly valid profile; disabled or incomplete never spawns foreman',()=>{
  const f=fixture();builder(f);
  const standalone=Object.fromEntries(Object.entries(f.env).filter(([k])=>!/^REGAL_(DELIVERY|DRIVING_SCHOOL|SHARED_ACTIVITIES)/.test(k)));

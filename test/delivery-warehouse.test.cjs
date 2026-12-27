@@ -206,3 +206,17 @@ test('settlement event reads paid history after a dropped result and ended shift
  f.setContext({owner:'bob',characterId:f.id});await f.invoke('settlement','wrong-owner',job.shiftId,job.jobId);assert.equal(f.out.at(-1).value.code,'denied');
  assert.equal(f.animations.length,animations);assert.equal(await readCash(f.connection,'alice',f.id),'150');
 });
+test('restored settlement is cold SELECT only and rejects a late actor replacement',async t=>{
+ const f=await fixture(t);f.logIn();await f.begin();await f.invoke('start','order',route.id);
+ const job=f.out.at(-1).value.job;
+ await f.connection.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.jobId]);
+ f.p.position=dropoff;await f.invoke('finish','paid',job.jobId);
+ const events=new Map(),out=[],queries=[];let generation={owner:'alice',characterId:f.id};
+ const p={id:1,health:100,dimension:0,position:dropoff,call:(...a)=>out.push(a)};
+ const c={query:(sql,args)=>{queries.push(sql);return f.connection.query(sql,args);},tx:()=>{throw Error('cold settlement must not transact');}};
+ install({players:{at:i=>i===1?p:null,exists:q=>q===p},events:{add:(n,fn)=>events.set(n,fn)}},{warehouse:options(env,config,office),getStore:async()=>({connection:c}),getContext:()=>({...generation}),getIdentity:()=>generation,now:()=>2000,schedule:()=>{}});
+ const send=p.call;Object.defineProperty(p,'call',{configurable:true,get(){generation={...generation};return send;}});
+ await events.get('regal:delivery:settlement')(p,'lost','a'.repeat(32),job.jobId);
+ assert.equal(out.length,0);assert.equal(queries.length,1);assert.match(queries[0],/^SELECT/i);
+ assert.equal(await readCash(f.connection,'alice',f.id),'150');
+});

@@ -49,8 +49,9 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
    // plain lifecycle/session record without further external calls. This
    // bounded pair is not atomic: the host must synchronously signal lifecycle
    // invalidation rather than silently replace native/selected context.
-   if(nativeId!==undefined&&(p.id!==nativeId||!Number.isFinite(p.health)||p.health<=0))return {reason:'pool'};
-   return getIdentity(p)===scope&&sameFields(scope,readScope)&&(nativeId===undefined||p.id===nativeId)?{scope,readScope}:{reason:'selection'};
+   if(nativeId!==undefined&&(p.id!==nativeId||!Number.isFinite(p.health)||p.health<=0||p.id!==nativeId))return {reason:'pool'};
+   // The final identity check must follow all native getters, including id.
+   return getIdentity(p)===scope&&sameFields(scope,readScope)?{scope,readScope}:{reason:'selection'};
   }catch(_){return {reason:'selection'};}
  }
  const sameFields=(a,b)=>a.owner===b.owner&&a.characterId===b.characterId;
@@ -79,7 +80,12 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
   return true;
  }
  function time(){const v=now();return Number.isSafeInteger(v)&&v>=0?v:null;}
- function reply(p,event,args){try{p.call(NS+event,args);}catch(_){}}
+ // Resolve the native callable once, before the final scope/lifecycle guard.
+ // A property getter can synchronously invalidate the selected actor.
+ function captureReply(p){
+  try{const call=p.call;return typeof call==='function'?(event,args)=>{try{Reflect.apply(call,p,[NS+event,args]);}catch(_){}}:null;}catch(_){return null;}
+ }
+ function reply(p,event,args){captureReply(p)?.(event,args);}
  function open(p,...args){
   if(!p||typeof p!=='object'||retired.has(p)||args.length!==1||!correlation(args[0]))return;
   const attempt={};opening.set(p,attempt);
@@ -91,7 +97,10 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
   try{const s={scope,nativeId,revoked:false,readScope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
    if(opening.get(p)!==attempt||retired.has(p))return;
    if(readinessAccepted)s.readinessRevoked=false;
-   sessions.set(p,s);reply(p,'opened',[args[0],s.token,...(qa&&settingsQaAccepted===true?['qa-settings-v1']:[])]);
+   const send=captureReply(p);if(!send)return;
+   const fresh=selected(p,nativeId);
+   if(fresh.scope!==scope||!sameFields(fresh.readScope,readScope)||opening.get(p)!==attempt||retired.has(p))return;
+   sessions.set(p,s);send('opened',[args[0],s.token,...(qa&&settingsQaAccepted===true?['qa-settings-v1']:[])]);
   }catch(_){reply(p,'opened',[args[0],'','unavailable']);}
  }
  async function read(p,...args){
@@ -123,7 +132,7 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
     else if(r?.kind==='identity'&&isPhoneId(r.phoneId))result='identityReady';
    }catch(_){}
    finally{active.delete(p);s.pending=false;}
-   if(current())reply(p,'identityReadiness',[token,seq,result]);
+   const send=captureReply(p);if(send&&current())send('identityReadiness',[token,seq,result]);
    return;
   }
   let frame={kind:'error',seq:1};
@@ -139,14 +148,15 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
    }else s.cursor=null;
   }catch(_){s.cursor=null;}
   finally{active.delete(p);s.pending=false;}
-  if(current())reply(p,'page',[token,seq,JSON.stringify(frame)]);
+  const send=captureReply(p);if(send&&current())send('page',[token,seq,JSON.stringify(frame)]);
  }
  // Capability hint only: no identity, session token, or ownership read.
  // This distinguishes an enabled profile from an intentionally absent server.
  mp.events.add(NS+'probe',(p,...args)=>{
   if(args.length||!member(p)||qa&&!identity(p))return;
   const t=time(),last=lastProbe.get(p);if(t===null||last!==undefined&&(t<last||t-last<1000))return;
-  lastProbe.set(p,t);reply(p,'profile',[true]);
+  const send=captureReply(p);if(!send||!member(p)||qa&&!identity(p))return;
+  lastProbe.set(p,t);send('profile',[true]);
  });
  mp.events.add(NS+'open',open);mp.events.add(NS+'read',read);
  mp.events.add('playerQuit',p=>{retired.add(p);opening.delete(p);sessions.delete(p);lastOpen.delete(p);lastProbe.delete(p);});

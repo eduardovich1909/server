@@ -335,3 +335,44 @@ test('final Garage native callback cannot deliver after lifecycle or selected id
   f.onAt=null;f.scope={...a};f.now+=500;const fresh=f.open();assert.match(fresh,/^[a-f0-9]{32}$/);await f.read(fresh);assert.equal(JSON.parse(f.out.at(-1)[3]).vehicles[0].model,'blista');
  }
 });
+
+test('native getter and captured reply boundary cannot disclose a Garage page after actor or selection revocation',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...args)=>db.query(...args),tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership');
+ await migrate(c);await prepareOwnership(c);const store=new Store(c);
+ const a=Object.freeze({owner:'alice',characterId:(await store.create('alice','a','Анна','Зорина')).id});
+ const b=Object.freeze({owner:'bob',characterId:(await store.create('bob','b','Борис','Денисов')).id});
+ await recordAcquisition(c,{...a,acquisitionKey:'fixture:a',model:'blista'});
+ await recordAcquisition(c,{...b,acquisitionKey:'fixture:b',model:'sultan'});
+ function fixture(){
+  const ev=new Map(),out=[],f={ev,out,scope:a,now:1000,ids:0,calls:0};
+  const send=function(n,args){assert.equal(this,p);out.push([n,...args]);};
+  const p={health:100,get id(){f.ids++;f.onId?.();return 1;},get call(){f.calls++;f.onCall?.();return send;}};
+  f.p=p;
+  const mp={events:{add:(n,g)=>ev.set(n,g)},players:{at:id=>id===1?p:null,exists:v=>v===p}};
+  require('../packages/rp/phone/preview-session').install(mp,{env,config,getStore:()=>store,getIdentity:()=>f.scope,now:()=>f.now});
+  f.open=()=>{ev.get(NS+'open')(p,'req1');return out.at(-1)?.[2];};
+  f.read=(token,seq=1)=>ev.get(NS+'read')(p,token,seq,'garage');
+  return f;
+ }
+ const baseline=fixture(),token=baseline.open(),openIdCount=baseline.ids;
+ assert.match(token,/^[a-f0-9]{32}$/);assert.equal(baseline.calls,1);
+ baseline.ids=0;await baseline.read(token);const readIdCount=baseline.ids;
+ assert.equal(baseline.out.length,2);assert.equal(baseline.calls,2);
+ assert.deepEqual(JSON.parse(baseline.out.at(-1)[3]).vehicles,[{model:'blista',label:'Blista',registryState:'unknown'}]);
+ for(const boundary of ['id','call'])for(const revoke of [f=>{f.scope=b;},f=>f.ev.get('playerSpawn')(f.p),f=>f.ev.get('playerQuit')(f.p)]){
+  const f=fixture(),token=f.open();f.ids=0;
+  if(boundary==='id')f.onId=()=>{if(f.ids===readIdCount)revoke(f);};else f.onCall=()=>revoke(f);
+  await f.read(token);assert.equal(f.out.length,1,`${boundary}: no stale page`);
+  f.onId=null;f.onCall=null;f.scope=a;f.now+=500;
+  await f.read(token,2);assert.equal(f.out.length,1,'revocation cannot revive old token');
+ }
+ for(const boundary of ['id','call']){
+  const f=fixture();
+  if(boundary==='id')f.onId=()=>{if(f.ids===openIdCount)f.scope=b;};else f.onCall=()=>{f.scope=b;};
+  const stale=f.open();assert.ok(!stale,`${boundary}: cannot arm stale open`);
+  f.onId=null;f.onCall=null;f.scope=b;f.now+=500;
+  const fresh=f.open();assert.match(fresh,/^[a-f0-9]{32}$/);await f.read(fresh);
+  assert.deepEqual(JSON.parse(f.out.at(-1)[3]).vehicles,[{model:'sultan',label:'Sultan',registryState:'unknown'}]);
+ }
+});

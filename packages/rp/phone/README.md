@@ -630,6 +630,20 @@ malformed/stale frames, timeouts and competing modal cursor ownership.
 Actual GTA/native acceptance remains a separate step. Shared boot,
 flag and generated bundle are coordinator-owned.
 
+### Повторная проверка перед отправкой ответа preview
+
+Нативные getters (включая `player.id` и `player.call`) могут синхронно
+сменить выбранного персонажа или завершить его lifecycle. Поэтому scope
+повторно проверяется после последнего нативного чтения; callable
+захватывается единожды до финальной проверки и вызывается с исходным
+player receiver без повторного получения свойства. При наблюдаемом отзыве
+не выдаётся токен, страница Garage или результат readiness; старая сессия
+не возобновляется. Это bounded синхронный guard, не атомарная гарантия:
+нативный host обязан синхронно сообщать об инвалидизации lifecycle/scope.
+Регрессия с настоящим PGlite и native doubles покрывает замену identity,
+respawn/quit внутри getter и нормальный новый вход. Нативный GTA-приём
+не выполнялся; флаги, протокол, UI и SQL-схема не изменены.
+
 ### Native GTA open-path correction / diagnostic follow-up (13:00)
 
 After the real tester saw the server's phone help but no handset on two

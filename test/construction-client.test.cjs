@@ -12,7 +12,7 @@ function setup(methodOnly=false){
  const mp={players:{local:p},events:{add(n,f){handlers.set(n,f)},callRemote(...a){requests.push(a)}},gui:{cursor:{visible:false}},game:{ui:{isPauseMenuActive:()=>false}},Vector3:function(x,y,z){Object.assign(this,{x,y,z})},blips:{new(_type,position){const b={position,handle:1,route:false,destroyed:false,setRoute(v){this.route=v},destroy(){this.destroyed=true}};blips.push(b);return b}}};
  const s=install(mp,()=>blocked,()=>time);
  const fire=(n,...a)=>handlers.get(n)?.(...a), advance=ms=>{time+=ms;return s.sample()},reply=(data,key=requests.at(-1)?.[1])=>fire(NS+'result',key,JSON.stringify(data));
- fire(NS+'available',JSON.stringify({office}));fire('regal:characters:state','{"status":"selected"}');s.sample();
+ fire(NS+'available',JSON.stringify({office}));fire('regal:characters:state','{"status":"selected","characterId":"1"}');s.sample();
  return {s,p,requests,blips,fire,advance,reply,blocked:v=>blocked=v};
 }
 const ready={code:'ready',shift,task:null,pickup,xp:'0'};
@@ -38,14 +38,18 @@ test('correlated foreman offer, start, authoritative pickup, build and report; n
  reply({code:'ended',shift:{...shift,state:'ended',endedAt:'2026-12-23T00:05:00.000Z'},report:{completed:1,earned:'150',xp:'10',seconds:300}});
  assert.deepEqual(s.sample().report,{completed:1,earned:'150',xp:'10',seconds:300});
 });
-test('timeout clears action and requests only sync; stale, wrong shift and forged receipt rejected',()=>{
+test('timeout requests only exact read-only receipt; stale, wrong shift and forged receipt rejected',()=>{
  const f=setup(),{s,p,requests,reply,advance}=f;reply(carrying);p.position=site;
- assert.equal(s.interact(),true);const old=requests.at(-1)[1];advance(9000);assert.equal(s.sample().kind,'syncing');advance(2000);assert.equal(requests.at(-1)[0],NS+'sync');
+ assert.equal(s.interact(),true);const old=requests.at(-1)[1];advance(9000);assert.equal(s.sample().kind,'syncing');advance(2000);assert.equal(requests.at(-1)[0],NS+'receipt');
  reply({code:'paid',receipt:{taskId:task.taskId,reward:'150',xp:10},next:ready},old);
- reply({...carrying,task:{...task,shiftId:'c'.repeat(32)}});assert.equal(s.sample().kind,'syncing');
- advance(2000);reply(carrying);assert.equal(s.interact(),true);
- reply({code:'paid',receipt:{taskId:task.taskId,reward:'999',xp:10,balanceAfter:'999'},next:ready});assert.equal(s.sample().kind,'syncing');
- assert.equal(requests.filter(a=>a[0]===NS+'build').length,2);
+ assert.deepEqual(requests.at(-1).slice(2),[shift.shiftId,task.taskId]);
+ reply({code:'receipt',status:'paid',shiftId:'c'.repeat(32),taskId:task.taskId,receipt:{taskId:task.taskId,reward:'150',xp:10,balanceAfter:'150'}});
+ advance(2000);reply({code:'receipt',status:'paid',shiftId:shift.shiftId,taskId:task.taskId,receipt:{taskId:task.taskId,reward:'999',xp:10,balanceAfter:'999'}});
+ assert.equal(s.sample().kind,'syncing');advance(2000);
+ reply({code:'receipt',status:'paid',shiftId:shift.shiftId,taskId:task.taskId,receipt:{taskId:task.taskId,reward:'150',xp:10,balanceAfter:'150'}});
+ assert.equal(s.sample().kind,'paid');
+ assert.equal(requests.filter(a=>a[0]===NS+'build').length,1);
+ assert.equal(requests.filter(a=>a[0]===NS+'receipt').length,3);
 });
 test('death, dimension, controls, vehicle, expiry and auth reset remove actionable context',()=>{
  const f=setup(),{s,p,requests,reply,advance}=f;reply(carrying);p.position=site;
@@ -70,4 +74,21 @@ test('method-only native player reaches actual foreman E flow and dead/missing m
  const f=setup(true);assert.equal(f.requests[0]?.[0],NS+'sync');f.reply({code:'offShift'});assert.equal(f.s.interact(),true);
  f.p.isDead=()=>true;assert.equal(f.s.sample(),undefined);assert.equal(f.s.interact(),false);
  f.p.isDead=undefined;assert.equal(f.s.interact(),false);
+});
+
+test('unknown build receipt times out within 30 seconds; character change clears recovery',()=>{
+ const f=setup(),{s,p,requests,reply,advance}=f;reply(carrying);p.position=site;assert.equal(s.interact(),true);
+ advance(9000);advance(2000);assert.equal(requests.at(-1)[0],NS+'receipt');const key=requests.at(-1)[1];
+ f.fire('regal:characters:state','{"status":"selected","characterId":"2"}');
+ reply({code:'receipt',status:'paid',shiftId:shift.shiftId,taskId:task.taskId,receipt:{taskId:task.taskId,reward:'150',xp:10,balanceAfter:'150'}},key);
+ assert.notEqual(s.sample().kind,'paid');
+});
+
+test('receipt retry has a strict three-read / 30 second bound and never repeats build',()=>{
+ const f=setup(),{s,p,requests,reply,advance}=f;reply(carrying);p.position=site;assert.equal(s.interact(),true);
+ advance(9000);advance(2000);assert.equal(requests.at(-1)[0],NS+'receipt');
+ advance(8001);advance(2000);assert.equal(requests.at(-1)[0],NS+'receipt');
+ advance(8001);advance(2000);assert.equal(requests.at(-1)[0],NS+'receipt');
+ advance(10000);advance(1600);assert.equal(requests.at(-1)[0],NS+'sync');
+ assert.equal(requests.filter(a=>a[0]===NS+'receipt').length,3);assert.equal(requests.filter(a=>a[0]===NS+'build').length,1);
 });

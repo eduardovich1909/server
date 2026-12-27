@@ -149,6 +149,15 @@ async function finish(c,i,current,proof){
   return {code:'paid',receipt:receipt(updated)};
  });
 }
+// Recover a committed payout by its exact prior order, even after shift closure.
+ // No position check, locks, expiry, migration, animation or money mutation.
+async function readReceipt(c,i){
+ if(!validTask(i))return {code:'invalid'};
+ const r=(await c.query('SELECT t.task_id AS "taskId",t.shift_id AS "shiftId",t.state,t.reward::text AS reward,t.xp,t.balance_after::text AS "balanceAfter" FROM regal_construction_tasks t JOIN regal_characters ch ON ch.id=t.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND t.shift_id=$3 AND t.task_id=$4',[i.owner,i.characterId,i.shiftId,i.taskId])).rows[0];
+ if(!r)return {code:'denied'};
+ if(!['carrying','paid','expired'].includes(r.state)||r.state==='paid'&&(typeof r.balanceAfter!=='string'||!/^(0|[1-9][0-9]{0,15})$/.test(r.balanceAfter)||Number(r.balanceAfter)>Number.MAX_SAFE_INTEGER))return {code:'unavailable'};
+ return {code:'receipt',status:r.state,shiftId:r.shiftId,taskId:r.taskId,...(r.state==='paid'?{receipt:receipt(r)}:{})};
+}
 async function progress(c,owner,id,shiftId=null){
  if(!identity(owner,id)||shiftId!==null&&!hex(shiftId))return null;
  const r=(await c.query("SELECT COALESCE(SUM(t.xp::numeric),0)::text AS xp, COUNT(t.task_id) FILTER (WHERE t.shift_id=$3::text)::int AS completed FROM regal_characters ch LEFT JOIN regal_construction_tasks t ON t.character_id=ch.id AND t.state='paid' WHERE ch.owner_id=$1 AND ch.id=$2 GROUP BY ch.id",[owner,id,shiftId])).rows[0];
@@ -172,4 +181,4 @@ async function endShift(c,i,current){
   return {code:'ended',shift:shiftRecord(ended),report:report(ended)};
  });
 }
-module.exports={prepare,options,validRoute,startShift,activeShift,pickup,activeTask,prepareBuild,finish,experience,progress,endShift};
+module.exports={prepare,options,validRoute,startShift,activeShift,pickup,activeTask,prepareBuild,finish,readReceipt,experience,progress,endShift};

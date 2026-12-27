@@ -181,26 +181,33 @@ if(testUrl) {
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
     }catch(_){console.warn('[Regal] Телефон: чтение недоступно в текущем профиле.');}
-    let sharedActivities;
-    if(jobsRequested&&schoolRequested&&process.env.REGAL_SHARED_ACTIVITIES_ENABLED==='1')try{
+    let sharedActivities,walkingConstruction;
+    const walkingRequested=process.env.REGAL_WALKING_CONSTRUCTION_ENABLED==='1';
+    if(walkingRequested)try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      const settings=require('./jobs/walking-construction-profile').options(process.env,config);
+      if(!settings)throw new Error('Walking construction profile not configured');
+      walkingConstruction={settings,coordinator:require('./vehicles/shared-activities').createCoordinator({getStore,getContext:selectedContext})};
+    }catch(_){console.warn('[Regal] Пешая доставка и стройка выключены: нужен изолированный профиль и раздельные площадки.');}
+    if(!walkingRequested&&jobsRequested&&schoolRequested&&process.env.REGAL_SHARED_ACTIVITIES_ENABLED==='1')try{
       const combined=require('./vehicles/shared-activities');
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       const settings=combined.options(process.env,config);
       if(!settings)throw new Error('Shared activity profile not configured');
       sharedActivities=combined.install(mp,{settings,getStore,getContext:selectedContext});
     }catch(_){console.warn('[Regal] Общая работа и автошкола выключены: нужны проверенные раздельные площадки и закрытый профиль.');}
-    if(garageRequested) {
+    if(garageRequested&&(!walkingRequested||walkingConstruction)) {
       try {
         const garage=require('./vehicles/session');
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-        const bay=garage.options(process.env,config);
+        const bay=walkingConstruction?.settings.garage||garage.options(process.env,config);
         if(!bay)throw new Error('Garage not configured');
         garageView=garage.install(mp,{bay,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity});
       } catch(_) {
         console.warn('[Regal] Гараж отключён: нужна локальная тестовая конфигурация и настроенная площадка.');
       }
     }
-    if(courierRequested) {
+    if(courierRequested&&!walkingRequested) {
       try {
         const courier=require('./jobs/session');
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
@@ -217,21 +224,21 @@ if(testUrl) {
         console.warn('[Regal] Доставка отключена: нужна локальная тестовая конфигурация и настроенный маршрут.');
       }
     }
-    if(jobsRequested) {
+    if(jobsRequested&&(!walkingRequested||walkingConstruction)) {
       try {
         const directory=require('./jobs/directory');
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-        const office=directory.options(process.env,config);
+        const office=walkingConstruction?.settings.office||directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
         const roadLayer=process.env.REGAL_DELIVERY_ROAD_LAYER_ENABLED==='1'&&process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'?require('./jobs/road-layer').options(process.env):null;
-        jobsView=directory.install(mp,{office,thresholds:require('./jobs/progression').rankOptions(process.env),roadLayer,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],getConstruction:p=>constructionView?.directory(p)||null,
+        jobsView=directory.install(mp,{office,thresholds:require('./jobs/progression').rankOptions(process.env),roadLayer,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:walkingConstruction?.coordinator||sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],getConstruction:p=>constructionView?.directory(p)||null,
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{
             const warehouse=require('./jobs/warehouse');
-            const settings=warehouse.options(process.env,config,office);
+            const settings=walkingConstruction?.settings.warehouse||warehouse.options(process.env,config,office);
             if(!settings)throw new Error('Warehouse not configured');
-            warehouseView=warehouse.install(mp,{warehouse:settings,roadLayer,getStore,getContext:selectedContext,getService:()=>serviceView});
+            warehouseView=warehouse.install(mp,{warehouse:settings,roadLayer,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,getService:()=>serviceView});
             if(process.env.REGAL_DELIVERY_TRANSPORT_ENABLED==='1')try{
               const transport=require('./jobs/transport-session'),bays=sharedActivities?.settings.service||transport.options(process.env,config,office);
               if(!bays)throw new Error('Service transport not configured');
@@ -241,7 +248,7 @@ if(testUrl) {
         }
       } catch(_) { console.warn('[Regal] Офис доставки отключён: нужна локальная тестовая конфигурация и точка диспетчера.'); }
     }
-    if(schoolRequested) {
+    if(schoolRequested&&!walkingRequested) {
       try {
         const school=require('./driving-school/session');
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
@@ -251,20 +258,20 @@ if(testUrl) {
         schoolView=school.install(mp,{settings,getStore,getContext:selectedContext,shared:sharedActivities,enableInstructor:process.env.REGAL_DRIVING_SCHOOL_NPC_ENABLED==='1',registerDirectory:!jobsView});
       } catch(_) { console.warn('[Regal] Автошкола выключена: нужен отдельный закрытый профиль и маршруты A/B.'); }
     }
-    if(constructionRequested)try{
+    if(constructionRequested&&(!walkingRequested||walkingConstruction))try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       const profile=require('./jobs/construction-profile');
-      const settings=profile.options(process.env,config,sharedActivities?.settings||null);
+      const settings=walkingConstruction?.settings.construction||profile.options(process.env,config,sharedActivities?.settings||null);
       // A partially installed mixed profile cannot supply an exclusive work lease.
-      if(!settings||sharedActivities&&(!jobsView||!warehouseView||!serviceView||!schoolView))throw new Error('Construction profile not ready');
-      const coordinator=sharedActivities?.coordinator||require('./vehicles/shared-activities').createCoordinator({getStore,getContext:selectedContext});
-      constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,coordinator});
+      if(!settings||walkingConstruction&&(!jobsView||!warehouseView||garageRequested&&!garageView)||sharedActivities&&(!jobsView||!warehouseView||!serviceView||!schoolView))throw new Error('Construction profile not ready');
+      const coordinator=walkingConstruction?.coordinator||sharedActivities?.coordinator||require('./vehicles/shared-activities').createCoordinator({getStore,getContext:selectedContext});
+      constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,coordinator});
       if(!jobsView)require('./jobs/directory').installListing(mp,{getContext:selectedContext,getJobs:p=>{const job=constructionView.directory(p);return job?[job]:[];}});
     }catch(_){console.warn('[Regal] Строитель выключен: нужен закрытый профиль и раздельные рабочие точки.');}
     if(courierView&&!jobsView&&!schoolView&&!constructionView)trialJobsView=require('./jobs/directory').installTrialListing(mp,{courier:courierView,getContext:selectedContext});
     // Closed explicit test profile only. Configuration reservation is not
     // sufficient when an enabled neighbouring adapter failed during boot.
-    if(process.env.REGAL_DEALER_ENABLED==='1')try{
+    if(!walkingRequested&&process.env.REGAL_DEALER_ENABLED==='1')try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
       const requested=[[garageRequested,garageView],[courierRequested,courierView],[jobsRequested,jobsView],
         [process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1',warehouseView],[process.env.REGAL_DELIVERY_TRANSPORT_ENABLED==='1',serviceView],

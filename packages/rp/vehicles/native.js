@@ -36,14 +36,14 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
   const slot=snapshot(checked.slot,dimension);
 
   const handles=new WeakMap();
-  const nearKiosk=claim=>atKiosk(resolvePlayer(claim),checked);
+  const nearKiosk=claim=>{const player=resolvePlayer(claim);return !!player&&atKiosk(player,checked)&&resolvePlayer(claim)===player;};
   const nativePosition=()=>new mp.Vector3(slot.x,slot.y,slot.z);
 
   // Check identity as well as existence; a recycled server ID is not ours.
   function status({entity,id}){
-    const same=pool.at(id)===entity;
-    const exists=pool.exists(entity);
-    return same&&exists===true?'present':!same&&exists===false?'absent':'uncertain';
+    const same=pool.at(id)===entity,exists=pool.exists(entity),again=pool.at(id)===entity;
+    if(same!==again||entity.id!==id)return 'uncertain';
+    return again&&exists===true?'present':!again&&exists===false?'absent':'uncertain';
   }
 
   function readDriver(handle,claim,player){
@@ -122,20 +122,23 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
 
   return {
     spawn(vehicle,claim){
-      let point,hash;
+      let point,hash,create;
       try{
-        if(!nearKiosk(claim))return null;
+        create=pool.new;if(typeof create!=='function'||!nearKiosk(claim))return null;
         if(!vehicle||typeof vehicle.model!=='string'||!/^[a-z][a-z0-9_]{0,31}$/.test(vehicle.model))return null;
         point=nativePosition();
         hash=mp.joaat(vehicle.model);
         if(!Number.isInteger(hash)||hash===0)return null;
         let obstructed=false;
         const obstruction=()=>{obstructed=true;};
-        pool.forEachInRange(point,VEHICLE_CLEARANCE,dimension,obstruction);
-        players.forEachInRange(point,PLAYER_CLEARANCE,dimension,obstruction);
-        if(obstructed)return null;
+        // Native getters/callbacks can invalidate scope or the earlier scan.
+        for(let i=0;i<2;i++){
+          pool.forEachInRange(point,VEHICLE_CLEARANCE,dimension,obstruction);
+          players.forEachInRange(point,PLAYER_CLEARANCE,dimension,obstruction);
+          if(obstructed||!nearKiosk(claim))return null;
+        }
       }catch(_err){return null;} // No native creation has happened.
-      const entity=pool.new(hash,point,{heading,dimension});
+      const entity=Reflect.apply(create,pool,[hash,point,{heading,dimension}]);
       const id=entity?.id;
       if(!Number.isSafeInteger(id)||id<0)return undefined;
       const record={id,entity,model:hash,vehicleId:vehicle.id,owner:claim.owner,characterId:claim.characterId};
@@ -154,17 +157,21 @@ function createNativeAdapter(mp,{bay,resolvePlayer}){
     readOwnedStoppedLocation:(handle,claim,player)=>readOwnedLocation(handle,claim,player,true),
     destroy(handle,claim){
       const record=handles.get(handle);
-      if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||!nearKiosk(claim))return false;
+      if(!record||record.owner!==claim.owner||record.characterId!==claim.characterId||record.vehicleId!==claim.id||!nearKiosk(claim))return false;
       const before=status(record);
       if(before==='uncertain')return false;
       if(before==='present'){
         const {entity}=record;
-        if(!isWithin(snapshot(entity.position,entity.dimension),slot,SLOT_RADIUS))return false;
-        const occupants=entity.getOccupants();
-        if(!Array.isArray(occupants)||occupants.length)return false;
-        entity.destroy();
+        const destroy=entity.destroy;if(typeof destroy!=='function')return false;
+        for(let i=0;i<2;i++){
+          if(status(record)!=='present'||!sameModel(entity.model,record.model)||!isWithin(snapshot(entity.position,entity.dimension),slot,SLOT_RADIUS))return false;
+          const occupants=entity.getOccupants();
+          if(!Array.isArray(occupants)||occupants.length||!nearKiosk(claim)||status(record)!=='present')return false;
+        }
+        Reflect.apply(destroy,entity,[]);
         if(status(record)!=='absent')return false;
       }
+      if(!nearKiosk(claim))return false;
       handles.delete(handle);
       return true;
     }

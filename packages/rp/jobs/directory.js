@@ -3,6 +3,7 @@ const {testConfig}=require('../characters/domain');
 const {rankOptions,readRank,normalizeThresholds,DEFAULT_THRESHOLDS}=require('./progression');
 const {randomBytes}=require('crypto');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
+const {selectedScope}=require('../inventory/hydration-session');
 const {prepareShifts,activeShift,startShift,endShift,readShiftReport}=require('./shifts');
 const ns='regal:jobs:';
 const listings=new WeakSet();
@@ -53,12 +54,14 @@ function install(mp,{office:configured,getContext,getIdentity,getStore,ordersAva
     if((action==='officeEnd'||action==='officeRestore')&&(typeof choice!=='string'||!/^[0-9a-f]{32}$/.test(choice)))return;
     const ctx=getContext(p);if(!ctx)return;
     const identity={owner:ctx.owner,characterId:ctx.characterId};
+    const scope=typeof getIdentity==='function'?selectedScope(mp,p,p.id,getIdentity,identity.owner,identity.characterId):()=>true;
+    if(!scope())return;
     const t=now(),previous=officeRequests.get(p);
     const field=action==='officeOpen'?'readAt':'mutationAt';
     if(previous&&(previous.busy||t-(previous[field]??-Infinity)<1000))return;
     const request={...previous,busy:true,[field]:t};officeRequests.set(p,request);
     const current=()=>{try{
-      const c=getContext(p);return officeRequests.get(p)===request&&!!c&&c.owner===identity.owner&&c.characterId===identity.characterId;
+      const c=getContext(p);return officeRequests.get(p)===request&&!!c&&c.owner===identity.owner&&c.characterId===identity.characterId&&scope();
     }catch(_){return false;}};
     const authorize=()=>current()&&near(p)&&(!lease||coordinator.current(lease));
     let result={code:'unavailable'},uniformShift,lease;
@@ -100,15 +103,13 @@ function install(mp,{office:configured,getContext,getIdentity,getStore,ordersAva
       }
     }catch(_){/* no database details in client responses */}
     finally{
-      coordinator?.release(lease);
-      if(current()){
-        request.busy=false;
+      try{if(current()){
         if(uniform&&uniformShift!==undefined){
           const uniformStatus=uniform.observe(p,identity,uniformShift);
           result={...result,uniformStatus};
         }
-        if(near(p))try{p.call(ns+'officeResult',[key,JSON.stringify(ordersAvailable()?{...result,ordersReady:true}:result)]);}catch(_){}
-      }else if(officeRequests.get(p)===request)officeRequests.delete(p);
+        if(near(p))try{const call=p.call,payload=JSON.stringify(ordersAvailable()?{...result,ordersReady:true}:result);if(current()&&near(p)&&current())Reflect.apply(call,p,[ns+'officeResult',[key,payload]]);}catch(_){}
+      }}finally{coordinator?.release(lease);if(officeRequests.get(p)===request)request.busy=false;}
     }
   }
   function announce(p){if(allowed(p))try{
@@ -148,7 +149,7 @@ function install(mp,{office:configured,getContext,getIdentity,getStore,ordersAva
         if(!current())return;
         let result={code:'unavailable'};
         try{const store=await getStore();if(!current())return;result=await readShiftReport(store.connection,{owner,characterId,shiftId});}catch(_){}
-        if(current())try{p.call(ns+'officeResult',[key,JSON.stringify(result)]);}catch(_){}
+        if(current())try{const call=p.call,payload=JSON.stringify(result);if(current())Reflect.apply(call,p,[ns+'officeResult',[key,payload]]);}catch(_){}
       }finally{if(officeRequests.get(p)===request)request.busy=false;}
     });
   if(uniform)mp.events.add('playerSpawn',p=>{if(getContext(p))void uniform.refresh(p);});

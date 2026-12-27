@@ -34,11 +34,42 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
     }
     return initialization;
   }
+  // The selected context is a fresh DTO; the selected identity is the
+  // actual generation object. Pin it and the original native numeric ID.
+  function exactMember(player,id){
+    try{
+      if(!player||retired.has(player)||!Number.isSafeInteger(id)||id<0||player.id!==id||mp.players.at(id)!==player)return false;
+      let exists=false;try{exists=mp.players.exists(player)===true;}catch(_){}
+      if(!exists)exists=mp.players.exists(id)===true;
+      return exists&&player.id===id&&mp.players.at(id)===player&&player.id===id&&!retired.has(player);
+    }catch(_err){return false;}
+  }
+  const sameFields=(ctx,owner,id)=>ctx&&ctx.owner===owner&&ctx.characterId===id;
+  function selected(player,nativeId,identity,owner,id){
+    try{
+      if(!exactMember(player,nativeId)||!identity||typeof getIdentity!=='function'||getIdentity(player)!==identity||
+        !sameFields(identity,owner,id)||!sameFields(getContext(player),owner,id)||!exactMember(player,nativeId))return false;
+      // Do not call another native getter after this bounded scope readback.
+      return getIdentity(player)===identity&&sameFields(identity,owner,id)&&player.id===nativeId&&!retired.has(player);
+    }catch(_err){return false;}
+  }
+  function capture(player){
+    try{
+      const nativeId=player.id,identity=getIdentity(player),owner=identity?.owner,id=identity?.characterId;
+      if(typeof owner!=='string'||!owner||typeof id!=='string'||!id||!selected(player,nativeId,identity,owner,id))return null;
+      return Object.freeze({nativeId,identity,owner,characterId:id});
+    }catch(_err){return null;}
+  }
+  const matches=(p,s)=>!!s&&selected(p,s.nativeId,s.identity,s.owner,s.characterId);
   function resolvePlayer(claim){
-    const player=actors.get(claim.session);
-    if(!player||requests.get(player)!==claim.session)return null;
-    const c=getContext(player);
-    return c&&c.owner===claim.owner&&c.characterId===claim.characterId?player:null;
+    const s=claim.session,player=actors.get(s);
+    if(!player||s.revoked||requests.get(player)!==s)return null;
+    if(s.scope.owner!==claim.owner||s.scope.characterId!==claim.characterId||!matches(player,s.scope)||requests.get(player)!==s||actors.get(s)!==player){s.revoked=true;return null;}
+    return player;
+  }
+  function kioskScope(player,scope){return matches(player,scope)&&atKiosk(player,bay)&&matches(player,scope);}
+  function send(player,event,args,current){
+    try{const call=player.call;if(typeof call==='function'&&current())Reflect.apply(call,player,[event,args]);}catch(_err){}
   }
 
   const adapter=createAdapter(mp,{bay,resolvePlayer});
@@ -46,25 +77,23 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
     // handle() gets past lazy initialization before handing a claim here.
     query:async(...a)=>(await connection()).query(...a)
   },{...adapter,isCurrent:claim=>!!resolvePlayer(claim),
-    isSelected:(player,identity)=>typeof getIdentity==='function'&&getIdentity(player)===identity});
+    isSelected:(player,identity)=>{const s=capture(player);return !!s&&s.identity===identity;}});
 
   async function handle(action,player,args){
     if(args.length!==2)return;
     const [requestId,id]=args;
     if(typeof requestId!=='string'||!/^[a-zA-Z0-9_.:-]{1,64}$/.test(requestId)||!vehicleId(id,action==='list'))return;
-    if(!atKiosk(player,bay))return;
-    const c=getContext(player);
-    if(!c)return;
+    const scope=capture(player);if(!kioskScope(player,scope))return;
     const time=now(),previous=requests.get(player);
     if(previous&&(previous.active||time-previous.time<INTERVAL))return;
-    const session={active:true,time};
-    const claim={owner:c.owner,characterId:c.characterId,id,session};
+    const session={active:true,time,scope,revoked:false};
+    const claim={owner:scope.owner,characterId:scope.characterId,id,session};
     requests.set(player,session);
     actors.set(session,player);
     let code='unavailable',snapshot={status:'unavailable'};
     try{
       const db=await connection();
-      if(!resolvePlayer(claim)||!atKiosk(player,bay))return;
+      if(!resolvePlayer(claim)||!atKiosk(player,bay)||!resolvePlayer(claim))return;
       if(action==='list'){
         const result=await listOwned(db,claim.owner,claim.characterId,id);
         if(result)snapshot={status:'ready',vehicles:result.vehicles.map(v=>({
@@ -75,23 +104,22 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
     finally{
       if(resolvePlayer(claim)){
         session.active=false;
-        if(atKiosk(player,bay))try{
-          if(action==='list')player.call(NS+'snapshot',[requestId,JSON.stringify(snapshot)]);
-          else player.call(NS+'result',[requestId,code]);
-        }catch(_err){}
+        const current=()=>!!resolvePlayer(claim)&&atKiosk(player,bay)&&!!resolvePlayer(claim);
+        if(action==='list')send(player,NS+'snapshot',[requestId,JSON.stringify(snapshot)],current);
+        else send(player,NS+'result',[requestId,code],current);
       }else if(requests.get(player)===session)requests.delete(player);
       actors.delete(session);
     }
   }
 
   function showPoint(player){
-    try{player.call(NS+'point',[JSON.stringify({...bay.kiosk,dimension:bay.dimension})]);}catch(_err){}
+    const scope=capture(player);if(scope)send(player,NS+'point',[JSON.stringify({...bay.kiosk,dimension:bay.dimension})],()=>matches(player,scope));
   }
   mp.events.add(NS+'requestOpen',(p,...args)=>{
-    if(args.length||!getContext(p)||!atKiosk(p,bay))return;
+    if(args.length)return;const scope=capture(p);if(!kioskScope(p,scope))return;
     const time=now(),previous=opens.get(p);
     if(previous!==undefined&&time-previous<INTERVAL)return;
-    opens.set(p,time);try{p.call(NS+'open',[]);}catch(_err){}
+    opens.set(p,time);send(p,NS+'open',[],()=>kioskScope(p,scope));
   });
   mp.events.add(NS+'list',(p,...args)=>handle('list',p,args));
   mp.events.add(NS+'spawn',(p,...args)=>handle('spawn',p,args));
@@ -115,9 +143,9 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
   // and actual existing ownership again; no arbitrary registry ID projection.
   async function readOwnedRegistryState(player,identity,id){
     if(!player||typeof player!=='object'||!identity||typeof identity!=='object'||!vehicleId(id)||/\s/.test(id))return null;
-    const owner=identity.owner,characterId=identity.characterId,ready=initialization;
-    function current(){try{const c=getContext(player);return !retired.has(player)&&typeof getIdentity==='function'&&getIdentity(player)===identity&&
-      identity.owner===owner&&identity.characterId===characterId&&c&&c.owner===owner&&c.characterId===characterId&&initialization===ready;}catch(_){return false;}}
+    const scope=capture(player);if(!scope||scope.identity!==identity)return null;
+    const {owner,characterId}=scope,ready=initialization;let revoked=false;
+    function current(){if(revoked)return false;if(!matches(player,scope)||initialization!==ready){revoked=true;return false;}return true;}
     try{
       if(!ready||!current())return null;
       const db=await ready;if(!current())return null;
@@ -132,8 +160,8 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
   async function ownedLocationRead(player,identity,id,expectedModel,apply){
     if(nativeLocationAccepted!==true||typeof (apply?adapter.readOwnedStoppedLocation:adapter.readOwnedLocation)!=='function'||typeof locationNow!=='function'||
       !player||typeof player!=='object'||!identity||typeof identity!=='object'||!vehicleId(id)||/\s/.test(id))return null;
-    let owner,characterId,ready;
-    try{owner=identity.owner;characterId=identity.characterId;ready=initialization;}catch(_err){return null;}
+    const scope=capture(player);if(!scope||scope.identity!==identity)return null;
+    const {owner,characterId}=scope,ready=initialization;
     if(typeof owner!=='string'||owner.length<1||owner.length>128||typeof characterId!=='string'||!/^[1-9][0-9]{0,9}$/.test(characterId)||
       /\s/.test(characterId)||Number(characterId)>2147483647||!ready)return null;
     let start,dimension,last;
@@ -141,13 +169,14 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
     if(!Number.isSafeInteger(start)||start<0||start>Number.MAX_SAFE_INTEGER-LOCATION_TTL||!Number.isSafeInteger(dimension)||dimension<0)return null;
     const k=JSON.stringify([owner,characterId]);
     if(locationPending.has(player)||locationActors.has(k)||locationActors.size>=MAX_LOCATION_PENDING)return null;
+    let revoked=false;
     function current(){
-      try{const c=getContext(player),t=locationNow();
+      if(revoked)return false;
+      try{const t=locationNow();
         if(!Number.isSafeInteger(t)||t<last||t-start>=LOCATION_TTL||retired.has(player)||initialization!==ready||
-          player.dimension!==dimension||!Number.isFinite(player.health)||player.health<=0||typeof getIdentity!=='function'||getIdentity(player)!==identity||
-          identity.owner!==owner||identity.characterId!==characterId||!c||c.owner!==owner||c.characterId!==characterId)return false;
+          player.dimension!==dimension||!Number.isFinite(player.health)||player.health<=0||!matches(player,scope)){revoked=true;return false;}
         last=t;return true;
-      }catch(_err){return false;}
+      }catch(_err){revoked=true;return false;}
     }
     locationPending.add(player);locationActors.add(k);
     try{
