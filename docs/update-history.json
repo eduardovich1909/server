@@ -4,6 +4,58 @@
   "locale": "ru-RU",
   "releases": [
     {
+      "pr": 174,
+      "mainSha": "b6a482fc3de7663a5d3b8988e5b491132bd35180",
+      "prSha": "6d35208953563c006593d6bcd18f7f9a294c1d70",
+      "mergedAt": "2026-12-26T23:50:13Z",
+      "title": "Навигация Garage и восстановление отчёта смены доставки",
+      "changes": [
+        "При возврате из карточки Garage сохраняется прокрутка того же подтверждённого списка; обновление и смена контекста сбрасывают позицию.",
+        "Внутренняя рамка фокуса карточки автомобиля больше не обрезается. 216 снимков Chromium четырёх разрешений прошли проверки.",
+        "В закрытой полной профессии REGAL DELIVERY повторное обращение к диспетчеру после потерянного ответа читает точный сохранённый отчёт исходной смены без повторного завершения, выплаты или возврата транспорта; старый игровой контекст не получает отчёт."
+      ],
+      "development": {
+        "status": "merged",
+        "pullRequest": {
+          "sha": "6d35208953563c006593d6bcd18f7f9a294c1d70",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52026292587",
+            "browser": "52026292579"
+          }
+        },
+        "push": {
+          "sha": "b6a482fc3de7663a5d3b8988e5b491132bd35180",
+          "status": "passed",
+          "tests": null,
+          "browser": "passed",
+          "runs": {
+            "standard": "52027396269",
+            "browser": "52027396258"
+          }
+        },
+        "localTests": {
+          "passed": 1291,
+          "skipped": 24,
+          "failed": 0
+        }
+      },
+      "installation": {
+        "status": "prefix-verified",
+        "evidence": {
+          "prefix": "b6a482fc3d",
+          "observedAt": "2026-12-27T00:00:12Z",
+          "kind": "version-prefix-readback"
+        }
+      },
+      "gta": {
+        "status": "pending",
+        "evidence": null
+      }
+    },
+    {
       "pr": 173,
       "mainSha": "81fe4df3a60a0449044a3cfcdbdf50dae1bd7efa",
       "prSha": "0fe542d26533dc6cc954514f9c56ef3524653cf3",
@@ -51,8 +103,14 @@
         }
       },
       "gta": {
-        "status": "pending",
-        "evidence": null
+        "status": "partial",
+        "evidence": {
+          "prefix": "81fe4df3a6",
+          "observedAt": "2026-12-26T23:45:36Z",
+          "kind": "native-gta-prefix",
+          "installationObservedAt": "2026-12-26T23:30:48Z",
+          "summary": "Изолированный сценарий на точной сборке QA: 18 из 18, три нативные серверные проверки. Непосредственно видны жажда и рюкзак; спидометр подтверждён автоматическим игровым тестом, отдельный снимок отсутствует. Это не приёмка всех систем и не полное подтверждение основной установки."
+        }
       }
     },
     {

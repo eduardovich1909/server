@@ -7,6 +7,7 @@ const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
 const {readWorld}=require('../hud-telemetry');
 const {createSettingsBinding}=require('./settings-binding');
+const {createBrightnessPreference}=require('./settings-contract');
 const {createQaSettingsInput}=require('./settings-qa-input');
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAccepted=false,nativeConfirm,now=Date.now}={}){
@@ -35,7 +36,19 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  }
  owner=createPhoneClientOwner(mp,{clientUiAccepted:true,settingsAccepted:qaInput(),focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
-   const ok=owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});if(ok)refreshWorld(a);return ok;},
+   if(!owner.deliver(lease,b,UI+'bind',a.g))return false;
+   // Apply a freshly observed device-local preference on a new accepted
+   // QA handset. No writes, no durable save claim, no ordinary profile read.
+   let lock={kind:'lock'};
+   if(a.qaSettings){
+    const current=()=>valid(a)&&a.qaSettings&&qaInput()&&owner.isReady(lease,b)&&active===a;
+    try{
+     const observed=createBrightnessPreference(mp.storage,current).read();
+     if(observed.status==='known'&&current())lock={kind:'lock',appearanceBrightness:observed.brightness};
+    }catch(_){}
+   }
+   if(active!==a)return false;
+   const ok=show(a,lock);if(ok)refreshWorld(a);return ok;},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
   forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active.settings?.dispose();active=null;inputEpoch++;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });

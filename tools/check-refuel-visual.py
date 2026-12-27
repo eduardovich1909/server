@@ -33,8 +33,14 @@ with sync_playwright() as pw:
             assert box and all(abs(box[k]-v)<1.5 for k,v in zip(["x","y","width","height"],[w/2-612*scale,h/2-height/2*scale,1224*scale,height*scale])),(name,w,h,box)
             p.evaluate("document.fonts.ready");p.screenshot(path=str(OUT/f"{name}-{w}x{h}.png"))
         draw(dict(kind="opening"));shot("01-check")
+        assert p.get_by_role("group",name="Уровень топлива неизвестен",exact=True).count()==1
+        assert p.get_by_role("button",name="Regular, доступность неизвестна, цена не подтверждена",exact=True).is_disabled()
         draw(dict(kind="ready",snapshot=S));shot("initial");assert p.locator("#quantity").is_hidden();assert p.locator(".fuel").count()==5
         assert p.locator(".fuel .sub").first.inner_text()=="Рекомендуется"
+        assert p.get_by_role("button",name="Regular, доступно, рекомендуется, $21 за литр",exact=True).is_enabled()
+        assert p.get_by_role("button",name="Plus, доступно, цена не подтверждена",exact=True).is_disabled()
+        assert p.get_by_role("button",name="Electro, недоступно, цена не подтверждена",exact=True).is_disabled()
+        assert p.get_by_role("group",name="Уровень топлива: 0.5 л из 5 л",exact=True).count()==1
         assert p.locator(".fuel .sub").nth(1).inner_text()=="Бензин"
         assert p.locator(".station-logo").get_attribute("aria-label")=="Логотип АЗС не подтверждён"
         assert p.locator(".logo-slot").get_attribute("aria-label")=="Логотип марки не подтверждён"
@@ -45,6 +51,8 @@ with sync_playwright() as pw:
         assert p.locator(".fuel:disabled").count()==5 and p.locator("#quantity").is_hidden();shot("policy-mismatch")
         draw(dict(kind="ready",snapshot=S))
         p.locator(".fuel").first.click();assert p.locator("#full").is_disabled();assert p.locator("#range").get_attribute("max")=="4000"
+        assert p.get_by_role("button",name="Литры",pressed=True).count()==1
+        assert p.get_by_role("button",name="Сумма",pressed=False).count()==1
         rng=p.locator("#range");rng.focus();rng.press("Home");assert rng.input_value()=="1000"
         rng.press("ArrowRight");assert rng.input_value()=="2000"
         assert abs(float(rng.evaluate("e=>getComputedStyle(e).getPropertyValue('--range-fill')").rstrip("%"))-100/3)<1e-6
@@ -76,8 +84,13 @@ with sync_playwright() as pw:
         draw(dict(kind="settled",snapshot=S,quote=Q,receipt=R));assert p.locator("#amount-label").inner_text()=="Заправлено" and p.locator("#amount").inner_text()=="2 л";assert p.locator("#min").inner_text()=="—" and p.locator("#max").inner_text()=="—";shot("09-paid",True)
         draw(dict(kind="ready",snapshot=fixture(5000,"100",0)));p.locator(".fuel").first.click();shot("10-full",True);assert p.locator("#primary").is_disabled() and p.locator("#primary").inner_text()=="Бак заполнен"
         draw(dict(kind="unavailable"));shot("11-unavailable")
+        assert p.get_by_role("group",name="Уровень топлива неизвестен",exact=True).count()==1
+        assert p.get_by_role("button",name="Regular, доступность неизвестна, цена не подтверждена",exact=True).is_disabled()
         draw(dict(kind="ready",snapshot=S));assert p.locator(".fuel").last.is_disabled();shot("12-electro")
-        p.locator(".fuel").first.click();p.locator("#sum").click();p.locator("#range").fill("2000");draw(dict(kind="quoted",snapshot=S,quote=Q));assert p.locator("#amount").inner_text()=="$42";shot("13-sum",True)
+        p.locator(".fuel").first.click();p.locator("#sum").click()
+        assert p.get_by_role("button",name="Литры",pressed=False).count()==1
+        assert p.get_by_role("button",name="Сумма",pressed=True).count()==1
+        p.locator("#range").fill("2000");draw(dict(kind="quoted",snapshot=S,quote=Q));assert p.locator("#amount").inner_text()=="$42";shot("13-sum",True)
         # Reconnect is a historical read, with no current station/vehicle/tank/bounds.
         original={**Q,"remainingMs":0}
         draw(dict(kind="unknown",snapshot=None,quote=original))

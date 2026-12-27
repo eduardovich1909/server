@@ -220,6 +220,12 @@ test('closed QA Settings proof and native explicit confirmation gate device-loca
  armed.confirm();assert.equal(flushes,1);assert.equal(storage.data.regalPhoneAppearanceV1.brightness,75);armed.confirm();assert.equal(flushes,1);
  now+=1000;action(g,2,'settingsHint',id,3,80);assert.equal(armed.request.brightness,80);const old=armed.confirm;
  action(g,2,'settingsClose',id);old();assert.equal(flushes,1);assert.equal(remote.length,1);
+ action(g,2,'close');locked=false;now+=1000;keys.get(0x26)();const nextGen='b'.repeat(32);
+ events.get(NS+'opened')(remote.at(-1)[1],nextGen,'qa-settings-v1');events.get('browserDomReady')(browser);
+ assert.deepEqual(screen(),{kind:'lock',seq:1,appearanceBrightness:75},'fresh accepted lock uses existing readback without entering Settings');
+ assert.equal(flushes,1);assert.equal(remote.length,2);
+ action(nextGen,1,'close');locked=false;now+=1000;keys.get(0x26)();events.get(NS+'opened')(remote.at(-1)[1],'c'.repeat(32));events.get('browserDomReady')(browser);
+ assert.deepEqual(screen(),{kind:'lock',seq:1});assert.equal(flushes,1);
 });
 
 test('QA capability is emitted only for explicitly accepted dedicated allowlisted QA session',()=>{

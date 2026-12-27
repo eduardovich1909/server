@@ -3063,6 +3063,7 @@ const {createPhoneClientOwner,isLocalPlayerAlive}=require('./native-client');
 const {parse,token}=require('./state-wire');
 const {readWorld}=require('../hud-telemetry');
 const {createSettingsBinding}=require('./settings-binding');
+const {createBrightnessPreference}=require('./settings-contract');
 const {createQaSettingsInput}=require('./settings-qa-input');
 const NS='regal:phonePreview:',UI='regal:phoneUI:',LIFE=60000,WAIT=8000;
 module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAccepted=false,nativeConfirm,now=Date.now}={}){
@@ -3091,7 +3092,19 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
  }
  owner=createPhoneClientOwner(mp,{clientUiAccepted:true,settingsAccepted:qaInput(),focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>active?.selection,canUsePhone:()=>valid(active),now,
   onReady:(lease,b)=>{const a=active;if(!a||a.opened?.lease!==lease||a.opened.endpoint!==b)return false;
-   const ok=owner.deliver(lease,b,UI+'bind',a.g)&&show(a,{kind:'lock'});if(ok)refreshWorld(a);return ok;},
+   if(!owner.deliver(lease,b,UI+'bind',a.g))return false;
+   // Apply a freshly observed device-local preference on a new accepted
+   // QA handset. No writes, no durable save claim, no ordinary profile read.
+   let lock={kind:'lock'};
+   if(a.qaSettings){
+    const current=()=>valid(a)&&a.qaSettings&&qaInput()&&owner.isReady(lease,b)&&active===a;
+    try{
+     const observed=createBrightnessPreference(mp.storage,current).read();
+     if(observed.status==='known'&&current())lock={kind:'lock',appearanceBrightness:observed.brightness};
+    }catch(_){}
+   }
+   if(active!==a)return false;
+   const ok=show(a,lock);if(ok)refreshWorld(a);return ok;},
   // Untrusted global CEF cannot invoke this provenance-bearing callback.
   forwardCommand:()=>false,onRetire:(lease,b,reason)=>{const a=active;if(a?.opened?.lease===lease&&a.opened.endpoint===b){active.settings?.dispose();active=null;inputEpoch++;if(reason)report(reason);}else if(a&&!a.opened&&reason)a.openFailure=reason;}
  });
@@ -3369,7 +3382,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,settingsAccepted=false,focu
         a.generation=args[0];
       }else if(event===NS+'state'){
         if(args.length!==2||!a.generation||args[0]!==a.generation)return false;
-        const s=parse(args[1]);if(!s)throw Error('Invalid CEF state');
+        const s=parse(args[1]);if(!s||'appearanceBrightness' in s&&settingsAccepted!==true)throw Error('Invalid CEF state');
         if(s.seq<=a.seq)return false;
         if(s.seq!==a.seq+1)throw Error('Missing CEF state');
         a.seq=s.seq;a.kind=s.kind;a.settingsEnabled=s.kind==='home'&&s.settingsEnabled===true;a.settings=null;a.sentSeq=null;
@@ -3437,6 +3450,7 @@ function validDraft(v){
  function parse(raw){if(typeof raw!=='string'||raw.length>160000)return null;try{const s=JSON.parse(raw);if(!s||!validSeq(s.seq)||!['lock','home','weather','calendar','loading','list','detail','error','routePending','routeUnknown',...messageKinds,...contactKinds].includes(s.kind))return null;
    if(s.kind==='list'){if(Object.keys(s).sort().join(',')!=='hasMore,kind,remainingMs,seq,vehicles'||!Array.isArray(s.vehicles)||s.vehicles.length>25||!s.vehicles.every(validVehicle)||typeof s.hasMore!=='boolean')return null;}
    else if(s.kind==='detail'||['routePending','routeUnknown'].includes(s.kind)){if(Object.keys(s).sort().join(',')!=='kind,remainingMs,seq,vehicle'||!(validVehicle(s.vehicle)||s.kind!=='detail'&&s.vehicle===null))return null;}
+   else if(s.kind==='lock'&&'appearanceBrightness' in s){if(!exact(s,'appearanceBrightness,kind,seq')||s.seq!==1||!Number.isInteger(s.appearanceBrightness)||s.appearanceBrightness<50||s.appearanceBrightness>100)return null;}
    else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[]),...(s.calendarEnabled===true?['calendarEnabled']:[]),...(s.settingsEnabled===true?['settingsEnabled']:[])].sort().join(',')))return null;}
    else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
      if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
