@@ -93,7 +93,12 @@ function createTypedStationSession(config){
       s.quoteId=null;quotes.close(p);
       if(intents){const gate=await intents.pending(s,()=>current(p,s));if(gate.code!=='clear')return gate;}
       const q=await quotes.issue(p,type,quantityMl);
-      if(q.code==='quoted')s.quoteId=q.quoteId;
+      if(q.code==='quoted'){
+        s.quoteId=q.quoteId;
+        // The nested quote cannot extend the original station lease.
+        // Project the actual last admissible time, not the inner TTL alone.
+        return {...q,expiresAt:Math.min(q.expiresAt,s.deadline)};
+      }
       return q;
     });
   }

@@ -411,3 +411,23 @@ test('active preview loopback drives real CEF Weather Calendar Garage controls, 
  assert.ok(remotes.every(([n])=>n===P+'open'||n===P+'read'));
  assert.equal((await db.query('SELECT count(*)::int AS n FROM regal_owned_vehicles')).rows[0].n,27);
 });
+
+test('accepted fresh lock brightness is display-only across the handset; ordinary, malformed and stale frames cannot apply it',()=>{
+ const {parse}=require('../client_packages/regal/phone/state-wire');
+ const lock=JSON.stringify({kind:'lock',seq:1,appearanceBrightness:75});
+ for(const v of [49,101,'75',null,75.5])assert.equal(parse(JSON.stringify({kind:'lock',seq:1,appearanceBrightness:v})),null);
+ assert.equal(parse(JSON.stringify({kind:'lock',seq:2,appearanceBrightness:75})),null);
+ const off=fixture(),ordinary=off.make(),o=ordinary.open();
+ ordinary.browserDomReady(o.endpoint);ordinary.deliver(o.lease,o.endpoint,NS+'bind',G);
+ assert.equal(ordinary.deliver(o.lease,o.endpoint,NS+'state',G,lock),false);
+ const f=fixture(),ui=f.make({settingsAccepted:true}),a=ui.open(),cef=cefFixture();
+ ui.browserDomReady(a.endpoint);a.endpoint.call=(...args)=>cef.call(...args);
+ ui.deliver(a.lease,a.endpoint,NS+'bind',G);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,lock),true);
+ assert.equal(cef.filter('screen'),'brightness(0.75)');assert.equal(cef.filter('phone'),undefined);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"home","seq":2,"weatherEnabled":true}'),true);
+ assert.equal(ui.deliver(a.lease,a.endpoint,NS+'state',G,'{"kind":"weather","seq":3}'),true);
+ cef.call(NS+'state','b'.repeat(32),'{"kind":"lock","seq":1,"appearanceBrightness":50}');
+ assert.equal(cef.filter('screen'),'brightness(0.75)');
+ ui.close(a.lease,a.endpoint);assert.equal(cef.filter('screen'),'');assert.equal(cef.visible(),false);
+});

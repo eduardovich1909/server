@@ -163,3 +163,36 @@ test('fresh opted-in refuel bridge presents original lost COMMIT only; explicit 
   assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);
   assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,1);
 });
+
+test('actual late station quote countdown cannot outlive its original lease; valid early payment and reconnect stay exact',async t=>{
+ const {createRefuelBridge}=require('../client_packages/regal/refuel/bridge');
+ const f=await fixture(t,{durableIntents:true}),frames=[];let now=100;
+ const at=n=>{now=n;f.time(n);};
+ const bridge=createRefuelBridge({station:f.station,player:f.p,identity:()=>f.identity,now:()=>now,emit:s=>frames.push(s),durableRecovery:true});
+ assert.equal(await bridge.open(),true);assert.equal(frames.at(-1).snapshot.balance,'100');
+ at(25100);assert.equal(await bridge.command('quote','Regular',1000),true);
+ const issued=frames.at(-1).quote;assert.equal(issued.remainingMs,5000,'displayed quote must not exceed the original station lease');
+ assert.equal(issued.expectedCost,'21');
+ at(30100);assert.equal(await bridge.command('pay',issued.revision),false);
+ assert.equal(frames.at(-1).kind,'expired');
+ assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');
+ assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,500);
+ assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuel_intents')).rows[0].n,0);
+ bridge.close();at(30200);assert.equal(await bridge.open(),true);
+ at(55200);assert.equal(await bridge.command('quote','Regular',1000),true);
+ const live=frames.at(-1).quote;assert.equal(live.remainingMs,5000);
+ at(60199);assert.equal(await bridge.command('pay',live.revision),true);
+ assert.equal(frames.at(-1).kind,'settled');assert.equal(frames.at(-1).receipt.cost,'21');
+ assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');
+ assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);
+ assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,1);
+ bridge.close();at(60200);
+ const reconnect=createRefuelBridge({station:createTypedStationSession(f.config),player:f.p,identity:()=>f.identity,now:()=>now,emit:s=>frames.push(s),durableRecovery:true});
+ assert.equal(await reconnect.open(),true);assert.equal(frames.at(-1).kind,'unknown');
+ assert.equal(await reconnect.command('recover',frames.at(-1).quote.revision),true);
+ assert.equal(frames.at(-1).historical,true);assert.equal(frames.at(-1).snapshot,null);
+ assert.equal(frames.at(-1).receipt.balanceAfter,'79');
+ assert.equal(await reconnect.command('refresh'),true);assert.equal(frames.at(-1).kind,'ready');
+ assert.equal(frames.at(-1).snapshot.balance,'79');assert.equal(frames.at(-1).snapshot.tank.remainingMl,1500);
+ assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,1);
+});

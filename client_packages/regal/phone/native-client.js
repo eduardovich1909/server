@@ -123,7 +123,7 @@ function createPhoneClientOwner(mp,{clientUiAccepted,settingsAccepted=false,focu
         a.generation=args[0];
       }else if(event===NS+'state'){
         if(args.length!==2||!a.generation||args[0]!==a.generation)return false;
-        const s=parse(args[1]);if(!s)throw Error('Invalid CEF state');
+        const s=parse(args[1]);if(!s||'appearanceBrightness' in s&&settingsAccepted!==true)throw Error('Invalid CEF state');
         if(s.seq<=a.seq)return false;
         if(s.seq!==a.seq+1)throw Error('Missing CEF state');
         a.seq=s.seq;a.kind=s.kind;a.settingsEnabled=s.kind==='home'&&s.settingsEnabled===true;a.settings=null;a.sentSeq=null;
