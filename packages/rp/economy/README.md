@@ -257,7 +257,7 @@ transfer/deposit/withdraw SVGs (Figma asset IDs 2431d627843e38ea,
 font. Transparent body, exact panel geometry, proportional stage scaling.
 Private `createFleecaPresentation(actualNativeHost)` reads the scoped bank
 snapshot, provides bounded one-shot opaque history selection tokens, re-reads
-the exact historical outgoing row under current native authority, and exposes
+the exact previously observed historical outgoing row by its private key under the same current owned account and native read lease (independent of later entries in the first page), and exposes
 no operation key, fee authority, or payment action. Historical receipts do
 not show a current balance. Missing/stale evidence cannot become a receipt.
 The CEF accepts only non-payable state, generation/revision-bound, and can

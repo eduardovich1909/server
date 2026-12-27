@@ -337,3 +337,25 @@ test('A2 simultaneous cash and transfer pending choices remain distinct, scoped 
   assert.equal((await b.readAccount(f.c,f.a)).balance,'20');
   assert.ok(!JSON.stringify(events).includes(cash.operationKey));assert.ok(!JSON.stringify(events).includes(transfer.operationKey));
 });
+
+test('A2 exact observed receipt survives later incoming transfers displacing it from first page',async t=>{
+ const {createFleecaUiBinding}=require('../packages/rp/economy/fleeca-ui-binding');
+ const f=await fixture(t),h=f.make(),policy=f.config.getPolicy();
+ await b.prepareTransfers(f.c);await applyCash(f.c,{...f.z,operationKey:'fixture:cash:bob',source:'fixture:credit',delta:'100'});
+ for(const p of [f.a,f.z]){
+  await b.openWithCard(f.c,policy,{...p,branchId:'fixture-branch',operationKey:'bank:open:'+p.owner,...b.quoteOpening(policy,'standard')});
+  await b.moveCash(f.c,{...p,operationKey:'bank:cash:'+p.owner,kind:'deposit',amount:'50'});
+ }
+ const key='bank:transfer:original-observed';
+ assert.equal((await b.transfer(f.c,{...f.a,operationKey:key,recipientCharacterId:f.z.characterId,recipientAccountNumber:'2',amount:'10',fee:'2'})).code,'applied');
+ const focus={},events=[],ui=createFleecaUiBinding({host:h,player:f.p,siteId:'fixture-branch',focusLease:focus,getFocusLease:()=>focus,emit:(...a)=>events.push(a),uiAccepted:true});
+ const g=ui.open();assert.ok(g);assert.equal(await ui.ready(g),true);
+ const choices=ui.history();assert.equal(choices.length,1);assert.ok(!JSON.stringify(choices).includes(key));
+ for(let i=0;i<25;i++)assert.equal((await b.transfer(f.c,{...f.z,operationKey:'bank:transfer:later-'+i,recipientCharacterId:f.a.characterId,recipientAccountNumber:'1',amount:'1',fee:'0'})).code,'applied');
+ assert.equal(await ui.selectReceipt(g,choices[0].token),true);
+ const view=JSON.parse(events.at(-1)[2]);
+ assert.equal(view.kind,'receipt');assert.equal(view.amount,'10');assert.equal(view.fee,'2');assert.equal(view.balance,null);assert.equal(view.payable,false);
+ assert.equal(await ui.selectReceipt(g,choices[0].token),false);
+ assert.equal((await b.readAccount(f.c,f.a)).balance,'63');
+ assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_bank_transfers')).rows[0].n,26);
+});

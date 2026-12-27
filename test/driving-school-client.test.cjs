@@ -40,3 +40,30 @@ test('method-only live native route; dead and missing native proof remove exact 
  f.local.isDead=()=>true;f.sample();assert.equal(f.blips[0].destroyed,true);
  f.local.isDead=undefined;f.event('ready',next,2);f.sample();assert.equal(f.blips.length,1);
 });
+
+test('death or respawn clears the live school route immediately and ignores delayed ready for the retired attempt',()=>{
+ for(const name of ['playerDeath','playerSpawn']){
+  const f=fixture();f.select();f.event('ready');f.sample();
+  assert.equal(f.blips[0].route,true);
+  f.events.get(name)?.({health:0});assert.equal(f.blips[0].destroyed,false,'foreign lifecycle does not own route');
+  // A fast death/respawn can retain live-looking health between render ticks.
+  f.events.get(name)?.(f.local);assert.equal(f.blips[0].destroyed,true);
+  f.event('ready',token,2);f.sample();assert.equal(f.blips.length,1);
+  f.event('clear',token,3);f.sample();
+  f.event('ready',next,4);f.sample();assert.equal(f.blips.length,2);assert.equal(f.blips[1].route,true);
+ }
+});
+
+test('clear arriving before the first ready fences delayed route, but a foreign clear cannot retire a current attempt',()=>{
+ const f=fixture();f.select();
+ f.events.get('playerSpawn')(f.local);
+ f.event('clear',token,2);f.event('ready',token,1);f.sample();
+ assert.equal(f.blips.length,0,'server cleared an unseen attempt before its old ready arrived');
+ f.event('ready',token,3);f.sample();assert.equal(f.blips.length,0,'retired attempt cannot revive through delayed heartbeat');
+ f.event('ready',next,4);f.sample();assert.equal(f.blips.length,1);
+ f.event('clear',token,5);f.sample();assert.equal(f.blips[0].destroyed,false);
+ f.event('active',next,6,{...point,x:33});f.sample();assert.equal(f.blips[1].position.x,33);
+ f.event('clear',next,7);assert.equal(f.blips[1].destroyed,true);
+ f.events.get('regal:characters:open')();f.select();
+ f.event('ready',token,1);f.sample();assert.equal(f.blips.length,3,'new generation may start fresh sequence');
+});

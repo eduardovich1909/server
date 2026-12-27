@@ -111,6 +111,14 @@ function createNativeFleecaHost(mp,config={}){
       return current(p)===s?read:{code:'unknown'};
     });
   }
+  async function readBankReceipt(p,receiptKey,...extra){
+    if(extra.length||!object(p))return {code:'invalid'};
+    const s=current(p);if(!s||s.mode!=='read')return {code:'denied'};
+    return run(p,s,async()=>{
+      const read=await bank.receipt(p,receiptKey);
+      return current(p)===s?read:{code:'unknown'};
+    });
+  }
   async function issueOpening(p,siteId,tariff,...extra){
     if(extra.length||!object(p)||typeof siteId!=='string'||!['standard','premium','luxury'].includes(tariff))return {code:'invalid'};
     const identity=selected(p);
@@ -294,6 +302,6 @@ function createNativeFleecaHost(mp,config={}){
   function dispose(){if(!active)return;active=false;for(const ui of activePresentations)ui.revoke();for(const [name,fn] of registered)try{events.remove(name,fn);}catch(_){}installed.delete(events);}
   installed.add(events);
   try{for(const [name,fn] of handlers){registered.push([name,fn]);events.add(name,fn);}}catch(err){dispose();throw err;}
-  return Object.freeze({bindPresentation,openBank,pageBank,issueOpening,payOpening,recoverOpening,pendingOpening,invalidateAccess,invalidate,dispose});
+  return Object.freeze({bindPresentation,openBank,pageBank,readBankReceipt,issueOpening,payOpening,recoverOpening,pendingOpening,invalidateAccess,invalidate,dispose});
 }
 module.exports={createNativeFleecaHost};

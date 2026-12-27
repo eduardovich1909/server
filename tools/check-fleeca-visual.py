@@ -75,6 +75,13 @@ with sync_playwright() as pw:
         assert p.locator("#primary").is_enabled() and p.locator("#total").inner_text()=="—"
         unknown_shot(True)
         p.locator("#primary").click()
+        assert p.locator("#primary").evaluate("e=>getComputedStyle(e).color")=="rgb(140, 152, 144)", "Disabled read recovery remains styled enabled"
+        assert p.locator("#primary").inner_text()=="Проверяем результат…"
+        geometry("recovery-wait")
+        p.screenshot(path=str(OUT/f"runtime-recovery-wait-{w}x{h}.png"))
+        before=p.evaluate("sent.length")
+        p.locator("#primary").evaluate("e=>e.click()")
+        assert p.evaluate("sent.length")==before
         assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"recover",5]
         assert p.locator("#primary").is_disabled()
         draw(dict(revision=6,kind="unknown",payable=False,canRecover=False))
@@ -104,6 +111,12 @@ with sync_playwright() as pw:
             p.screenshot(path=str(OUT/f"{label}-{w}x{h}.png"))
             p.locator("#primary").click()
             assert p.evaluate("sent.at(-1)")==[NS+"command",GEN,"refresh",revision]
+            assert p.locator("#primary").is_disabled()
+            assert p.locator("#primary").evaluate("e=>getComputedStyle(e).color")=="rgb(140, 152, 144)"
+            assert p.locator("#primary").inner_text()=="Обновляем данные…"
+            if operation=="deposit":
+                geometry("refresh-wait")
+                p.screenshot(path=str(OUT/f"runtime-refresh-wait-{w}x{h}.png"))
         revision+=1
         draw(dict(revision=revision,kind="receipt",operation="deposit",payable=False,amount="20",fee="1",total="21",account="1"))
         assert p.locator("#primary").is_disabled() and p.locator("#total").inner_text()=="—"
@@ -135,4 +148,4 @@ with sync_playwright() as pw:
         assert not errors,errors
         p.close()
     br.close()
-print("68 Fleeca A2 browser frames (44 design fixtures + 24 actual renderer read states); no live authority")
+print("76 Fleeca A2 browser frames (44 design fixtures + 32 actual renderer read states); no live authority")
