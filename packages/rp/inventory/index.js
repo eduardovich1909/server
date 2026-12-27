@@ -56,6 +56,21 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
     typeof mp?.players?.exists!=='function'||typeof mp.players.at!=='function'))
     throw TypeError('Invalid ground preview profile');
   const sessions = new Map();
+  // Server lifecycle, not the untrusted browser close event, retires a
+  // ground capability. An epoch also covers native callbacks during open.
+  const groundEpochs=new WeakMap(),groundRetired=new WeakSet();
+  function groundEpoch(player){
+    if(!player||typeof player!=='object')return null;
+    if(!groundEpochs.has(player))groundEpochs.set(player,{});
+    return groundEpochs.get(player);
+  }
+  function retireGround(player,quit=false){
+    if(!allowGround||!player||typeof player!=='object')return;
+    groundEpochs.set(player,{});
+    if(quit)groundRetired.add(player);
+    const s=sessions.get(player);
+    if(s?.groundOpen){s.groundRevoked=true;s.groundActorLost=true;}
+  }
   function valid(player) {
     try{const c = getContext(player);
       return c && typeof c.owner === 'string' && c.owner.length > 0 &&
@@ -76,16 +91,39 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
       return (exists||mp.players.exists(id)===true)&&player.id===id&&mp.players.at(id)===player;
     }catch(_){return false;}
   }
+  // Pin the exact numeric native ID, pool wrapper and selected generation.
+  // Recheck the identity after native getters and finish with a local
+  // lifecycle barrier. These observations are bounded, not atomic: native
+  // lifecycle invalidation must be synchronously delivered by the host.
+  function exactGroundScope(player,id,owner,characterId,identity,epoch){
+    if(!epoch||!identity||groundRetired.has(player)||groundEpochs.get(player)!==epoch)return false;
+    try{
+      const reference=()=>Number.isSafeInteger(id)&&id>=0&&player.id===id&&mp.players.at(id)===player&&player.id===id;
+      const member=()=>{
+        if(!reference())return false;
+        let exists=false;try{exists=mp.players.exists(player)===true;}catch(_){}
+        return (exists||mp.players.exists(id)===true)&&reference();
+      };
+      const same=()=>{const c=valid(player);return !!c&&c.owner===owner&&c.characterId===characterId&&identityFor(player,c)===identity;};
+      return same()&&member()&&same()&&member()&&same()&&!groundRetired.has(player)&&groundEpochs.get(player)===epoch;
+    }catch(_){return false;}
+  }
+  function captureCall(player){try{const call=player.call;return typeof call==='function'?call:null;}catch(_){return null;}}
   function previewPermitted(player,c){
     try{return allowGroundPreview===true&&!allowGround&&canGroundPreview(player,c)===true;}catch(_){return false;}
   }
   function open(player) {
+    const epoch=allowGround?groundEpoch(player):null;
     const c=valid(player); if (!c) { onNotSelected(player); return; }
     const owner=c.owner,id=c.characterId,identity=identityFor(player,c);if(typeof getIdentity==='function'&&!identity)return;
     let nativeId;if(allowGroundPreview===true){try{nativeId=player.id;}catch(_){return;}if(!exactPreviewPlayer(player,nativeId))return;}
     const prev=sessions.get(player);
-    if(prev && prev.owner===c.owner && prev.characterId===c.characterId&&prev.identity===identity && (prev.busy || now()-prev.opened < 700)) return;
-    const groundOpen=groundPermitted(player,c),previewOpen=!groundOpen&&previewPermitted(player,c);
+    if(prev && !prev.groundActorLost && prev.owner===c.owner && prev.characterId===c.characterId&&prev.identity===identity && (prev.busy || now()-prev.opened < 700)) return;
+    let groundNativeId,groundOpen=false;
+    if(groundPermitted(player,c)){
+      try{groundNativeId=player.id;groundOpen=exactGroundScope(player,groundNativeId,owner,id,identity,epoch);}catch(_){}
+    }
+    const previewOpen=!groundOpen&&previewPermitted(player,c);
     if(allowGroundPreview===true){const latest=valid(player);if(!latest||latest.owner!==owner||latest.characterId!==id||identityFor(player,latest)!==identity||!exactPreviewPlayer(player,nativeId))return;}
     let drinkScope=null;
     if(allowDrink)try{drinkScope=require('./hydration-session').selectedScope(mp,player,player.id,getIdentity,owner,id);}catch(_){}
@@ -106,8 +144,18 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
       };
     }catch(_){}
     const canMove=moveScope?.()===true;
-    sessions.set(player,{moveScope:canMove?moveScope:null,moveEpoch:0,drinkScope:canDrink?drinkScope:null,drinkEpoch:0,owner:allowGroundPreview===true?owner:c.owner, characterId:allowGroundPreview===true?id:c.characterId,identity,nativeId,groundOpen,groundRevoked:false,previewOpen,previewRevoked:false,opened:now(),lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
-    player.call(NS+'open',groundOpen?[true]:previewOpen?['preview']:[]);
+    const opened=now();
+    let groundCall;
+    if(groundOpen){
+      // Capture the exact native callable before the last scope check. A
+      // property getter can synchronously replace the actor or close.
+      groundCall=captureCall(player);
+      if(!groundCall||!groundPermitted(player,valid(player))||!exactGroundScope(player,groundNativeId,owner,id,identity,epoch)||sessions.get(player)!==prev)return;
+    }
+    if(allowGround&&(groundRetired.has(player)||groundEpochs.get(player)!==epoch))return;
+    sessions.set(player,{moveScope:canMove?moveScope:null,moveEpoch:0,drinkScope:canDrink?drinkScope:null,drinkEpoch:0,owner:groundOpen||allowGroundPreview===true?owner:c.owner, characterId:groundOpen||allowGroundPreview===true?id:c.characterId,identity,nativeId,groundNativeId,groundEpoch:epoch,groundOpen,groundRevoked:false,groundActorLost:false,previewOpen,previewRevoked:false,opened,lastRead:-Infinity,lastMove:-Infinity,lastDrink:-Infinity,lastBag:-Infinity,lastBagWear:-Infinity,lastBagStow:-Infinity,lastBagClaim:-Infinity,lastGround:-Infinity,busy:false});
+    if(groundOpen)Reflect.apply(groundCall,player,[NS+'open',[true]]);
+    else player.call(NS+'open',previewOpen?['preview']:[]);
   }
   mp.events.add(NS+'requestOpen',(p,...args)=>{if(!args.length)open(p);});
   async function handle(action,player,args) {
@@ -149,7 +197,18 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
       }catch(_){}
       moveLost=true;return false;
     };
+    function groundActorCurrent(){
+      if(!s?.groundOpen||s.groundActorLost)return false;
+      if(sessions.get(player)===s&&exactGroundScope(player,s.groundNativeId,s.owner,s.characterId,s.identity,s.groundEpoch)&&sessions.get(player)===s&&!s.groundActorLost)return true;
+      s.groundActorLost=true;s.groundRevoked=true;return false;
+    }
     const current=() => {
+      if(s?.groundOpen){
+        if(!groundActorCurrent())return false;
+        if(moving)return moveCurrent()&&groundActorCurrent();
+        if(drinking)return s.drinkScope?.()===true&&groundActorCurrent();
+        return true;
+      }
       if(moving)return moveCurrent();
       const c=valid(player);
       return sessions.get(player)===s && s && c && c.owner===s.owner && c.characterId===s.characterId&&
@@ -202,7 +261,15 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
         if(!samePoint(previewPoint,previewOrigin()))extra.ground={mode:'preview',status:'unavailable'};
         if(!current())return;
       }
-      player.call(NS+'state',[JSON.stringify({requestId,status,...extra})]);
+      if(s.groundOpen){
+        const call=captureCall(player);
+        if(!call||!current())return;
+        if(extra.ground?.status==='ready'&&!groundCurrent())extra.ground={status:'unavailable'};
+        if(grounding&&extra.outcome&&!groundCurrent())extra.outcome='unknown';
+        const raw=JSON.stringify({requestId,status,...extra});
+        if(!current())return;
+        try{Reflect.apply(call,player,[NS+'state',[raw]]);}catch(_){}
+      }else player.call(NS+'state',[JSON.stringify({requestId,status,...extra})]);
     };
     try {
       const service=await getInventory(); if (!current()) return;
@@ -226,7 +293,12 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
           const health=player.health;
           return Number.isFinite(health) && health>0;
         };
-        const sample=()=>groundCurrent()?require('./world-proximity').interactionOrigin(player):null;
+        const sample=()=>{
+          if(!groundCurrent())return null;
+          const point=require('./world-proximity').interactionOrigin(player);
+          // position/health/vehicle/dimension are native getters too.
+          return groundCurrent()?point:null;
+        };
         let groundLoading;
         const groundService=()=>groundLoading??(groundLoading=Promise.resolve().then(getGround));
         let op;
@@ -301,13 +373,15 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
   if(allowGround){
     for(const action of ['groundDrop','groundPick'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   }
-  if(allowMove||allowGround||allowGroundPreview===true)mp.events.add(NS+'close',(p,...args)=>{if(!args.length)sessions.delete(p);});
+  if(allowMove||allowGround||allowGroundPreview===true)mp.events.add(NS+'close',(p,...args)=>{if(!args.length){retireGround(p);sessions.delete(p);}});
   if(allowGroundPreview===true){
     const retirePreview=p=>{if(sessions.get(p)?.previewOpen)sessions.delete(p);};
     mp.events.add('playerDeath',retirePreview);mp.events.add('playerSpawn',retirePreview);
   }
-  if(allowDrink||allowMove)for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{const s=sessions.get(p);if(s){s.drinkEpoch++;s.moveEpoch++;}});
-  mp.events.add('playerQuit',player=>sessions.delete(player));
+  if(allowDrink||allowMove||allowGround)for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,p=>{
+    retireGround(p);const s=sessions.get(p);if(s&&(allowDrink||allowMove)){s.drinkEpoch++;s.moveEpoch++;}
+  });
+  mp.events.add('playerQuit',player=>{retireGround(player,true);sessions.delete(player);});
   return {
     async readBackpack(owner,id) { return allowBackpack ? (await getInventory()).backpackEquipped(owner,id) : null; },
     async readThirst(owner,id) { return (await getInventory()).thirst(owner,id); },

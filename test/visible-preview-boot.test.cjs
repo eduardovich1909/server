@@ -188,3 +188,28 @@ test('QA preview open is issued only to the exact authenticated selected allowli
   assert.ok(b.connections.length>0&&b.connections.every(x=>x[0]===preview.REGAL_QA_DATABASE_URL&&x[2]===true));
  }
 });
+
+test('released ordinary profile opens own ground transfer while retaining trial courier and phone, without welcome grant',async t=>{
+ const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};await migrate(c);const store=new Store(c);
+ const id=(await store.create('alice','ground-release','Алексей','Северный')).id;
+ const flags=require('../packages/rp/gameplay-flags.json');
+ const ordinary={...env,...Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v?'1':'0'])),REGAL_INVENTORY_ENABLED:'1',REGAL_INVENTORY_MOVE_ENABLED:'1'};
+ const b=boot(ordinary,config,store);b.startClient();
+ const inv='regal:inventory:',ui='regal:inventoryUI:';
+ assert.equal(b.events.has(inv+'groundDrop'),true,'ordinary released manifest must register ground transfers');
+ assert.equal(b.events.has(inv+'groundPick'),true);
+ assert.equal(b.events.get('regal:jobs:request')?.length,1,'trial courier remains installed');
+ assert.equal(b.events.has(NS+'open'),true,'phone preview remains installed');
+ assert.equal(flags.REGAL_WELCOME_SUPPLY_ENABLED,false,'cancelled arrival grant stays off');
+ await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture','fixture-pass-123');b.emit('regal:ui:ready');await b.drain();await b.fire('regal:characters:select','select',id);b.emit('render');await b.drain();
+ b.advance(1000);b.keys.get(0x49)();await b.drain();const view=b.browsers.find(x=>x.url.includes('/inventory/'));assert.ok(view,'generated client opens inventory');b.emit(ui+'ready');await b.drain();
+ const state=()=>JSON.parse(b.output.filter(x=>x[0]===inv+'state').at(-1)[1]);
+ assert.equal(state().ground.status,'ready');assert.deepEqual(state().ground.items,[]);
+ await b.fire(inv+'claimBag','released-bag');assert.equal(state().outcome,'granted');
+ const bag=state().items.find(x=>x.item==='field_backpack');assert.ok(bag);
+ await b.fire(inv+'groundDrop','released-drop',state().version,bag.slot);assert.equal(state().outcome,'dropped');assert.equal(state().items.length,0);const [row]=state().ground.items;assert.equal(row.item,'field_backpack');
+ await new Promise(r=>setTimeout(r,310));await b.fire(inv+'groundPick','released-pick',state().version,bag.slot,row.dropId);assert.equal(state().outcome,'picked');assert.deepEqual(state().ground.items,[]);assert.equal(state().items.find(x=>x.item==='field_backpack').quantity,1);
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_receipts')).rows[0].n,2);
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_items')).rows[0].n,0);
+ b.emit(ui+'close');b.emit('render');assert.equal(view.destroyed,true);assert.equal(b.cursor.visible,false);
+});

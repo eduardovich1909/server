@@ -90,3 +90,23 @@ test('ground mutation revocation during SQL writes rolls back both stores, versi
   }
   live=point;assert.equal((await transfer(c,owner,a.id,pick,sample)).code,'picked');assert.equal((await snapshot(c,owner,a.id)).items[0].quantity,2);
 });
+
+test('ground delegates a synchronous final scope check to the transaction adapter immediately before COMMIT',async t=>{
+  const {PGlite}=require('@electric-sql/pglite'),{Store,migrate}=require('../packages/rp/characters/store'),{snapshot}=require('../packages/rp/inventory/move');
+  const db=new PGlite();t.after(()=>db.close());const c={query:(...args)=>db.query(...args),tx:f=>db.transaction(f)};
+  await migrate(c);await prepareGround(c);const owner='ground-precommit',id=(await new Store(c).create(owner,'guard','Ivan','Precommit')).id;
+  await c.query("INSERT INTO regal_inventory_slots(character_id,slot,item_key,quantity) VALUES ($1,1,'water',2)",[id]);
+  const version=(await snapshot(c,owner,id)).version;let live=point;
+  const wrapped={...c,tx:(f,beforeCommit)=>db.transaction(async tx=>{
+    const result=await f(tx);
+    live=null; // revocation after the domain callback finished, before COMMIT
+    beforeCommit?.();
+    return result;
+  })};
+  const result=await transfer(wrapped,owner,id,{version,req:'precommit-drop',action:'drop',slot:1},()=>live);
+  assert.equal(result.code,'unavailable');
+  assert.equal((await snapshot(c,owner,id)).version,version);
+  assert.equal((await snapshot(c,owner,id)).items[0].quantity,2);
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_items')).rows[0].n,0);
+  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_receipts')).rows[0].n,0);
+});

@@ -53,10 +53,14 @@ test('closing before first state or after a failed ground snapshot cannot revive
   }finally{x.close();}
 });
 test('ground capability is announced only on the enabled server, before the first read',()=>{
-  const events={},calls=[],p={call:(...v)=>calls.push(v)},mp={events:{add:(k,f)=>events[k]=f,addCommand(){}}};
-  install(mp,{getContext:()=>({owner:'me',characterId:'1'}),allowGround:true});
+  const events={},calls=[],p={id:1,call:(...v)=>calls.push(v)},identity=Object.freeze({owner:'me',characterId:'1'});
+  const mp={players:{at:id=>id===1?p:null,exists:v=>v===p},events:{add:(k,f)=>events[k]=f,addCommand(){}}};
+  install(mp,{getContext:()=>identity,getIdentity:()=>identity,allowGround:true});
   events[ns+'requestOpen'](p);
   assert.deepEqual(calls,[[ns+'open',[true]]]);
+  const missing={};install({events:{add:(k,f)=>missing[k]=f}},{getContext:()=>identity,getIdentity:()=>identity,allowGround:true});
+  missing[ns+'requestOpen'](p);
+  assert.deepEqual(calls.at(-1),[ns+'open',[]],'missing native membership cannot offer ground');
 });
 
 test('a fast follow-up ground action waits and closes without sending a stale intent',async()=>{
