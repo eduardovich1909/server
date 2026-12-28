@@ -942,7 +942,7 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
     if(d?.status!=='ready'||!Array.isArray(d.jobs)||d.jobs.length>2)return;
     const known=new Set();
     for(const entry of d.jobs){if(!entry||!['courier','trial-courier','construction'].includes(entry.id)||known.has(entry.id)||!validPoint(entry.id==='trial-courier'?entry.pickup:entry.office)||entry.id==='construction'&&typeof entry.uniform!=='boolean')return;known.add(entry.id);}
-    if(known.has('trial-courier')&&(known.size!==1||d.embeddedMap===true||d.schools?.length))return;
+    if(known.has('trial-courier')&&(known.size!==1||d.roadLayer!==undefined||d.schools?.length))return;
     const entries=parseSchools(d.schools??[]);if(!entries)return;
     trial=known.has('trial-courier');const p=trial?d.jobs.find(e=>e.id==='trial-courier').pickup:d.jobs.find(e=>e.id==='courier')?.office,b=d.jobs.find(e=>e.id==='construction');office=p&&p.dimension===mp.players.local.dimension?point(p):null;construction=b&&b.office.dimension===mp.players.local.dimension?{office:point(b.office),uniform:b.uniform}:null;schools=entries;locations=entries;if(!office&&!construction&&!schools.length)return;
     embeddedMap=d.embeddedMap===true;roadLayer=embeddedMap&&d.roadLayer&&typeof d.roadLayer==='object'?d.roadLayer:null;mode='directory';openBrowser();
@@ -957,9 +957,9 @@ module.exports=function installJobs(mp,focusMenu=()=>{},isMenuOpen=()=>false,now
   mp.events.add(ui+'ready',()=>{
     if(!browser||ready||!office&&!construction&&!schools.length)return;ready=true;if(loadTimer!==null)timing.clear(loadTimer);loadTimer=null;
     const snapshot={status:'ready',job:office?(trial?'trial-courier':'courier'):null,...(construction?{construction:{uniform:construction.uniform}}:{}),nativeMap:mode==='directory'&&nativeAvailable()&&(!trial||trialAllowed()),...(trial?{trialRouteEnabled:trialAllowed()}:{}),...(schools.length?{schools:schools.map(e=>({category:e.category,...(mode==='exam'?{licensed:e.licensed}:{})}))}:{}),...(mode==='exam'?{mode:'exam'}:{})};
-    if(mode==='directory'&&embeddedMap){
+    if(mode==='directory'&&embeddedMap&&(!trial||trialAllowed())){
       if(roadLayer)snapshot.roadLayer=roadLayer;
-      snapshot.mapPoints=[...(office?[{id:'courier',label:'Курьер',...office}]:[]),...(construction?[{id:'construction',label:'Стройплощадка',...construction.office}]:[]),...schools.map(e=>({id:'school:'+e.category,label:'Автошкола '+e.category,...e.office}))];
+      snapshot.mapPoints=[...(office?[{id:'courier',label:trial?'Выдача посылки':'Курьер',...office}]:[]),...(construction?[{id:'construction',label:'Стройплощадка',...construction.office}]:[]),...schools.map(e=>({id:'school:'+e.category,label:'Автошкола '+e.category,...e.office}))];
       try{const p=mp.players.local,v=p.position,local={x:v.x,y:v.y,z:v.z,dimension:p.dimension};if(validPoint(local))snapshot.mapPlayer=local;}catch(_){}
     }
     try{browser.call(ui+'state',JSON.stringify(snapshot));}catch(_){close();}
@@ -3622,6 +3622,76 @@ module.exports=function createIdleCameraGuard(mp,{active,now=Date.now}={}){
  };
 };
   };
+  factories["./regal/test-tools-client.js"]=function(module,exports,require){
+'use strict';
+// Server-granted movement for the single operator test account. F4 uses the
+// native map waypoint, F8 camera-relative flight. A failed ground probe never
+// fabricates altitude; server owns all player position mutations.
+const {isLocalPlayerAlive}=require('./phone/native-client');
+const NS='regal:testTools:';
+const token=v=>typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);
+const finite=v=>typeof v==='number'&&Number.isFinite(v);
+module.exports=function install(mp,{isMenuOpen=()=>false,now=Date.now}={}){
+ let available=false,state=null,focus=false,frozen=false,last=-Infinity;
+ function player(){return mp.players?.local;}
+ function free(){try{const p=player(),typing=p?.isTypingInTextChat;return isLocalPlayerAlive(p)&&!p.vehicle&&!isMenuOpen()&&!mp.gui?.cursor?.visible&&(typeof typing==='function'?typing.call(p):typing)!==true&&mp.gui?.chat?.active!==true&&!mp.game?.ui?.isPauseMenuActive?.()&&!mp.game?.ui?.isTextChatActive?.();}catch(_){return false;}}
+ function notice(s){try{mp.gui?.chat?.push?.(s);}catch(_){}}
+ function send(name,...args){try{mp.events.callRemote(NS+name,...args);return true;}catch(_){return false;}}
+ function cleanup(){if(focus){try{mp.game.streaming.newLoadSceneStop();}catch(_){}try{mp.game.streaming.clearFocus();}catch(_){}focus=false;}if(frozen){try{player()?.freezePosition(false);}catch(_){}frozen=false;}state=null;}
+ function abort(){const old=state;if(old)send('cancel',old.token);cleanup();}
+ function freeze(){try{const p=player();if(typeof p?.freezePosition!=='function')return false;p.freezePosition(true);frozen=true;return true;}catch(_){return false;}}
+ function reset(){abort();available=false;}
+ function waypoint(){
+  try{const u=mp.game.ui;if(u.isWaypointActive()!==true)return null;const sprite=u.getWaypointBlipEnumId(),id=u.getFirstBlipInfoId(sprite),p=u.getBlipInfoIdCoord(id);
+   return Number.isInteger(sprite)&&sprite>0&&Number.isInteger(id)&&id>0&&finite(p?.x)&&finite(p?.y)&&u.isWaypointActive()===true&&u.getFirstBlipInfoId(sprite)===id?p:null;
+  }catch(_){return null;}
+ }
+ mp.events.add(NS+'available',(...a)=>{if(!a.length)available=true;});
+ mp.events.add(NS+'notice',s=>{if(available&&typeof s==='string'&&s.length<150)notice(s);});
+ mp.events.add(NS+'flight',v=>{
+  if(!available||!token(v)||!free()||state){if(token(v))send('cancel',v);return;}
+  if(!freeze()){send('cancel',v);return;}
+  state={kind:'flight',token:v,last:now()};notice('Полёт включён: WASD, пробел / Ctrl, Shift. F8 — посадка.');
+ });
+ mp.events.add(NS+'probe',(v,x,y)=>{
+  if(!available||!token(v)||!finite(x)||!finite(y)||!free()||state&&state.token!==v){if(token(v))send('cancel',v);return;}
+  if(!frozen&&!freeze()){send('cancel',v);return;}
+  const s=mp.game.streaming,g=mp.game.gameplay;
+  if(!['setFocusPosAndVel','newLoadSceneStartSphere','isNewLoadSceneLoaded','newLoadSceneStop','clearFocus','requestCollisionAtCoord'].every(k=>typeof s?.[k]==='function')||typeof g?.getGroundZFor3dCoord!=='function'){send('cancel',v);cleanup();return;}
+  state={kind:'probe',token:v,x,y,until:now()+6000,sent:false};
+  try{focus=true;s.setFocusPosAndVel(x,y,100,0,0,0);s.newLoadSceneStartSphere(x,y,100,100,0);s.requestCollisionAtCoord(x,y,100);}catch(_){abort();}
+ });
+ mp.events.add(NS+'stop',v=>{if(state?.token===v)cleanup();});
+ for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open'])mp.events.add(n,reset);
+ mp.events.add('playerDeath',p=>{if(!p||p===player())reset();});
+ mp.events.add('playerSpawn',p=>{if(!p||p===player())cleanup();});
+ if(typeof mp.keys?.bind==='function'){
+  mp.keys.bind(0x73,false,()=>{if(!available||state||!free()||now()-last<1000)return;const w=waypoint();if(!w){notice('Сначала поставьте метку на карте.');return;}last=now();send('teleport',w.x,w.y);});
+  mp.keys.bind(0x77,false,()=>{if(!available||!free()||state&&state.kind!=='flight'||now()-last<1000)return;last=now();send('flight');});
+ }
+ mp.events.add('render',()=>{
+  const a=state;if(!a)return;
+  if(!free()){abort();return;}
+  const t=now();
+  if(a.kind==='probe'){
+   if(t>a.until){abort();notice('Поверхность не найдена.');return;}
+   if(a.sent)return;
+   try{const s=mp.game.streaming,g=mp.game.gameplay;s.requestCollisionAtCoord(a.x,a.y,100);if(s.isNewLoadSceneLoaded()!==true)return;const raw=g.getGroundZFor3dCoord(a.x,a.y,1000,false,false);const z=Array.isArray(raw)&&raw[0]===true?raw[1]:raw;
+    if(finite(z)&&z!==0&&z>=-100&&z<=1500){a.sent=true;send('ground',a.token,z);}
+   }catch(_){abort();}return;
+  }
+  if(a.kind!=='flight'||t-a.last<100)return;
+  if(typeof mp.keys?.isDown!=='function'||typeof mp.game?.cam?.getGameplayCamRot!=='function'){abort();return;}
+  try{
+   a.last=t;const down=k=>mp.keys.isDown(k)===true,rot=mp.game.cam.getGameplayCamRot(0);if(!finite(rot?.x)||!finite(rot?.z)){abort();return;}
+   const yaw=rot.z*Math.PI/180,pitch=rot.x*Math.PI/180,f=(down(0x57)?1:0)-(down(0x53)?1:0),side=(down(0x44)?1:0)-(down(0x41)?1:0),up=(down(0x20)?1:0)-(down(0x11)?1:0);
+   let x=-Math.sin(yaw)*Math.cos(pitch)*f+Math.cos(yaw)*side,y=Math.cos(yaw)*Math.cos(pitch)*f+Math.sin(yaw)*side,z=Math.sin(pitch)*f+up;
+   const n=Math.max(1,Math.hypot(x,y,z));x/=n;y/=n;z/=n;send('move',a.token,x,y,z,down(0x10));
+  }catch(_){abort();}
+ });
+ return ()=>!!state;
+};
+  };
   factories["./regal/phone/preview-client.js"]=function(module,exports,require){
 'use strict';
 // Real Arrow Up entry for the explicitly installed private read-only server.
@@ -4369,9 +4439,10 @@ let refuel=null;
 try{refuel=require('./regal/refuel-rage-client.js').installRefuelRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('refuel')});}catch(_err){}
 let fleeca=null;
 try{fleeca=require('./regal/fleeca-rage-client.js').installFleecaRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('fleeca')});}catch(_err){}
+const testMoving=require('./regal/test-tools-client.js')(mp,{isMenuOpen:()=>locked});
 // One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
-  if(locked)return;
+  if(locked||testMoving())return;
   if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&nearSchool())nearSchool.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();
   else if(!nearGarage()&&builderPrompt&&Date.now()-builderPrompt.at<=500&&construction.interaction()===builderPrompt.action){const action=builderPrompt.action;builderPrompt=null;construction.interact(action);}
   else if(sampleCourier.near())sampleCourier.interact();

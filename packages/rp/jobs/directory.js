@@ -159,10 +159,10 @@ function install(mp,{office:configured,getContext,getIdentity,getStore,ordersAva
 // Coordinator installs this only as the sole fallback listing, never beside
 // the full directory, school or construction listing. Actual installed trial
 // session provides current pickup; no fake dispatcher or office.
-function installTrialListing(mp,{courier,getContext,now=Date.now}={}){
+function installTrialListing(mp,{courier,getContext,now=Date.now,embeddedMap=false}={}){
   if(typeof courier?.directory!=='function'||typeof getContext!=='function')return null;
   const getJobs=p=>{const entry=courier.directory(p);return entry?.id==='trial-courier'?[entry]:[];};
-  if(!installListing(mp,{getContext,getJobs,now}))return null;
+  if(!installListing(mp,{getContext,getJobs,now,embeddedMap:embeddedMap===true}))return null;
   return {announce(p){try{if(getJobs(p).length)p.call(ns+'available',[]);}catch(_){}}};
 }
 module.exports={options,install,installListing,installTrialListing};

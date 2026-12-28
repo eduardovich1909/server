@@ -34,14 +34,14 @@ function showIdentity(player, character, context) {
   }
   if(thirstEnabled && inventory && character && context) {
     const {tracker,selectedScope}=require('./inventory/hydration-session');
-    const current=selectedScope(mp,player,state.sessionId,p=>selectedIdentity(p),context.owner,character.id,{deferInitialPool:true});
-    state.hydration=tracker(inventory,selectedContext,player,context.owner,character.id,Date.now,()=>{
+    const current=selectedScope(mp,player,state.sessionId,p=>rawSelectedIdentity(p),context.owner,character.id,{deferInitialPool:true});
+    state.hydration=tracker(inventory,rawSelectedContext,player,context.owner,character.id,Date.now,()=>{
       sampleHud(player,state,readOnline());
       try {player.call('regal:inventory:thirst',[state.hydration.value]);} catch (_) { /* Optional display. */ }
     },current);
     if(dehydrationProfile?.allows(context.owner,character.id)){
       const owner=context.owner,id=character.id;
-      const damageScope=selectedScope(mp,player,state.sessionId,p=>selectedIdentity(p),owner,id,{deferInitialPool:true});
+      const damageScope=selectedScope(mp,player,state.sessionId,p=>rawSelectedIdentity(p),owner,id,{deferInitialPool:true});
       state.dehydration=require('./inventory/dehydration-session').createTracker({
         player,readHydration:()=>state.hydration.sample,
         isCurrent:()=>hudPlayers.get(player)===state&&damageScope()===true&&hudPlayers.get(player)===state,
@@ -105,6 +105,7 @@ function spawn(player, character, context) {
     if(appearance)await appearance.selected(player,character,context.owner);
     await jobsView?.refreshUniform?.(player);
     const fresh=selectedContext(player);
+    if(fresh)testTools?.announce(player);
     if(fresh?.owner===context.owner&&fresh.characterId===character.id){
       await constructionView?.refreshUniform(player);
       await constructionView?.refreshMaterial(player);
@@ -155,7 +156,7 @@ if(thirstEnabled&&process.env.REGAL_THIRST_DAMAGE_ENABLED==='1')try{
 // The release manifest is authoritative even when an older launcher still requests the starter grant.
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1' && require('./gameplay-flags.json').REGAL_WELCOME_SUPPLY_ENABLED===true;
 const chatReplies=new WeakMap();
-let selectedContext=()=>null,selectedIdentity=()=>null;
+let selectedContext=()=>null,selectedIdentity=()=>null,rawSelectedContext=()=>null,rawSelectedIdentity=()=>null,testTools=null;
 function reply(player,command,...lines) {
   if(typeof player.outputChatBox!=='function')return;
   let previous=chatReplies.get(player);
@@ -190,16 +191,23 @@ if(testUrl) {
     const flow=install(mp,getStore,spawn,Date.now,player=>auth.owner(player),{spawnSelection,creationEnabled:appearanceEnabled,backpackVisualEnabled,cashHudAvailable:p=>cashView===true&&(!qaUrl||qaCash?.allows(flow.selectedIdentity(p)?.owner)===true)});
     const accounts=require('./accounts/store').loader(getStore);
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
-    selectedContext=flow.selectedContext;selectedIdentity=flow.selectedIdentity;
+    rawSelectedContext=flow.selectedContext;rawSelectedIdentity=flow.selectedIdentity;
+    selectedContext=p=>testTools?.blocks(p)?null:flow.selectedContext(p);
+    selectedIdentity=p=>testTools?.blocks(p)?null:flow.selectedIdentity(p);
+    if(!qaUrl)try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      const tools=require('./admin/test-tools'),profile=tools.options(process.env,config);
+      if(profile)testTools=tools.install(mp,{profile,getStore,getIdentity:flow.selectedIdentity});
+    }catch(_){console.warn('[Regal] Инструменты тестового аккаунта не активированы.');}
     if(qaUrl?Boolean(qaCash):process.env.REGAL_CASH_HUD_ENABLED==='1')try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      cashView=require('./economy/cash-snapshot').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
+      cashView=require('./economy/cash-snapshot').install(mp,{env:process.env,config,getStore,getIdentity:selectedIdentity});
       if(!cashView)
         throw new Error('Cash snapshot profile not ready');
     }catch(_){console.warn('[Regal] Баланс HUD выключен: нужен закрытый профиль.');}
     if(qaUrl?Boolean(qaPhone):process.env.REGAL_PHONE_PREVIEW_ENABLED==='1'&&require('./gameplay-flags.json').REGAL_PHONE_PREVIEW_ENABLED===true)try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:flow.selectedIdentity});
+      require('./phone/preview-session').install(mp,{env:process.env,config,getStore,getIdentity:selectedIdentity});
     }catch(_){console.warn('[Regal] Телефон: чтение недоступно в текущем профиле.');}
     let sharedActivities,walkingConstruction;
     const walkingRequested=process.env.REGAL_WALKING_CONSTRUCTION_ENABLED==='1';
@@ -221,12 +229,12 @@ if(testUrl) {
     let mixedModal=null,mixedModalConfig;
     if(mixedModalRequested&&!customsStageRequested)try{
       mixedModalConfig=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      mixedModal=require('./vehicles/private-modal-pilot').createPrivateModalPilot(mp,{env:process.env,config:mixedModalConfig,getIdentity:flow.selectedIdentity});
+      mixedModal=require('./vehicles/private-modal-pilot').createPrivateModalPilot(mp,{env:process.env,config:mixedModalConfig,getIdentity:selectedIdentity});
       if(!mixedModal)throw Error('Private mixed modal profile not ready');
     }catch(_){console.warn('[Regal] Совмещённый профиль АЗС/Fleeca выключен: нужен закрытый согласованный профиль.');}
     if(customsStageRequested)try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      garageView=require('./vehicles/customs-stage-private-boot').install(mp,{env:process.env,config,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity});
+      garageView=require('./vehicles/customs-stage-private-boot').install(mp,{env:process.env,config,getStore,getContext:selectedContext,getIdentity:selectedIdentity});
       if(!garageView)throw Error('Private Customs stage not ready');
     }catch(_){console.warn('[Regal] Карантин LS Customs выключен: нужен закрытый согласованный профиль.');}
     // An invalid explicit stage request must never fall back to ordinary live spawn.
@@ -236,19 +244,19 @@ if(testUrl) {
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const bay=walkingConstruction?.settings.garage||garage.options(process.env,config);
         if(!bay)throw new Error('Garage not configured');
-        garageView=garage.install(mp,{bay,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,interactionAllowed:mixedModal?.garageAllowed});
+        garageView=garage.install(mp,{bay,getStore,getContext:selectedContext,getIdentity:selectedIdentity,interactionAllowed:mixedModal?.garageAllowed});
       } catch(_) {
         console.warn('[Regal] Гараж отключён: нужна локальная тестовая конфигурация и настроенная площадка.');
       }
     }
     if(!customsStageRequested&&process.env.REGAL_PRIVATE_REFUEL_ENABLED==='1'&&(!mixedModalRequested||mixedModal))try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      refuelView=require('./vehicles/refuel-private-boot').install(mp,{env:process.env,config:mixedModalConfig||config,garage:garageView,getStore,getIdentity:flow.selectedIdentity,shared:mixedModal,schedule:setInterval,cancel:clearInterval});
+      refuelView=require('./vehicles/refuel-private-boot').install(mp,{env:process.env,config:mixedModalConfig||config,garage:garageView,getStore,getIdentity:selectedIdentity,shared:mixedModal,schedule:setInterval,cancel:clearInterval});
       if(!refuelView)throw Error('Private refuel not ready');
     }catch(_err){console.warn('[Regal] АЗС выключены: нужен согласованный отдельный тестовый профиль.');}
     if(!customsStageRequested&&process.env.REGAL_FLEECA_READ_ENABLED==='1'&&(!mixedModalRequested||mixedModal))try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      fleecaView=require('./economy/fleeca-private-boot').install(mp,{env:process.env,config:mixedModalConfig||config,getStore,getIdentity:flow.selectedIdentity,shared:mixedModal,schedule:setInterval,cancel:clearInterval});
+      fleecaView=require('./economy/fleeca-private-boot').install(mp,{env:process.env,config:mixedModalConfig||config,getStore,getIdentity:selectedIdentity,shared:mixedModal,schedule:setInterval,cancel:clearInterval});
       if(!fleecaView)throw Error('Private Fleeca not ready');
     }catch(_err){console.warn('[Regal] Fleeca выключен: нужен согласованный отдельный тестовый профиль.');}
     if(mixedModalRequested&&mixedModal&&(!refuelView||!fleecaView||!garageView)){
@@ -262,11 +270,11 @@ if(testUrl) {
         if(qaUrl){
           const profile=courier.qaOptions(process.env,config);
           if(!profile)throw new Error('QA courier not configured');
-          courierView=courier.installQa(mp,{profile,getStore,getIdentity:flow.selectedIdentity});
+          courierView=courier.installQa(mp,{profile,getStore,getIdentity:selectedIdentity});
         }else{
           const route=courier.options(process.env,config);
           if(!route)throw new Error('Courier not configured');
-          courierView=courier.install(mp,{route,getStore,getIdentity:flow.selectedIdentity});
+          courierView=courier.install(mp,{route,getStore,getIdentity:selectedIdentity});
         }
       } catch(_) {
         console.warn('[Regal] Доставка отключена: нужна локальная тестовая конфигурация и настроенный маршрут.');
@@ -279,14 +287,14 @@ if(testUrl) {
         const office=walkingConstruction?.settings.office||directory.options(process.env,config);
         if(!office)throw new Error('Office not configured');
         const roadLayer=process.env.REGAL_DELIVERY_ROAD_LAYER_ENABLED==='1'&&process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'?require('./jobs/road-layer').options(process.env):null;
-        jobsView=directory.install(mp,{office,thresholds:require('./jobs/progression').rankOptions(process.env),roadLayer,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:walkingConstruction?.coordinator||sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],getConstruction:p=>constructionView?.directory(p)||null,
+        jobsView=directory.install(mp,{office,thresholds:require('./jobs/progression').rankOptions(process.env),roadLayer,getStore,getContext:selectedContext,getIdentity:selectedIdentity,ordersAvailable:()=>!!warehouseView,embeddedMap:process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1',getService:()=>serviceView,coordinator:walkingConstruction?.coordinator||sharedActivities?.coordinator,getSchools:p=>schoolView?.directory(p)||[],getConstruction:p=>constructionView?.directory(p)||null,
           uniformKit:process.env.REGAL_DELIVERY_UNIFORM_ENABLED==='1'?require('./jobs/uniform').options(process.env):null});
         if(inventoryEnabled&&process.env.REGAL_DELIVERY_ORDERS_ENABLED==='1'){
           try{
             const warehouse=require('./jobs/warehouse');
             const settings=walkingConstruction?.settings.warehouse||warehouse.options(process.env,config,office);
             if(!settings)throw new Error('Warehouse not configured');
-            warehouseView=warehouse.install(mp,{warehouse:settings,roadLayer,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,getService:()=>serviceView});
+            warehouseView=warehouse.install(mp,{warehouse:settings,roadLayer,getStore,getContext:selectedContext,getIdentity:selectedIdentity,getService:()=>serviceView});
             if(process.env.REGAL_DELIVERY_TRANSPORT_ENABLED==='1')try{
               const transport=require('./jobs/transport-session'),bays=sharedActivities?.settings.service||transport.options(process.env,config,office);
               if(!bays)throw new Error('Service transport not configured');
@@ -313,10 +321,10 @@ if(testUrl) {
       // A partially installed mixed profile cannot supply an exclusive work lease.
       if(!settings||walkingConstruction&&(!jobsView||!warehouseView||garageRequested&&!garageView)||sharedActivities&&(!jobsView||!warehouseView||!serviceView||!schoolView))throw new Error('Construction profile not ready');
       const coordinator=walkingConstruction?.coordinator||sharedActivities?.coordinator||require('./vehicles/shared-activities').createCoordinator({getStore,getContext:selectedContext});
-      constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,coordinator});
+      constructionView=require('./jobs/construction-session').install(mp,{settings,getStore,getContext:selectedContext,getIdentity:selectedIdentity,coordinator});
       if(!jobsView)require('./jobs/directory').installListing(mp,{getContext:selectedContext,getJobs:p=>{const job=constructionView.directory(p);return job?[job]:[];}});
     }catch(_){console.warn('[Regal] Строитель выключен: нужен закрытый профиль и раздельные рабочие точки.');}
-    if(courierView&&!jobsView&&!schoolView&&!constructionView)trialJobsView=require('./jobs/directory').installTrialListing(mp,{courier:courierView,getContext:selectedContext});
+    if(courierView&&!jobsView&&!schoolView&&!constructionView)trialJobsView=require('./jobs/directory').installTrialListing(mp,{courier:courierView,getContext:selectedContext,embeddedMap:!qaUrl&&process.env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'});
     // Closed explicit test profile only. Configuration reservation is not
     // sufficient when an enabled neighbouring adapter failed during boot.
     if(!walkingRequested&&process.env.REGAL_DEALER_ENABLED==='1')try{
@@ -342,7 +350,7 @@ if(testUrl) {
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
-        allowDrink:thirstEnabled,allowDamage:!!dehydrationProfile,allowBackpack:backpackEnabled,allowGround:groundEnabled,allowGroundPreview:groundPreviewEnabled,canGroundPreview:(p,c)=>qaGroundPreview?.allows(c?.owner)===true,getIdentity:flow.selectedIdentity,canGround:(p,c)=>!qaUrl||qaGround?.allows(c?.owner)===true,
+        allowDrink:thirstEnabled,allowDamage:!!dehydrationProfile,allowBackpack:backpackEnabled,allowGround:groundEnabled,allowGroundPreview:groundPreviewEnabled,canGroundPreview:(p,c)=>qaGroundPreview?.allows(c?.owner)===true,getIdentity:selectedIdentity,canGround:(p,c)=>!qaUrl||qaGround?.allows(c?.owner)===true,
         onBackpack:(p,id,next)=>backpackLook?.observe(p,id,next),
         onThirst:(p,id,next)=>{
           const hydration=hudPlayers.get(p)?.hydration;

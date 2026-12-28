@@ -114,3 +114,20 @@ test('trial GPS and deferred native map both pass exact stored pickup to the liv
  f.fire(UI+'map');assert.equal(f.views[0].destroyed,true);expected={...pickup,x:8};f.fire('render');assert.equal(f.blips.length,0);assert.deepEqual(f.pauses,[]);
  assert.ok(checks.length>=3);assert.ok(checks.every(p=>JSON.stringify(p)===JSON.stringify(pickup)));
 });
+
+test('main F3 trial delivery supports real embedded pickup scheme without road assets or client supplied coordinates',()=>{
+ const f=fixture();f.player.position={x:11,y:12,z:13};available(f);f.key();
+ const pickup={x:7,y:8,z:9,dimension:0};
+ f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',embeddedMap:true,jobs:[{id:'trial-courier',pickup}]}));
+ assert.equal(f.views.length,1);f.fire(UI+'ready');const d=JSON.parse(f.views[0].calls[0][1]);
+ assert.deepEqual(d.mapPoints,[{id:'courier',label:'Выдача посылки',...pickup}]);assert.deepEqual(d.mapPlayer,{x:11,y:12,z:13,dimension:0});assert.equal(d.roadLayer,undefined);
+ f.fire(UI+'mark',999,999);assert.deepEqual(f.waypoints,[]);f.fire(UI+'mark');assert.deepEqual(f.waypoints,[[7,8]]);
+});
+test('trial embedded map rejects road-layer and mixed entries and withholds marker if current route is not available',()=>{
+ const pickup={x:7,y:8,z:9,dimension:0};
+ for(const extra of [{roadLayer:{}},{schools:[{category:'A',office:pickup}]}]){
+  const f=fixture();available(f);f.key();f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',embeddedMap:true,jobs:[{id:'trial-courier',pickup}],...extra}));assert.equal(f.views.length,0);
+ }
+ const f=fixture(()=>false);available(f);f.key();f.fire(NS+'result',f.requests[0][1],JSON.stringify({status:'ready',embeddedMap:true,jobs:[{id:'trial-courier',pickup}]}));f.fire(UI+'ready');
+ assert.equal(f.views.length,1);const state=JSON.parse(f.views[0].calls[0][1]);assert.equal(state.trialRouteEnabled,false);assert.equal(state.mapPoints,undefined);f.fire(UI+'mark');assert.deepEqual(f.waypoints,[]);
+});

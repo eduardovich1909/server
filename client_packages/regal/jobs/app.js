@@ -32,7 +32,7 @@
     $('office').hidden=!ready||isSchool||isConstruction;$('school-panel').hidden=!isSchool;
     let mapped=false;
     $('map-note').textContent='Схема по координатам • дороги в GTA';
-    if(ready&&!isSchool&&!isConstruction&&mapPoints&&mapView)mapped=mapView.set(mapPoints,'courier',mapPlayer,{courier:'Офис доставки',construction:'Стройплощадка','school:A':'A','school:B':'B'},roadLayer);
+    if(ready&&!isSchool&&!isConstruction&&mapPoints&&mapView)mapped=mapView.set(mapPoints,'courier',mapPlayer,{courier:trial?'Точка выдачи':'Офис доставки',construction:'Стройплощадка','school:A':'A','school:B':'B'},roadLayer);
     else if(!mapPoints)mapView?.clear();
     $('office').classList.toggle('embedded',mapped);$('decorative-map').hidden=mapped;
     if(!mapped)$('map-note').textContent=trial?'Иллюстрация • точка выдачи в GTA':'Иллюстрация • реальные точки в GTA';

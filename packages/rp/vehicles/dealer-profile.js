@@ -14,7 +14,7 @@ const at=(bay,key)=>({...bay[key],dimension:bay.dimension});
 function reservations(env,config){
   const on=k=>env[k]==='1',any=keys=>keys.some(on);
   if(switches.some(k=>env[k]!==undefined&&!['0','1'].includes(env[k])))return null;
-  if(!on('REGAL_DELIVERY_OFFICE_ENABLED')&&any(officeFeatures)||!on('REGAL_DELIVERY_ORDERS_ENABLED')&&any(orderFeatures)||
+  if(!on('REGAL_DELIVERY_OFFICE_ENABLED')&&any(officeFeatures.filter(k=>k!=='REGAL_DELIVERY_EMBEDDED_MAP_ENABLED'||!on('REGAL_COURIER_ENABLED')))||!on('REGAL_DELIVERY_ORDERS_ENABLED')&&any(orderFeatures)||
     !on('REGAL_DELIVERY_EMBEDDED_MAP_ENABLED')&&on('REGAL_DELIVERY_ROAD_LAYER_ENABLED')||
     !on('REGAL_DRIVING_SCHOOL_ENABLED')&&on('REGAL_DRIVING_SCHOOL_NPC_ENABLED')||
     !on('REGAL_CONSTRUCTION_ENABLED')&&any(constructionFeatures))return null;

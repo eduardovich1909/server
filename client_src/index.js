@@ -48,9 +48,10 @@ let refuel=null;
 try{refuel=require('./regal/refuel-rage-client.js').installRefuelRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('refuel')});}catch(_err){}
 let fleeca=null;
 try{fleeca=require('./regal/fleeca-rage-client.js').installFleecaRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('fleeca')});}catch(_err){}
+const testMoving=require('./regal/test-tools-client.js')(mp,{isMenuOpen:()=>locked});
 // One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
-  if(locked)return;
+  if(locked||testMoving())return;
   if(nearWelcome())nearWelcome.claim();else if(!nearGarage()&&nearOffice())nearOffice.interact();else if(!nearGarage()&&nearSchool())nearSchool.interact();else if(!nearGarage()&&deliveryOrders.near())deliveryOrders.interact();
   else if(!nearGarage()&&builderPrompt&&Date.now()-builderPrompt.at<=500&&construction.interaction()===builderPrompt.action){const action=builderPrompt.action;builderPrompt=null;construction.interact(action);}
   else if(sampleCourier.near())sampleCourier.interact();
