@@ -67,7 +67,8 @@ async function mutate(c,input,add){
 const addContact=(c,p)=>mutate(c,p,true);
 const removeContact=(c,p)=>mutate(c,p,false);
 // Private guarded CAS using the same mutation and transaction; revocation
-// inside SQL/callback rolls back both revision and link. Unknown COMMIT is
+// inside SQL/callback or the synchronous pre-COMMIT guard rolls back both
+// revision and link. Unknown COMMIT is
 // reconciled only by a fresh own snapshot, never an inferred receipt.
 async function mutateContactAt(c,input,kind,current){
   if(!['add','remove'].includes(kind)||typeof current!=='function')return {code:'invalid'};
@@ -79,7 +80,7 @@ async function mutateContactAt(c,input,kind,current){
     result=await mutate({tx:fn=>c.tx(async t=>{
       check();const out=await fn({query:async(...args)=>{check();const rows=await t.query(...args);check();return rows;}});
       check();return out;
-    })},input,kind==='add');
+    },check)},input,kind==='add');
   }catch(err){return err===revoked?{code:'denied'}:{code:'unknown'};}
   try{check();return result;}catch(_){return {code:'unknown'};}
 }

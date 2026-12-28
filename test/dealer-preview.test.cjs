@@ -70,3 +70,38 @@ test('method-only live native showroom preview and death retire exact owned reso
  f.p.isDead=()=>true;f.advance(100);assert.equal(f.entities.size,0);assert.equal(f.cams.size,0);
  f.p.isDead=undefined;assert.equal(f.preview.select('futo'),false);
 });
+
+test('owned scripted camera is not destroyed before a failed gameplay restore can be retried',()=>{
+ const f=setup(),s=f.preview;f.load(true);assert.ok(s.select('blista'));f.advance(100);
+ const owned=f.rendering(),native=f.mp.game.cam,restore=native.renderScriptCams;
+ let failures=1;
+ native.renderScriptCams=function(on,...args){if(!on&&failures-- >0)throw Error('restore failed');return restore.call(this,on,...args);};
+ s.stop();assert.equal(f.cams.size,1);assert.equal(f.rendering(),owned);assert.equal(s.status(),'cleanup');assert.equal(s.select('futo'),false);
+ f.advance(250);assert.equal(f.rendering(),0);assert.equal(f.cams.size,0);assert.equal(s.status(),'idle');assert.ok(s.select('futo'));
+});
+
+test('restore gameplay while our handle is still the rendering camera, even if deactivation changes the reported handle',()=>{
+ const f=setup(),s=f.preview;f.load(true);assert.ok(s.select('blista'));f.advance(100);
+ const owned=f.cams.get(f.rendering()),native=f.mp.game.cam,originalSet=owned.setActive,originalRender=native.renderScriptCams;
+ let deactivated=false,restored=false;
+ owned.setActive=function(v){if(!v)deactivated=true;return originalSet.call(this,v);};
+ native.getRendering=()=>deactivated?0:f.rendering();
+ native.isGameplayRendering=()=>restored;
+ native.renderScriptCams=function(on,...args){if(!on)restored=true;return originalRender.call(this,on,...args);};
+ s.stop();assert.equal(restored,true);assert.equal(deactivated,true);assert.equal(f.cams.size,0);assert.equal(s.status(),'idle');
+});
+
+test('silent restore failure retains own camera and bounds retries, never disabling a later foreign camera',()=>{
+ const f=setup(),s=f.preview;f.load(true);assert.ok(s.select('blista'));f.advance(100);
+ const owned=f.rendering(),native=f.mp.game.cam,restore=native.renderScriptCams;
+ let tries=0;
+ native.renderScriptCams=function(on,...args){if(!on){tries++;return;}return restore.call(this,on,...args);};
+ s.stop();assert.equal(f.rendering(),owned);assert.equal(f.cams.size,1);assert.equal(s.status(),'cleanup');
+ f.advance(250);assert.equal(tries,2);
+ f.foreign();f.advance(250);assert.equal(tries,2);assert.equal(f.rendering(),999);assert.equal(f.cams.size,0);
+
+ const g=setup();g.load(true);assert.ok(g.preview.select('blista'));g.advance(100);
+ let blocked=0;g.mp.game.cam.renderScriptCams=()=>{blocked++;};
+ g.preview.stop();g.advance(250);g.advance(250);g.advance(1000);
+ assert.equal(blocked,3);assert.equal(g.preview.status(),'blocked');assert.equal(g.cams.size,1);assert.equal(g.preview.select('futo'),false);
+});

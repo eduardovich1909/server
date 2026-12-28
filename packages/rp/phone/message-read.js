@@ -20,6 +20,7 @@ const owned='SELECT p.phone_id FROM regal_characters ch JOIN regal_phone_identit
 // sender-visible delivery/read receipt. No public call accepts arbitrary IDs.
 // Future adapter must bind current() to selected identity, exact conversation
 // and an actually presented high-water mark (all earlier incoming accepted).
+// The same guard runs immediately before the database adapter submits COMMIT.
 async function markSeenAt(c,input,current){
   if(!isScope(input)||!isPhoneId(input.peerPhoneId)||!idOk(input.messageId)||typeof current!=='function')return {code:'invalid'};
   const p={owner:input.owner,characterId:input.characterId,peerPhoneId:input.peerPhoneId,messageId:input.messageId};
@@ -45,7 +46,7 @@ async function markSeenAt(c,input,current){
       const prev=(await q('SELECT seen_message_id::text AS "seenThrough" FROM regal_phone_message_reads WHERE own_phone_id=$1 AND peer_phone_id=$2',args.slice(0,2))).rows[0];
       if(!prev)throw Error('Phone marker missing after conflict');
       check();return {code:'unchanged',seenThrough:prev.seenThrough};
-    });
+    },check);
   }catch(err){if(err===revoked)return {code:'denied'};return {code:'unknown'};}
   try{check();return result;}catch(err){if(err===revoked)return {code:'unknown'};throw err;}
 }

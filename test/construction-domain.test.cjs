@@ -112,3 +112,15 @@ test('real PostgreSQL construction: concurrent shift vs courier, concurrent pick
  const reopened=connect(url,config);
  try{const c=(await reopened.store()).connection;await D.prepare(c);assert.equal(await D.experience(c,'fixture',id),'10');assert.equal(await readCash(c,'fixture',id),'150');assert.deepEqual((await D.finish(c,task,actor(80),proof)).receipt,expected);assert.deepEqual((await D.endShift(c,shift,actor(0))).report,final);}finally{await reopened.close();}
 });
+
+test('exact receipt recovery is a single read-only SELECT; ownership and durable historical state enforced',async t=>{
+ const {c,id,shift,task,age}=await fixture(t);await D.startShift(c,shift,office,actor(0));await D.pickup(c,task,route,actor(20));await age();
+ const seen=[];const readOnly={query:(sql,args)=>{seen.push(sql);assert.match(sql,/^SELECT /);return c.query(sql,args);},tx:()=>assert.fail('read only')};
+ assert.deepEqual(await D.readReceipt(readOnly,task),{code:'receipt',status:'carrying',shiftId:task.shiftId,taskId:task.taskId});
+ const paid=await D.finish(c,task,actor(80),proof);assert.equal(paid.code,'paid');
+ await D.endShift(c,shift,actor(0));
+ assert.deepEqual(await D.readReceipt(readOnly,task),{code:'receipt',status:'paid',shiftId:task.shiftId,taskId:task.taskId,receipt:paid.receipt});
+ for(const input of [{...task,owner:'bob'},{...task,shiftId:hex('d')},{...task,taskId:hex('e')}])assert.equal((await D.readReceipt(readOnly,input)).code,'denied');
+ assert.equal(seen.length,5);assert.equal(await readCash(c,'alice',id),'150');
+ assert.equal((await c.query("SELECT count(*)::int AS n FROM regal_cash_ledger WHERE source='job:construction'")).rows[0].n,1);
+});

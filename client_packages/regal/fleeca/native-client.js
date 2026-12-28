@@ -3,7 +3,7 @@
 // correlate admission nonce and actual browser/lease; no raw global events.
 const {isLocalPlayerAlive}=require('../phone/native-client.js');
 const UI='regal:fleecaUI:',MENU='fleeca',URL='http://package/regal/fleeca/index.html';
-const WAIT=15000,NATIVE_WAIT=2000,MAX_NONCES=4096,installed=new WeakSet();
+const WAIT=15000,NATIVE_WAIT=2000,READ_INTERVAL=1000,MAX_NONCES=4096,installed=new WeakSet();
 const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
 const token=v=>typeof v==='string'&&v.length===32&&!/[^a-f0-9]/.test(v);
 const money=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(v)&&!/[\r\n]/.test(v)&&BigInt(v)<=9007199254740991n;
@@ -46,7 +46,7 @@ function createFleecaClientOwner(mp,o={}){
  }
  function scope(a){
   if(disposed||active!==a)return false;
-  try{const s=selected();return !!s&&s.player===a.player&&s.selection===a.selection&&s.availability===a.availability&&ownsFocus()===true&&isMenuOpen()===true;}catch(_){return false;}
+  try{const s=selected();return !!s&&s.player===a.player&&s.selection===a.selection&&s.availability===a.availability&&ownsFocus()===true&&isMenuOpen()===true&&active===a;}catch(_){return false;}
  }
  function native(a){
   try{return object(a.browser)&&a.browser.inputEnabled===true&&a.browser.mouseInputEnabled===true&&a.browser.active!==false&&a.cursor&&mp.gui.cursor.visible===true;}catch(_){return false;}
@@ -62,7 +62,7 @@ function createFleecaClientOwner(mp,o={}){
  }
  function progress(a){
   const t=time();
-  if(!scope(a)||t===null||!a.view&&t>=a.deadline){retire(a);return false;}
+  if(!scope(a)||t===null||!a.view&&t>=a.deadline||a.pending&&t-a.pending.at>=WAIT){retire(a);return false;}
   if(!a.browser)return true;
   const ok=native(a);
   if(a.nativeConfirmed&&!ok||!a.nativeConfirmed&&t>=a.nativeDeadline){retire(a);return false;}
@@ -84,7 +84,7 @@ function createFleecaClientOwner(mp,o={}){
   let nonce;try{nonce=nextNonce();}catch(_){return null;}
   if(!token(nonce)||used.has(nonce))return null;used.add(nonce);
   const a={...s,nonce,lease:Object.freeze({}),generation:null,browser:null,claimed:true,cursor:false,deadline:t+WAIT,
-   domSeen:false,bound:false,nativeConfirmed:false,ready:false,view:null,sentRevision:null};active=a;
+   domSeen:false,bound:false,nativeConfirmed:false,ready:false,view:null,lastStateAt:null,pending:null};active=a;
   try{
    focusMenu(MENU,true);if(!scope(a)||requestAdmission(nonce)!==true||active!==a){retire(a);return null;}
    return Object.freeze({nonce,lease:a.lease});
@@ -124,18 +124,36 @@ function createFleecaClientOwner(mp,o={}){
   const revision=a.view?.revision||0;
   if(v.revision<=revision)return false;
   if(v.revision!==revision+1){retire(a);return false;}
-  a.view=v;a.sentRevision=null;
+  const t=time();if(t===null||active!==a){retire(a);return false;}
+  a.view=v;a.lastStateAt=t;a.pending=null;
   try{b.call(event,g,args[0]);return progress(a);}catch(_){retire(a);return false;}
+ }
+ // The server drops read commands arriving less than 1000 ms after its
+ // previous accepted read. Schedule from the last observed reply, not the
+ // previous request; a fast CEF click must not strand its disabled button.
+ function dispatchRead(a){
+  const p=a.pending;if(!p||p.sent||!progress(a))return active===a;
+  const t=time();
+  // Recheck the native browser/selection/focus after the last clock callback.
+  // Pin the original pending object, revision and lease after all callbacks.
+  if(t===null||t-p.at>=WAIT||!native(a)||!scope(a)){retire(a);return false;}
+  if(active!==a||a.pending!==p||p.sent||a.view?.revision!==p.revision)return active===a;
+  if(t-a.lastStateAt<READ_INTERVAL)return true;
+  p.sent=true;p.at=t;
+  try{if(forwardCommand(a.nonce,a.generation,p.action,p.revision)!==true){retire(a);return false;}return progress(a);}
+  catch(_){retire(a);return false;}
  }
  function command(lease,b,g,action,revision,...extra){
   const a=exact(lease,b);if(extra.length||!a||g!==a.generation||!a.ready||!progress(a)||revision!==(a.view?.revision||0))return false;
-  if(action!=='close'&&(!a.view||a.sentRevision===revision||!(action==='recover'&&a.view.kind==='unknown'&&a.view.canRecover===true||action==='refresh'&&a.view.kind==='receipt')))return false;
-  a.sentRevision=revision;
-  try{if(forwardCommand(a.nonce,g,action,revision)!==true){retire(a);return false;}
-   if(action==='close'){retire(a);return true;}return progress(a);
-  }catch(_){retire(a);return false;}
+  if(action==='close'){
+   try{const sent=forwardCommand(a.nonce,g,action,revision)===true;retire(a);return sent;}
+   catch(_){retire(a);return false;}
+  }
+  if(!a.view||a.pending||!(action==='recover'&&a.view.kind==='unknown'&&a.view.canRecover===true||action==='refresh'&&a.view.kind==='receipt'))return false;
+  const t=time();if(t===null||active!==a||a.view.revision!==revision||a.pending){retire(a);return false;}
+  a.pending={action,revision,at:t,sent:false};return dispatchRead(a);
  }
- function pulse(){return !!active&&progress(active);}
+ function pulse(){const a=active;return !!a&&progress(a)&&dispatchRead(a);}
  function close(lease,b,...extra){const a=exact(lease,b);return !extra.length&&!!a&&retire(a);}
  function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
  return Object.freeze({interaction,interact,admit,refuse,browserDomReady,browserLoadingFailed,ready,deliver,command,pulse,close,dispose});

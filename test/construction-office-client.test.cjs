@@ -49,3 +49,7 @@ test('failed start is not a successful shift, report not reopened after user clo
  f.reply({code:'ended',shift:{...shift,state:'ended',endedAt:'2026-12-23T00:18:00.000Z'},report:{completed:1,earned:'150',xp:'10',seconds:10}},key);
  assert.equal(n.destroyed,true);assert.equal(f.views.length,2);
 });
+
+test('foreman modal remains for another actor death, retires only on local respawn',()=>{
+ const f=setup();f.reply({code:'offShift',xp:'0'});const b=f.open({code:'ready',xp:'0'});f.fire('playerDeath',{id:99});assert.equal(b.destroyed,false);assert.equal(f.mp.gui.cursor.visible,true);f.fire('playerSpawn',f.p);assert.equal(b.destroyed,true);assert.equal(f.mp.gui.cursor.visible,false);
+});

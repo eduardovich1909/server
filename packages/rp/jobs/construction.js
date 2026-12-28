@@ -61,7 +61,11 @@ const expire=async(t,id)=>t.query("UPDATE regal_construction_tasks SET state='ex
 function at(current,target){try{return isWithin(interactionOrigin(current()),target,3);}catch(_){return false;}}
 function proven(proof,i,r){try{return typeof proof==='function'&&proof(i.taskId,i.shiftId,r.buildSeconds)===true;}catch(_){return false;}}
 const rollback={position:Symbol(),proofRequired:Symbol(),expired:Symbol(),conflict:Symbol()};
-async function transaction(c,fn){try{return await c.tx(fn);}catch(e){for(const [code,s] of Object.entries(rollback))if(e===s)return {code};throw e;}}
+async function transaction(c,fn,beforeCommit){try{return await c.tx(fn,beforeCommit);}catch(e){for(const [code,s] of Object.entries(rollback))if(e===s)return {code};throw e;}}
+// The native position read can itself trigger a lifecycle callback. The
+// final current() check must follow that read, including at the real COMMIT
+// boundary; a stale actor cannot commit even if the native ID was reused.
+function commitAt(current,target){if(!at(current,target)||!current())throw rollback.position;}
 async function activeShift(c,owner,id){
  if(!identity(owner,id))return null;
  const r=await shiftRow(c,"WHERE character_id IN (SELECT id FROM regal_characters WHERE owner_id=$1 AND id=$2) AND state='active'",[owner,id]);
@@ -69,7 +73,7 @@ async function activeShift(c,owner,id){
 }
 async function startShift(c,i,office,current){
  if(!valid(i)||!point(office)||typeof current!=='function')return {code:'invalid'};
- const target=coord(office);
+ const target=coord(office);let wrote=false;
  return transaction(c,async t=>{
   if(!await lock(t,i))return {code:'denied'};
   if(!at(current,target))return {code:'position'};
@@ -82,8 +86,8 @@ async function startShift(c,i,office,current){
   const r=(await t.query('INSERT INTO regal_construction_shifts(shift_id,character_id,office) VALUES($1,$2,$3::jsonb) ON CONFLICT DO NOTHING RETURNING '+shiftFields,[i.shiftId,i.characterId,JSON.stringify(target)])).rows[0];
   if(!r)return {code:'conflict'};
   if(!at(current,target))throw rollback.position;
-  return {code:'started',shift:shiftRecord(r)};
- });
+  wrote=true;return {code:'started',shift:shiftRecord(r)};
+ },()=>{if(wrote)commitAt(current,target);});
 }
 async function activeTask(c,owner,id,shiftId){
  if(!identity(owner,id)||!hex(shiftId))return null;
@@ -96,7 +100,7 @@ async function activeTask(c,owner,id,shiftId){
 }
 async function pickup(c,i,route,current){
  if(!validTask(i)||!route||typeof current!=='function')return {code:'invalid'};
- return transaction(c,async t=>{
+ let commitTarget;return transaction(c,async t=>{
   if(!await lock(t,i))return {code:'denied'};
   const shift=await byShift(t,i);
   if(shift?.state!=='active')return {code:'denied'};
@@ -113,8 +117,8 @@ async function pickup(c,i,route,current){
   const created=(await t.query('INSERT INTO regal_construction_tasks(task_id,shift_id,character_id,route_id,material,pickup,site,reward,xp,min_carry_seconds,build_seconds,max_seconds) VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::bigint,$9,$10,$11,$12) ON CONFLICT DO NOTHING RETURNING '+taskFields,[i.taskId,i.shiftId,i.characterId,r.id,r.material,JSON.stringify(r.pickup),JSON.stringify(r.site),r.reward,r.xp,r.minCarrySeconds,r.buildSeconds,r.maxSeconds])).rows[0];
   if(!created)return {code:'conflict'};
   if(!at(current,r.pickup))throw rollback.position;
-  return {code:'started',task:taskRecord(created)};
- });
+  commitTarget=r.pickup;return {code:'started',task:taskRecord(created)};
+ },()=>{if(commitTarget)commitAt(current,commitTarget);});
 }
 async function check(t,i,current,final){
  if(!await lock(t,i))return {code:'denied'};
@@ -133,7 +137,7 @@ async function prepareBuild(c,i,current){
 }
 async function finish(c,i,current,proof){
  if(!validTask(i)||typeof current!=='function'||typeof proof!=='function')return {code:'invalid'};
- return transaction(c,async t=>{
+ let commitRow;return transaction(c,async t=>{
   const checked=await check(t,i,current,true);
   if(checked.code!=='ready')return checked;
   const r=checked.row;
@@ -146,8 +150,17 @@ async function finish(c,i,current,proof){
   if(!at(current,r.site))throw rollback.position;
   if(!proven(proof,i,r))throw rollback.proofRequired;
   if(updated.age>=r.maxSeconds)throw rollback.expired;
-  return {code:'paid',receipt:receipt(updated)};
- });
+  commitRow=r;return {code:'paid',receipt:receipt(updated)};
+ },()=>{if(commitRow){commitAt(current,commitRow.site);if(!proven(proof,i,commitRow))throw rollback.proofRequired;commitAt(current,commitRow.site);}});
+}
+// Recover a committed payout by its exact prior order, even after shift closure.
+ // No position check, locks, expiry, migration, animation or money mutation.
+async function readReceipt(c,i){
+ if(!validTask(i))return {code:'invalid'};
+ const r=(await c.query('SELECT t.task_id AS "taskId",t.shift_id AS "shiftId",t.state,t.reward::text AS reward,t.xp,t.balance_after::text AS "balanceAfter" FROM regal_construction_tasks t JOIN regal_characters ch ON ch.id=t.character_id WHERE ch.owner_id=$1 AND ch.id=$2 AND t.shift_id=$3 AND t.task_id=$4',[i.owner,i.characterId,i.shiftId,i.taskId])).rows[0];
+ if(!r)return {code:'denied'};
+ if(!['carrying','paid','expired'].includes(r.state)||r.state==='paid'&&(typeof r.balanceAfter!=='string'||!/^(0|[1-9][0-9]{0,15})$/.test(r.balanceAfter)||Number(r.balanceAfter)>Number.MAX_SAFE_INTEGER))return {code:'unavailable'};
+ return {code:'receipt',status:r.state,shiftId:r.shiftId,taskId:r.taskId,...(r.state==='paid'?{receipt:receipt(r)}:{})};
 }
 async function progress(c,owner,id,shiftId=null){
  if(!identity(owner,id)||shiftId!==null&&!hex(shiftId))return null;
@@ -157,7 +170,7 @@ async function progress(c,owner,id,shiftId=null){
 async function experience(c,owner,id){return (await progress(c,owner,id))?.xp??null;}
 async function endShift(c,i,current){
  if(!valid(i)||typeof current!=='function')return {code:'invalid'};
- return transaction(c,async t=>{
+ let commitTarget;return transaction(c,async t=>{
   if(!await lock(t,i))return {code:'denied'};
   const r=await byShift(t,i);if(!r)return {code:'denied'};
   if(!at(current,r.office))return {code:'position'};
@@ -169,7 +182,7 @@ async function endShift(c,i,current){
   const ended=(await t.query("UPDATE regal_construction_shifts SET state='ended',ended_at=GREATEST(started_at,clock_timestamp()),report_completed=$2,report_earned=$3::numeric,report_xp=$4::numeric WHERE shift_id=$1 AND state='active' RETURNING "+shiftFields,[i.shiftId,totals.completed,totals.earned,totals.xp])).rows[0];
   if(!ended)throw rollback.conflict;
   if(!at(current,r.office))throw rollback.position;
-  return {code:'ended',shift:shiftRecord(ended),report:report(ended)};
- });
+  commitTarget=r.office;return {code:'ended',shift:shiftRecord(ended),report:report(ended)};
+ },()=>{if(commitTarget)commitAt(current,commitTarget);});
 }
-module.exports={prepare,options,validRoute,startShift,activeShift,pickup,activeTask,prepareBuild,finish,experience,progress,endShift};
+module.exports={prepare,options,validRoute,startShift,activeShift,pickup,activeTask,prepareBuild,finish,readReceipt,experience,progress,endShift};

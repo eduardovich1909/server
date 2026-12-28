@@ -335,3 +335,95 @@ test('final Garage native callback cannot deliver after lifecycle or selected id
   f.onAt=null;f.scope={...a};f.now+=500;const fresh=f.open();assert.match(fresh,/^[a-f0-9]{32}$/);await f.read(fresh);assert.equal(JSON.parse(f.out.at(-1)[3]).vehicles[0].model,'blista');
  }
 });
+
+test('native getter and captured reply boundary cannot disclose a Garage page after actor or selection revocation',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...args)=>db.query(...args),tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareOwnership,recordAcquisition}=require('../packages/rp/vehicles/ownership');
+ await migrate(c);await prepareOwnership(c);const store=new Store(c);
+ const a=Object.freeze({owner:'alice',characterId:(await store.create('alice','a','Анна','Зорина')).id});
+ const b=Object.freeze({owner:'bob',characterId:(await store.create('bob','b','Борис','Денисов')).id});
+ await recordAcquisition(c,{...a,acquisitionKey:'fixture:a',model:'blista'});
+ await recordAcquisition(c,{...b,acquisitionKey:'fixture:b',model:'sultan'});
+ function fixture(){
+  const ev=new Map(),out=[],f={ev,out,scope:a,now:1000,ids:0,calls:0};
+  const send=function(n,args){assert.equal(this,p);out.push([n,...args]);};
+  const p={health:100,get id(){f.ids++;f.onId?.();return 1;},get call(){f.calls++;f.onCall?.();return send;}};
+  f.p=p;
+  const mp={events:{add:(n,g)=>ev.set(n,g)},players:{at:id=>id===1?p:null,exists:v=>v===p}};
+  require('../packages/rp/phone/preview-session').install(mp,{env,config,getStore:()=>store,getIdentity:()=>f.scope,now:()=>f.now});
+  f.open=()=>{ev.get(NS+'open')(p,'req1');return out.at(-1)?.[2];};
+  f.read=(token,seq=1)=>ev.get(NS+'read')(p,token,seq,'garage');
+  return f;
+ }
+ const baseline=fixture(),token=baseline.open(),openIdCount=baseline.ids;
+ assert.match(token,/^[a-f0-9]{32}$/);assert.equal(baseline.calls,1);
+ baseline.ids=0;await baseline.read(token);const readIdCount=baseline.ids;
+ assert.equal(baseline.out.length,2);assert.equal(baseline.calls,2);
+ assert.deepEqual(JSON.parse(baseline.out.at(-1)[3]).vehicles,[{model:'blista',label:'Blista',registryState:'unknown'}]);
+ for(const boundary of ['id','call'])for(const revoke of [f=>{f.scope=b;},f=>f.ev.get('playerSpawn')(f.p),f=>f.ev.get('playerQuit')(f.p)]){
+  const f=fixture(),token=f.open();f.ids=0;
+  if(boundary==='id')f.onId=()=>{if(f.ids===readIdCount)revoke(f);};else f.onCall=()=>revoke(f);
+  await f.read(token);assert.equal(f.out.length,1,`${boundary}: no stale page`);
+  f.onId=null;f.onCall=null;f.scope=a;f.now+=500;
+  await f.read(token,2);assert.equal(f.out.length,1,'revocation cannot revive old token');
+ }
+ for(const boundary of ['id','call']){
+  const f=fixture();
+  if(boundary==='id')f.onId=()=>{if(f.ids===openIdCount)f.scope=b;};else f.onCall=()=>{f.scope=b;};
+  const stale=f.open();assert.ok(!stale,`${boundary}: cannot arm stale open`);
+  f.onId=null;f.onCall=null;f.scope=b;f.now+=500;
+  const fresh=f.open();assert.match(fresh,/^[a-f0-9]{32}$/);await f.read(fresh);
+  assert.deepEqual(JSON.parse(f.out.at(-1)[3]).vehicles,[{model:'sultan',label:'Sultan',registryState:'unknown'}]);
+ }
+});
+
+test('private message reads use exact prior server page/cursor; reject foreign peer address and revoke during SQL',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());let pause=false,entered,release,queries=0;
+ const c={query:async(sql,...args)=>{queries++;const r=await db.query(sql,...args);if(pause&&sql.includes('FROM regal_phone_messages m WHERE')){pause=false;await new Promise(r=>{release=r;entered();});}return r;},tx:f=>db.transaction(f)};
+ const {Store}=require('../packages/rp/characters/store'),{prepareMessages,sendMessage}=require('../packages/rp/phone/messages'),{issueIdentity}=require('../packages/rp/phone/identity');await prepareMessages(c);const store=new Store(c);
+ const a=Object.freeze({owner:'account:7',characterId:(await store.create('account:7','a','Анна','Зорина')).id}),b={owner:'account:8',characterId:(await store.create('account:8','b','Борис','Денисов')).id};const id=n=>'phone:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');await issueIdentity(c,{...a,phoneId:id(7)});await issueIdentity(c,{...b,phoneId:id(8)});
+ for(let n=1;n<=26;n++)await sendMessage(c,{...b,recipientPhoneId:id(7),operationKey:'message:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0'),text:'Сообщение '+n});
+ let now=1000,scope=a;const events=new Map(),out=[],p={id:1,health:100,call:(n,args)=>out.push([n,...args])};
+ const mp={events:{add:(n,f)=>events.set(n,f)},players:{exists:v=>v===p,at:i=>i===1?p:null}};
+ require('../packages/rp/phone/preview-session').install(mp,{env:{...env,REGAL_PRIVATE_PHONE_MESSAGES_ENABLED:'1',REGAL_PRIVATE_PHONE_MESSAGES_NATIVE_ACCEPTED:'1',REGAL_PRIVATE_PHONE_MESSAGES_TEST_OWNER:a.owner,REGAL_PRIVATE_PHONE_MESSAGES_TEST_CHARACTER:a.characterId},config:{...config,port:22205},getStore:()=>store,getIdentity:()=>scope,now:()=>now});
+ events.get(NS+'open')(p,'read1');const token=out[0][2],frame=()=>JSON.parse(out.at(-1)[3]);assert.equal(out[0][3],'private-messages-read-v1');
+ const read=async(seq,kind,...extra)=>{now+=250;return events.get(NS+'read')(p,token,seq,kind,...extra);};
+ let before=queries;await read(1,'thread',id(8));assert.equal(queries,before);assert.equal(out.length,1);
+ await read(1,'messages');assert.equal(frame().threads.length,1);assert.equal(frame().threads[0].text,'Сообщение 26');
+ await read(2,'thread',0);assert.equal(frame().messages.length,25);assert.equal(frame().hasOlder,true);assert.equal(frame().messages[0].text,'Сообщение 26');
+ await read(3,'olderMessages');assert.equal(frame().messages.length,1);assert.equal(frame().messages[0].text,'Сообщение 1');assert.equal(frame().hasOlder,false);
+ now+=8000;before=queries;await read(4,'dialogueRefresh');assert.equal(frame().kind,'messagesError');assert.equal(queries,before);
+ await read(5,'messages');const n=out.length;pause=true;const wait=new Promise(r=>entered=r),pending=read(6,'thread',0);await wait;events.get('playerSpawn')(p);release();await pending;assert.equal(out.length,n);
+ before=queries;await read(7,'messages');assert.equal(queries,before);
+});
+
+test('closed message profile missing schema or unissued phone is unavailable without preparing or issuing',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareMessages}=require('../packages/rp/phone/messages');await migrate(c);const store=new Store(c);
+ const owner='account:7',characterId=(await store.create(owner,'seed','Анна','Зорина')).id,scope=Object.freeze({owner,characterId});
+ const profile={...env,REGAL_PRIVATE_PHONE_MESSAGES_ENABLED:'1',REGAL_PRIVATE_PHONE_MESSAGES_NATIVE_ACCEPTED:'1',REGAL_PRIVATE_PHONE_MESSAGES_TEST_OWNER:owner,REGAL_PRIVATE_PHONE_MESSAGES_TEST_CHARACTER:characterId};const conf={...config,port:22205};
+ const {options}=require('../packages/rp/phone/message-preview');assert.ok(options(profile,conf));for(const e of [{...profile,REGAL_PRIVATE_PHONE_MESSAGES_ENABLED:'0'},{...profile,REGAL_PRIVATE_PHONE_MESSAGES_TEST_OWNER:'account:07'},{...profile,REGAL_PRIVATE_PHONE_MESSAGES_TEST_CHARACTER:'01'},{...profile,REGAL_PHONE_PREVIEW_ENABLED:'0'},{...profile,REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/postgres'},{...profile,REGAL_QA_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_qa'},{...profile,REGAL_GROUND_ENABLED:'1'}])assert.equal(options(e,conf),null);assert.equal(options(profile,config),null);assert.equal(options(profile,{...conf,announce:true}),null);
+ const events=new Map(),out=[],p={id:1,health:100,call:(n,args)=>out.push([n,...args])};let now=1000;
+ require('../packages/rp/phone/preview-session').install({events:{add:(n,f)=>events.set(n,f)},players:{exists:v=>v===p,at:i=>i===1?p:null}},{env:profile,config:conf,getStore:()=>store,getIdentity:()=>scope,now:()=>now});
+ events.get(NS+'open')(p,'read1');const token=out[0][2];await events.get(NS+'read')(p,token,1,'messages');assert.equal(JSON.parse(out.at(-1)[3]).kind,'messagesError');assert.equal((await c.query("SELECT to_regclass('regal_phone_messages') AS table_name")).rows[0].table_name,null);
+ await prepareMessages(c);now+=250;await events.get(NS+'read')(p,token,2,'messages');assert.equal(JSON.parse(out.at(-1)[3]).kind,'messagesError');assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_identities')).rows[0].n,0);
+});
+
+test('closed Contacts read denies unissued, does not prepare schema or mutate, suppresses stale SQL results',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());let pause=false,entered,release,queries=0;
+ const c={query:async(sql,...args)=>{queries++;const r=await db.query(sql,...args);if(pause&&sql.includes('LEFT JOIN regal_phone_contacts')){pause=false;await new Promise(r=>{release=r;entered();});}return r;},tx:f=>db.transaction(f)};
+ const {Store,migrate}=require('../packages/rp/characters/store'),{prepareContacts,addContact}=require('../packages/rp/phone/contacts'),{issueIdentity}=require('../packages/rp/phone/identity');await migrate(c);const store=new Store(c),a=Object.freeze({owner:'account:7',characterId:(await store.create('account:7','a','Анна','Зорина')).id}),b={owner:'account:8',characterId:(await store.create('account:8','b','Борис','Денисов')).id};
+ const flags={...env,REGAL_PRIVATE_PHONE_CONTACTS_ENABLED:'1',REGAL_PRIVATE_PHONE_CONTACTS_NATIVE_ACCEPTED:'1',REGAL_PRIVATE_PHONE_CONTACTS_TEST_OWNER:a.owner,REGAL_PRIVATE_PHONE_CONTACTS_TEST_CHARACTER:a.characterId};
+ const events=new Map(),out=[],p={id:1,health:100,call:(n,args)=>out.push([n,...args])};let now=1000;const mp={events:{add:(n,f)=>events.set(n,f)},players:{exists:v=>v===p,at:i=>i===1?p:null}};
+ require('../packages/rp/phone/preview-session').install(mp,{env:flags,config:{...config,port:22205},getStore:()=>store,getIdentity:()=>a,now:()=>now});
+ events.get(NS+'open')(p,'read1');const token=out[0][2],frame=()=>JSON.parse(out.at(-1)[3]);assert.equal(out[0][3],'private-contacts-read-v1');
+ const read=async(seq,kind,...extra)=>{now+=250;return events.get(NS+'read')(p,token,seq,kind,...extra);};
+ const before=queries;await read(1,'contacts','phone:12345678-9abc-4def-8abc-000000000008');await read(1,'contactRemove',0);assert.equal(queries,before);assert.equal(out.length,1);
+ await read(1,'contacts');assert.equal(frame().kind,'contactsError');assert.equal((await c.query("SELECT to_regclass('regal_phone_contacts') AS table_name")).rows[0].table_name,null);
+ await prepareContacts(c);await read(2,'contacts');assert.equal(frame().kind,'contactsError');assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_identities')).rows[0].n,0);
+ const key=n=>'phone:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');await issueIdentity(c,{...a,phoneId:key(7)});await issueIdentity(c,{...b,phoneId:key(8)});
+ await read(3,'contacts');assert.deepEqual(frame(),{kind:'contacts',seq:1,remainingMs:8000,readOnly:true,contacts:[]});await addContact(c,{...a,targetPhoneId:key(8),revision:'0'});
+ await read(4,'contacts');assert.deepEqual(frame().contacts,['Борис Денисов']);assert.equal(frame().revision,undefined);assert.equal(JSON.stringify(frame()).includes(key(8)),false);
+ pause=true;const wait=new Promise(r=>entered=r),pending=read(5,'contacts');const count=out.length;await wait;events.get('playerDeath')(p);events.get('playerSpawn')(p);release();await pending;assert.equal(out.length,count);const q=queries;await read(6,'contacts');assert.equal(queries,q);
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_contacts')).rows[0].n,1);
+});

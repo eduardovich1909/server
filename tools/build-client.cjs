@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
 const read=file=>fs.readFileSync(path.join(root,file),'utf8').replace(/\r\n/g,'\n').trimEnd();
-const modules=['auth-client','appearance-client','atelier-camera','atelier-preview','inventory-client','inventory/ground-preview-wire','backpack-client-probe','backpack-native-sync','backpack-prop-client','jobs-client','delivery-office-client','delivery-orders-client','construction-client','construction-office-client','construction-material-client','garage-client','dealer-scene','dealer-client','dealer-preview','dealer-ui-client','driving-school-client','courier-client','welcome-client','seatbelt-client','hud-telemetry','world-date','cash-hud-client','idle-camera','phone/preview-client','phone/native-client','phone/state-wire','phone/settings-view','phone/settings-contract','phone/settings-binding','phone/settings-qa-input'];
+const modules=['auth-client','appearance-client','atelier-camera','atelier-preview','inventory-client','inventory/ground-preview-wire','backpack-client-probe','backpack-native-sync','backpack-prop-client','jobs-client','delivery-office-client','delivery-orders-client','construction-client','construction-office-client','construction-material-client','garage-client','dealer-scene','dealer-client','dealer-preview','dealer-ui-client','refuel-browser-owner','refuel-rage-client','fleeca-rage-client','fleeca/native-client','fleeca/availability-client','driving-school-client','courier-client','welcome-client','seatbelt-client','hud-telemetry','world-date','cash-hud-client','idle-camera','phone/preview-client','phone/native-client','phone/state-wire','phone/settings-view','phone/settings-contract','phone/settings-binding','phone/settings-qa-input'];
 const wrappers=modules.map(name=>{
   const id='./regal/'+name+'.js';
   return factoriesEntry(id,read('client_packages/'+id.slice(2)));
@@ -22,7 +22,10 @@ const output=[
   '  function load(id){',
   "    if(id==='./native-client'||id==='./state-wire'||id==='./settings-view'||id==='./settings-contract'||id==='./settings-binding'||id==='./settings-qa-input')id='./regal/phone/'+id.slice(2)+'.js';",
   "    if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';",
-  "    if(id==='../hud-telemetry')id='./regal/hud-telemetry.js';",
+  "    if(id==='../hud-telemetry'||id==='./hud-telemetry')id='./regal/hud-telemetry.js';",
+  "    if(id==='./refuel-browser-owner')id='./regal/refuel-browser-owner.js';",
+  "    if(id==='./fleeca/native-client'||id==='./fleeca/availability-client')id='./regal/'+id.slice(2)+'.js';",
+  "    if(id==='../phone/native-client.js')id='./regal/phone/native-client.js';",
   "    if(id==='./world-date'||id==='../world-date')id='./regal/world-date.js';",
   "    if(id==='./inventory/ground-preview-wire')id='./regal/inventory/ground-preview-wire.js';",
   "    if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';",

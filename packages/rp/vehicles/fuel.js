@@ -202,7 +202,7 @@ async function refuel(c,input){
   });
 }
 // Guard all awaited SQL (including nested cash operations) and the final
-// transaction callback boundary. Never catch revocation inside the transaction.
+// transaction callback and COMMIT submission. Never catch revocation inside the transaction.
 async function refuelAt(c,input,current){
   if(typeof current!=='function')return {code:'invalid'};
   const revoked=new Error('Refuel authorization revoked');
@@ -211,6 +211,7 @@ async function refuelAt(c,input,current){
     try{live=current()===true;}catch(_err){}
     if(!live)throw revoked;
   }
+  let changed=false;
   try{
     check();
     return await refuel({tx:fn=>c.tx(async t=>{
@@ -221,9 +222,9 @@ async function refuelAt(c,input,current){
         check();
         return row;
       }});
-      check();
+      check();changed=result.code==='applied';
       return result;
-    })},input);
+    },()=>{if(changed)check();})},input);
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
 }
 module.exports={prepareFuel,readFuel,initialize,consume,consumeInTransaction,prepareRefuel,refuel,refuelCost,refuelBounds,refuelAt,readRefuelReceipt};

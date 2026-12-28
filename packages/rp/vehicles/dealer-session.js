@@ -26,8 +26,8 @@ function createDealerSession({locations:raw,getStore,getContext,now=Date.now}){
   const locations=normalizeLocations(raw);
   if(!locations||typeof getStore!=='function'||typeof getContext!=='function')throw new TypeError('Invalid dealer session');
   const byId=new Map(locations.map(d=>[d.id,d])),sessions=new WeakMap(),lastOpen=new WeakMap(),inFlight=new Set();let initialization;
-  function identity(p){try{const c=getContext(p);return c&&typeof c.owner==='string'&&c.owner.length>=1&&c.owner.length<=128&&typeof c.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(c.characterId)&&Number(c.characterId)<=2147483647?{owner:c.owner,characterId:c.characterId}:null;}catch(_){return null;}}
-  const same=(a,b)=>a&&b&&a.owner===b.owner&&a.characterId===b.characterId;
+  function identity(p){try{const c=getContext(p);return c&&typeof c.owner==='string'&&c.owner.length>=1&&c.owner.length<=128&&typeof c.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(c.characterId)&&Number(c.characterId)<=2147483647?{owner:c.owner,characterId:c.characterId,lifecycle:c.lifecycle}:null;}catch(_){return null;}}
+  const same=(a,b)=>a&&b&&a.owner===b.owner&&a.characterId===b.characterId&&a.lifecycle===b.lifecycle;
   const actor=c=>JSON.stringify([c.owner,c.characterId]);
   const near=(p,d)=>isWithin(interactionOrigin(p),d.point,4);
   const current=(p,s)=>sessions.get(p)===s&&same(identity(p),s.identity)&&now()<s.expiresAt&&near(p,s.dealer)?p:null;

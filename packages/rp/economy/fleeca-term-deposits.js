@@ -71,7 +71,8 @@ async function readTermDepositReceipt(c,p,operationKey){
 }
 // Future trusted adapter MUST verify actual approved terms, selected session,
 // site, live card rights and explicit consent in current(q), and supply the
-// actual validated time basis via readTime. No production caller exists.
+// actual validated time basis via readTime. The synchronous second tx argument
+// checks both again immediately before COMMIT. No production caller exists.
 async function placeTermDepositAt(c,policy,q,current,readTime){
   if(!policies.has(policy)||quotes.get(q)!==policy||typeof current!=='function'||typeof readTime!=='function')return {code:'invalid'};
   const revoked=new Error('Term deposit authorization revoked'),rollback=new Error('Term deposit conflict rollback');
@@ -103,7 +104,7 @@ async function placeTermDepositAt(c,policy,q,current,readTime){
       if(!(await t.query('UPDATE regal_bank_accounts SET balance=$2 WHERE account_number=$1 RETURNING account_number',[q.accountNumber,row.bankAfter])).rows[0])
         throw Error('Term deposit account lost');
       check();return {code:'applied',receipt:receipt(row)};
-    });
+    },check);
     return live()?result:{code:'unknown'};
   }catch(err){if(err===revoked)return {code:'denied'};if(err===rollback)return refusal;return {code:'unknown'};}
 }
@@ -238,7 +239,7 @@ async function returnMaturePrincipalAt(c,policy,q,current,readTime){
       check();
       return {code:'applied',receipt:returnReceipt({returnOperationKey:q.operationKey,depositKey:q.depositKey,returnAccountNumber:q.accountNumber,
         returnTick:q.observedTick,returnPrincipal:d.principal,interestEstimate:q.interestEstimate,returnBankAfter:after.toString()})};
-    });
+    },check);
     return live()?result:{code:'unknown'};
   }catch(err){return err===revoked?{code:'denied'}:{code:'unknown'};}
 }

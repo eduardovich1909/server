@@ -497,8 +497,7 @@ Strict generation/sequence, fixed TTL and exact native player/auth scope
 are checked on receipt and lookup. Expiry, clock rollback, pause, vehicle,
 death, selection/scope replacement, unavailable or explicit revocation
 retire the generation; later heartbeats of that generation cannot revive
-it. This is deliberately conservative: after a local-only pause/TTL loss,
-a new server observation generation (e.g. leave/re-enter branch) is needed.
+it. After temporary local pause/chat/TTL loss, the retired observation may only request a fresh server generation after controls return and a new positive heartbeat is observed; it never revives locally.
 A previously unseen delayed frame cannot establish its original auth
 scope or sender provenance: it remains only a prompt hint, never an
 admission proof. Actual E is still uninstalled and must independently
@@ -569,3 +568,36 @@ binding, CEF, spawn, DB read/write, payment or boot; existing ordinary
 Fleeca gates still deny QA. A fixture acceptance handle is **not** real
 account data or GTA/native acceptance. Lightweight regression:
 `node --test test/fleeca-qa-probe.test.cjs`.
+
+### Closed Fleeca A2 read pacing
+
+The existing read-only NPC bridge accepts at most one non-close command per
+1000 ms, without a response for a rate-limited command. The closed native
+client owner now holds one exact `recover` or `refresh` intent per displayed
+revision, paced from the last observed state (not the preceding send). It
+rechecks the same browser, focus, selected character, availability, nonce,
+generation and revision immediately before forwarding once. A queued or
+sent read expires after 15 seconds without progress and releases its own UI;
+there is no automatic resend, new payment, or claimed failure of the
+original transaction. Close is immediate. The server limiter, tariffs and
+A2 layout are unchanged. The actual renderer/native owner/bridge regression
+uses isolated PGlite and simulated native/DOM endpoints: pending deposit,
+read-only recovery, historical receipt and immediate fresh balance read
+produce one fixture transaction. This is not a GTA test or a registered
+client transport. Before enabling, verify the real branch/NPC, game clock,
+shared E/focus, callback provenance, lifecycle and the same fast click
+sequence in actual GTA.
+
+### Изолированный обычный запуск Fleeca (только чтение)
+
+`fleeca-private-boot.js` связывает существующие реестр NPC, текущее серверное игровое время, availability и NPC bridge с настоящим `packages/rp/index.js`. Только явно согласованный закрытый профиль `127.0.0.1:22205`, `announce:false`, отдельная БД `regal_test`, обычная авторизация, `REGAL_FLEECA_READ_ENABLED=1`, `REGAL_PRIVATE_FLEECA_NATIVE_ACCEPTED=1`, `REGAL_PRIVATE_FLEECA_UI_ACCEPTED=1`, точный UTF-8 `REGAL_PRIVATE_FLEECA_PROFILE_JSON` (locations/reservations), SHA-256 в `REGAL_PRIVATE_FLEECA_PROFILE_SHA256`. Никаких стандартных мест или значений; измеренные точки только в dimension 0 вне публичного спавна, остальные серверные меню исключены в одиночном пилоте. Для совмещённого закрытого Fleeca/АЗС/гараж существует отдельный серверный арбитраж ниже. NPC создаётся как собственный статический ped и независимо читается обратно; если native pool/model/heading/clock недоступны, запуск закрывается. Игровое время берётся из документированных [World::time.hour](https://wiki.rage.mp/wiki/World%3A%3Atime.hour), [World::time.minute](https://wiki.rage.mp/wiki/World%3A%3Atime.minute), нативные ped и pool: [Ped::Ped](https://wiki.rage.mp/wiki/Ped%3A%3APed), [Ped::isDynamic](https://wiki.rage.mp/wiki/Ped%3A%3AisDynamic), [Pool::toArray](https://wiki.rage.mp/wiki/Pool%3A%3AtoArray). Это API-документация, не доказательство конкретной версии RAGE.
+
+Сервер открывает только read-only сессию при фактической близости к своему NPC в рабочее время (09–22, перерыв 13–14), независимо от краткоживущей подсказки. 250-мс цикл обнаруживает приход игроков и отзывает устаревшие состояния; платёж, открытие счёта, ATM, настройки и телефон не включены. База лениво используется обычным store для **чтения уже подготовленных** таблиц, bridge не допускает транзакции.
+
+`fleeca-rage-client.js` подключён к existing sole E/HUD и approved A2 CEF без изменения экрана. Выдача browser bind только после коррелированного nonce/generation, фактического собственного DOM-ready и подтверждения focus/cursor; глобальные RAGE CEF события не доказывают источник browser, поэтому только ограниченные действия чтения/close, карт/платежей нет. Теряет prompt при паузе/чате/потере наблюдения; после возврата управления и нового heartbeat запрашивает новое поколение у сервера, не открывая меню автоматически. Устаревший фрейм не восстанавливает proof локально. Проверить настоящие native model/heading, часовую границу, уход, повторный вход, чужой фокус, реальный экран и возвращение управления в GTA после измеренного профиля. Профиль и manifest false, запуск не производился. `node --test test/fleeca-private-boot.test.cjs test/fleeca-npc-bridge.test.cjs test/fleeca-availability*.test.cjs test/fleeca-client-owner.test.cjs` — doubles/изолированные PGlite, не GTA.
+
+Совмещённый серверный пилот разрешён только при явном `REGAL_PRIVATE_SHARED_MODAL_ENABLED=1` и обоих самостоятельных accepted/pinned профилях. `private-modal-pilot.js` проверяет разнесение branch/ATM, станции, kiosk и точки выдачи; остальные модали остаются исключены. Общий lease привязан к native player, selected identity/owner/character, эпохе lifecycle и конкретному владельцу; максимум 64 точных акторов. Идентичность с другой native connection не получает второй lease. Старый cancel/close не снимает новый. Перед native и DB действиями каждый bridge продолжает свои проверки; гаражные kiosk-команды не допускаются при живом lease; потеря нативного владения во время SQL не приводит к списанию. Ни один дополнительный флаг не активирован, рабочая БД и сервер не затронуты. Реальная приёмка обеих систем и их переходов в GTA обязательна.
+
+### Возврат подсказки после паузы и пропадания ответа
+
+Только в установленном закрытом обычном Fleeca boot зарегистрирован `regal:fleeca:refreshAvailability(generation)`: непроверенный номер уже наблюдавшейся подсказки, не допуск и не финансовая команда. Серверный observer переиздаёт только текущее положительное поколение в той же свежей нативной ветке, независимо проверяет NPC/часы/игрока, не чаще раза в секунду. При активном банковском lease, изменении владельца/локации/часов, просроченной или неизвестной записи не выдаёт новое поколение. Клиент требует свежего heartbeat после возвращения управления, максимум три штатных запроса на старое поколение; auth/death/vehicle/clock rollback или серверное подтверждение отзыва не восстанавливаются локально. При потерянном close/cancel допускается ограниченный повтор только точного старого nonce/generation, отдельно от нового запроса подсказки или явного E. Это не повтор операции, не вмешательство в другие модали и не автоматическое открытие CEF. Проверено на реальном коде boot/пакетного клиента/рендерера CEF и изолированной PGlite с подменами RAGE. Реальные pause/chat/ESC/возвращение управления и локальный актор дополнительно проверяются непосредственно в GTA.

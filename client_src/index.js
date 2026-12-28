@@ -2,10 +2,10 @@
 // RAGE resolves client requires from the client_packages root.
 // One lock per modal. Defer release until render so consecutive screens share focus.
 const modals=new Set();
-let locked=false, hudVisibility=()=>{},builderPrompt=null,dealerPrompt=null;
+let locked=false, hudVisibility=()=>{},builderPrompt=null,dealerPrompt=null,refuelPrompt=null,fleecaPrompt=null;
 function focusMenu(name,open) {
   if(!open){modals.delete(name);return;}
-  modals.add(name);builderPrompt=null;dealerPrompt=null;
+  modals.add(name);builderPrompt=null;dealerPrompt=null;refuelPrompt=null;fleecaPrompt=null;
   if(locked)return;
   locked=true;
   mp.gui.chat.activate?.(false);
@@ -43,6 +43,11 @@ require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
 require('./regal/phone/preview-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone')});
 const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createPreview:(m,o)=>require('./regal/dealer-preview.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene}),createSession:(m,o)=>require('./regal/dealer-client.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene})});
+// Passive until a vetted private server announces actual station points.
+let refuel=null;
+try{refuel=require('./regal/refuel-rage-client.js').installRefuelRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('refuel')});}catch(_err){}
+let fleeca=null;
+try{fleeca=require('./regal/fleeca-rage-client.js').installFleecaRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('fleeca')});}catch(_err){}
 // One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   if(locked)return;
@@ -50,6 +55,8 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   else if(!nearGarage()&&builderPrompt&&Date.now()-builderPrompt.at<=500&&construction.interaction()===builderPrompt.action){const action=builderPrompt.action;builderPrompt=null;construction.interact(action);}
   else if(sampleCourier.near())sampleCourier.interact();
   else if(!nearGarage()&&dealerPrompt&&Date.now()-dealerPrompt.at<=500&&dealer.interaction()===dealerPrompt.action){const action=dealerPrompt.action;dealerPrompt=null;dealer.interact(action);}
+  else if(!nearGarage()&&refuelPrompt&&Date.now()-refuelPrompt.at<=500&&refuel?.interaction()===refuelPrompt.action){const action=refuelPrompt.action;refuelPrompt=null;fleecaPrompt=null;refuel.interact(action);}
+  else if(!nearGarage()&&fleecaPrompt&&Date.now()-fleecaPrompt.at<=500&&fleeca?.interaction()===fleecaPrompt.action){const action=fleecaPrompt.action;fleecaPrompt=null;fleeca.interact(action);}
   else sampleCourier.interact();
 });
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
@@ -74,7 +81,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   };
   let contextTimer=null, lastContext=null,hudSession=null;
   function drawContext() {
-    builderPrompt=null;dealerPrompt=null;
+    builderPrompt=null;dealerPrompt=null;refuelPrompt=null;fleecaPrompt=null;
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     const session=hudSession,endpoint=hud;
     try {
@@ -90,9 +97,11 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
          completed:builder.completed,nextPickup:builder.nextPickup,code:builder.code,action}:undefined;
       const courier=sampleCourier();
       const dealerAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()?dealer.interaction():null;
+      const refuelAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()&&!dealerAction?refuel?.interaction():null;
+      const fleecaAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()&&!dealerAction&&!refuelAction?fleeca?.interaction():null;
       const cashBalance=cash?.sample();
       const current=JSON.stringify({...local,cash:cashBalance,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
-        delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
+        delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined,refuel:refuelAction?true:undefined,fleeca:fleecaAction?true:undefined});
       // Native context getters may overlap a fresh server identity.
       if(hudSession!==session||hud!==endpoint||!hudReady||modals.size)return;
       if (current!==lastContext) {
@@ -102,13 +111,15 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
       }
       if(publicBuilder&&['officeOpen','pickup','build'].includes(action))builderPrompt={action,at:Date.now()};
       if(dealerAction)dealerPrompt={action:dealerAction,at:Date.now()};
+      if(refuelAction)refuelPrompt={action:refuelAction,at:Date.now()};
+      if(fleecaAction)fleecaPrompt={action:fleecaAction,at:Date.now()};
     } catch (_) { if(hud===endpoint&&hudSession===session)resetHud(); }
   }
 
   function resetHud() {
     cash?.suspend();
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;hudSession=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
+    hud=null; hudReady=false; snapshot=null;hudSession=null;builderPrompt=null;dealerPrompt=null;refuelPrompt=null;fleecaPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);

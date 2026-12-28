@@ -14,7 +14,7 @@ function install(mp,o={}){
   !pool(mp.players)||!pool(mp.peds)||[getSelectedIdentity,getBranchNpc,readGameTime,now].some(f=>typeof f!=='function'))return null;
  try{testConfig(env.REGAL_TEST_DATABASE_URL,config);}catch(_){return null;}
  let active=true;
- const live=new Map(),dead=new WeakSet(),transition=new WeakSet(),retired=new WeakSet();
+ const live=new Map(),refreshing=new WeakSet(),dead=new WeakSet(),transition=new WeakSet(),retired=new WeakSet();
  let counters=history.get(events);if(!counters){counters=new WeakMap();history.set(events,counters);}
  function native(p){
   try{return object(p)&&Number.isSafeInteger(p.id)&&p.id>=0&&mp.players.at(p.id)===p&&mp.players.exists(p)===true;}catch(_){return false;}
@@ -29,7 +29,7 @@ function install(mp,o={}){
  }
  const gate=createFleecaAccess({locations,getSelectedIdentity:identity,readGameTime,readBranchNpc:npc});
  function counter(p){
-  let s=counters.get(p);if(!s){s={generation:0,sequence:0,lastTime:-1};counters.set(p,s);}return s;
+  let s=counters.get(p);if(!s){s={generation:0,sequence:0,lastTime:-1,lastRefresh:-1};counters.set(p,s);}return s;
  }
  function emit(p,s,generation,available){
   if(!native(p)||s.sequence>=Number.MAX_SAFE_INTEGER)return false;
@@ -69,6 +69,22 @@ function install(mp,o={}){
  function invalidate(p,generation,...extra){
   const entry=live.get(p);return !extra.length&&!!entry&&entry.generation===generation&&revoke(p,entry);
  }
+ // Untrusted generation is only a request to resample an EXISTING
+ // current positive observation. No admission, SQL, price or new action.
+ function refresh(p,generation,...extra){
+  if(extra.length||!active||!object(p)||!Number.isSafeInteger(generation)||generation<1||refreshing.has(p))return false;
+  const entry=live.get(p);if(!entry||entry.generation!==generation)return false;
+  refreshing.add(p);
+  try{
+   const s=counter(p),t=now();
+   if(!native(p)||!Number.isSafeInteger(t)||t<0||t<s.lastTime||t-entry.sentAt>=TTL_MS||!entry.bound.current()){
+    revoke(p,entry);return false;
+   }
+   if(s.lastRefresh!==-1&&t-s.lastRefresh<1000||live.get(p)!==entry)return false;
+   s.lastTime=t;s.lastRefresh=t;
+   return revoke(p,entry)&&sample(p);
+  }catch(_){revoke(p,entry);return false;}finally{refreshing.delete(p);}
+ }
  function pulse(){if(active)for(const p of [...live.keys()])sample(p);}
  function transitionStart(p){if(object(p)){transition.add(p);retireCurrent(p);}}
  function transitionEnd(p){if(object(p)){transition.delete(p);retireCurrent(p);}}
@@ -84,6 +100,6 @@ function install(mp,o={}){
  }
  installed.add(events);
  try{for(const [n,f] of handlers){registered.push([n,f]);events.add(n,f);}}catch(_){dispose();return null;}
- return Object.freeze({sample,pulse,invalidate,dispose});
+ return Object.freeze({sample,pulse,invalidate,refresh,dispose});
 }
 module.exports={install,EVENT,TTL_MS};

@@ -130,6 +130,8 @@ function liveGuard(current){try{return current()===true;}catch(_){return false;}
 // Closed principal-only transaction primitive. It is NOT proof of card
 // entitlement, branch/ATM access or a fee quote. Only a future trusted
 // adapter with verified current card/fee/limit terms may call it in gameplay.
+// The production connection's synchronous second tx argument rechecks scope
+// after this callback and immediately before submitting COMMIT.
 async function moveCashAt(c,input,current){
   if(typeof current!=='function'||!validGuardedMove(input))return {code:'invalid'};
   const p=guardedMoveTerms(input),revoked=new Error('Cash movement authorization revoked');
@@ -142,7 +144,7 @@ async function moveCashAt(c,input,current){
         check();const row=await t.query(...args);check();return row;
       }});
       check();return result;
-    })},p,p.accountNumber);
+    },check)},p,p.accountNumber);
     return liveGuard(current)?result:{code:'unknown'};
   }catch(err){
     // An actual COMMIT followed by a lost response is indistinguishable from
@@ -565,7 +567,7 @@ async function guardedTransfer(c,input,current,tracking,intentToken){
         check();const row=await t.query(...args);check();return row;
       }});
       check();return result;
-    })},p,w,p.senderAccountNumber,intentToken);
+    },check)},p,w,p.senderAccountNumber,intentToken);
     return liveGuard(current)?result:{code:'unknown'};
   }catch(err){return err===revoked?{code:'denied'}:{code:'unknown'};}
 }
@@ -609,7 +611,7 @@ async function guardedIntentTx(c,current,fn){
       check();
       const result=await fn({query:async(...args)=>{check();const row=await t.query(...args);check();return row;}});
       check();return result;
-    });
+    },check);
     return liveGuard(current)?result:{code:'unknown'};
   }catch(e){return {code:e===revoked?'denied':'unknown'};}
 }
@@ -873,8 +875,8 @@ async function readCardOpeningReceipt(c,p){
     [p.owner,p.characterId,p.operationKey])).rows[0]??null;
 }
 // Wrap the original atomic domain, including its nested cash operations.
-// Revocation must throw inside the transaction, never return a successful
-// callback after any partial write. COMMIT itself cannot be reversed.
+// Revocation must throw inside the transaction, including the synchronous
+// pre-COMMIT boundary. A COMMIT already submitted cannot be reversed.
 async function openWithCardAt(c,policy,p,current,attemptToken){
   if(typeof current!=='function')return {code:'invalid'};
   const revoked=new Error('Card opening authorization revoked');
@@ -888,7 +890,7 @@ async function openWithCardAt(c,policy,p,current,attemptToken){
         check();const row=await t.query(...args);check();return row;
       }});
       check();return result;
-    })},policy,p,attemptToken);
+    },check)},policy,p,attemptToken);
     return live()?result:{code:'unknown'};
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
 }

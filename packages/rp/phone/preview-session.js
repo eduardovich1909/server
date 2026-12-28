@@ -7,6 +7,9 @@ const {options:qaOptions}=require('../qa/features');
 const {isScope,isPhoneId,readIdentity}=require('./identity');
 const {readGaragePage}=require('./garage-read');
 const {prepareOwnership}=require('../vehicles/ownership');
+const messagePreview=require('./message-preview');
+const {options:readerOptions}=require('./read-preview-profile');
+const {listContacts}=require('./contacts');
 const NS='regal:phonePreview:',LIFE=60000,WAIT=8000,LIMIT=4;
 const correlation=v=>typeof v==='string'&&/^[a-z0-9]{1,32}$/.test(v);
 function ordinaryEnabled(env,config){
@@ -17,6 +20,7 @@ function enabled(env,config){return ordinaryEnabled(env,config)||!!qaOptions(env
 function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,identityReadinessQaAccepted=false,now=Date.now}){
  const qa=qaOptions(env,config,'phone');
  const readinessAccepted=!!qa&&identityReadinessQaAccepted===true;
+ const reader=qa?null:readerOptions(env,config);
  if(!qa&&!ordinaryEnabled(env,config))return null;
  if(typeof getStore!=='function'||typeof getIdentity!=='function')throw TypeError('Invalid phone preview contract');
  const sessions=new WeakMap(),opening=new WeakMap(),lastOpen=new WeakMap(),retired=new WeakSet(),active=new Set(),lastProbe=new WeakMap();
@@ -49,8 +53,9 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
    // plain lifecycle/session record without further external calls. This
    // bounded pair is not atomic: the host must synchronously signal lifecycle
    // invalidation rather than silently replace native/selected context.
-   if(nativeId!==undefined&&(p.id!==nativeId||!Number.isFinite(p.health)||p.health<=0))return {reason:'pool'};
-   return getIdentity(p)===scope&&sameFields(scope,readScope)&&(nativeId===undefined||p.id===nativeId)?{scope,readScope}:{reason:'selection'};
+   if(nativeId!==undefined&&(p.id!==nativeId||!Number.isFinite(p.health)||p.health<=0||p.id!==nativeId))return {reason:'pool'};
+   // The final identity check must follow all native getters, including id.
+   return getIdentity(p)===scope&&sameFields(scope,readScope)?{scope,readScope}:{reason:'selection'};
   }catch(_){return {reason:'selection'};}
  }
  const sameFields=(a,b)=>a.owner===b.owner&&a.characterId===b.characterId;
@@ -79,7 +84,12 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
   return true;
  }
  function time(){const v=now();return Number.isSafeInteger(v)&&v>=0?v:null;}
- function reply(p,event,args){try{p.call(NS+event,args);}catch(_){}}
+ // Resolve the native callable once, before the final scope/lifecycle guard.
+ // A property getter can synchronously invalidate the selected actor.
+ function captureReply(p){
+  try{const call=p.call;return typeof call==='function'?(event,args)=>{try{Reflect.apply(call,p,[NS+event,args]);}catch(_){}}:null;}catch(_){return null;}
+ }
+ function reply(p,event,args){captureReply(p)?.(event,args);}
  function open(p,...args){
   if(!p||typeof p!=='object'||retired.has(p)||args.length!==1||!correlation(args[0]))return;
   const attempt={};opening.set(p,attempt);
@@ -91,16 +101,23 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
   try{const s={scope,nativeId,revoked:false,readScope,token:randomBytes(16).toString('hex'),at:t,seq:0,last:t-500,cursor:null,pending:false};
    if(opening.get(p)!==attempt||retired.has(p))return;
    if(readinessAccepted)s.readinessRevoked=false;
-   sessions.set(p,s);reply(p,'opened',[args[0],s.token,...(qa&&settingsQaAccepted===true?['qa-settings-v1']:[])]);
+   const send=captureReply(p);if(!send)return;
+   const fresh=selected(p,nativeId);
+   if(fresh.scope!==scope||!sameFields(fresh.readScope,readScope)||opening.get(p)!==attempt||retired.has(p))return;
+   const readAllowed=!!reader&&reader.allows(readScope);s.messages=readAllowed&&reader.messages;s.contacts=readAllowed&&reader.contacts;s.messageView=null;
+   const marker=s.messages&&s.contacts?'private-contacts-messages-read-v1':s.messages?'private-messages-read-v1':s.contacts?'private-contacts-read-v1':null;
+   sessions.set(p,s);send('opened',[args[0],s.token,...(qa&&settingsQaAccepted===true?['qa-settings-v1']:marker?[marker]:[])]);
   }catch(_){reply(p,'opened',[args[0],'','unavailable']);}
  }
  async function read(p,...args){
-  if(args.length!==3)return;
-  const [token,seq,kind]=args,s=sessions.get(p),t=time();
+  if(args.length!==3&&args.length!==4)return;
+  const [token,seq,kind,index]=args,s=sessions.get(p),t=time();
+  const messageRead=!!s?.messages&&messagePreview.kinds.has(kind),contactRead=!!s?.contacts&&kind==='contacts';
+  if(messageRead&&kind==='thread'?args.length!==4||!Number.isInteger(index)||index<0||index>=25:args.length!==3)return;
   const readiness=kind==='identityReadiness'&&readinessAccepted;
   if(!s||s.token!==token)return;
   if(readiness&&!readinessMatches(p,s))return;
-  if(!Number.isSafeInteger(seq)||seq!==s.seq+1||(!readiness&&!['garage','next'].includes(kind))||t===null||t<s.last||t-s.at>=LIFE||(!readiness&&!matches(p,s))||s.pending)return;
+  if(!Number.isSafeInteger(seq)||seq!==s.seq+1||(!readiness&&!messageRead&&!contactRead&&!['garage','next'].includes(kind))||t===null||t<s.last||t-s.at>=LIFE||(!readiness&&!matches(p,s))||s.pending)return;
   if(t-s.last<250||active.size>=LIMIT||active.has(p))return;
   if(kind==='next'&&s.cursor===null)return;
   s.seq=seq;s.last=t;s.pending=true;active.add(p);
@@ -123,9 +140,31 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
     else if(r?.kind==='identity'&&isPhoneId(r.phoneId))result='identityReady';
    }catch(_){}
    finally{active.delete(p);s.pending=false;}
-   if(current())reply(p,'identityReadiness',[token,seq,result]);
+   const send=captureReply(p);if(send&&current())send('identityReadiness',[token,seq,result]);
    return;
   }
+  if(contactRead){
+   s.messageView=null;s.cursor=null;let frame={kind:'contactsError',seq:1};
+   try{
+    if(!current())return;const store=await getStore();if(!current())return;
+    const db=store.connection;if(!current())return;const book=await listContacts(db,s.readScope);
+    if(!current())return;if(book)frame={kind:'contacts',seq:1,remainingMs:WAIT,readOnly:true,contacts:book.contacts.map(v=>v.nickname)};
+   }catch(_){}finally{active.delete(p);s.pending=false;}
+   const send=captureReply(p);if(send&&current())send('page',[token,seq,JSON.stringify(frame)]);return;
+  }
+  if(messageRead){
+   const prior=s.messageView;s.messageView=null;s.cursor=null;
+   let frame={kind:'messagesError',seq:1};
+   try{
+    if(!current())return;const store=await getStore();if(!current())return;
+    const db=store.connection;if(!current())return;
+    const r=await messagePreview.read(db,s.readScope,prior,kind,index,t,current,WAIT);
+    if(!current())return;frame=r.frame;s.messageView=r.view;
+   }catch(_){}finally{active.delete(p);s.pending=false;}
+   const send=captureReply(p);if(send&&current())send('page',[token,seq,JSON.stringify(frame)]);
+   return;
+  }
+  s.messageView=null;
   let frame={kind:'error',seq:1};
   try{
    const store=await getStore();if(!current())return;
@@ -139,14 +178,15 @@ function install(mp,{env,config,getStore,getIdentity,settingsQaAccepted=false,id
    }else s.cursor=null;
   }catch(_){s.cursor=null;}
   finally{active.delete(p);s.pending=false;}
-  if(current())reply(p,'page',[token,seq,JSON.stringify(frame)]);
+  const send=captureReply(p);if(send&&current())send('page',[token,seq,JSON.stringify(frame)]);
  }
  // Capability hint only: no identity, session token, or ownership read.
  // This distinguishes an enabled profile from an intentionally absent server.
  mp.events.add(NS+'probe',(p,...args)=>{
   if(args.length||!member(p)||qa&&!identity(p))return;
   const t=time(),last=lastProbe.get(p);if(t===null||last!==undefined&&(t<last||t-last<1000))return;
-  lastProbe.set(p,t);reply(p,'profile',[true]);
+  const send=captureReply(p);if(!send||!member(p)||qa&&!identity(p))return;
+  lastProbe.set(p,t);send('profile',[true]);
  });
  mp.events.add(NS+'open',open);mp.events.add(NS+'read',read);
  mp.events.add('playerQuit',p=>{retired.add(p);opening.delete(p);sessions.delete(p);lastOpen.delete(p);lastProbe.delete(p);});

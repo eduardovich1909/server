@@ -14,7 +14,7 @@ const point=({x,y,z,dimension})=>Object.freeze({x,y,z,dimension});
 function options(env,config,shared=false){
   // Only the validated common profile may opt into shared mode. The normal
   // standalone options continue rejecting separate job/school profiles.
-  if(!(shared===true&&env?.REGAL_SHARED_ACTIVITIES_ENABLED==='1')&&['REGAL_DELIVERY_OFFICE_ENABLED','REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED'].some(k=>env?.[k]==='1'))return null;
+  if(!(shared==='walking-construction'&&require('./walking-construction-profile').deliveryOptions(env,config))&&!(shared===true&&env?.REGAL_SHARED_ACTIVITIES_ENABLED==='1')&&['REGAL_DELIVERY_OFFICE_ENABLED','REGAL_DELIVERY_ORDERS_ENABLED','REGAL_DELIVERY_TRANSPORT_ENABLED','REGAL_DRIVING_SCHOOL_ENABLED','REGAL_SHARED_ACTIVITIES_ENABLED'].some(k=>env?.[k]==='1'))return null;
   const settings=D.options(env,config);if(!settings)return null;
   let uniform=null;
   if(env.REGAL_CONSTRUCTION_UNIFORM_ENABLED==='1'){
@@ -51,7 +51,7 @@ function createForeman(mp,office){
   }
   return available;
 }
-function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause=sleep,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
+function install(mp,{settings,getStore,getContext,getIdentity,coordinator,now=Date.now,pause=sleep,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
   if(typeof mp?.events?.add!=='function'||typeof getStore!=='function'||typeof getContext!=='function'||!['acquire','current','release'].every(k=>typeof coordinator?.[k]==='function')||
     !Number.isFinite(settings?.office?.heading)||!Array.isArray(settings.routes)||settings.routes.length<1||settings.routes.length>3||!settings.routes.every(r=>D.validRoute(r,settings.office)))throw new Error('Invalid construction session');
   const office=Object.freeze({...point(settings.office),heading:settings.office.heading}),routes=settings.routes.map(r=>Object.freeze({...r,pickup:point(r.pickup),site:point(r.site)})),pickup=routes[0].pickup;
@@ -132,8 +132,9 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     if(previous&&(previous.busy||time-(previous[field]??-Infinity)<1000))return;
     const request={...previous,busy:true,cancelled:false,[field]:time,stop:null};
     requests.set(p,request);materialReads.delete(p);let lease,result={code:'unavailable'};
-    const alive=()=>requests.get(p)===request&&!request.cancelled&&sameIdentity(context(p),identity);
-    const current=()=>alive()&&(!needsLease||coordinator.current(lease))&&(!officeAction||near(p))?p:null;
+    const held=()=>requests.get(p)===request&&!request.cancelled;
+    const alive=()=>held()&&sameIdentity(context(p),identity)&&held();
+    const current=()=>alive()&&(!needsLease||coordinator.current(lease))&&(!officeAction||near(p))&&alive()?p:null;
     const [key,shiftId,taskId]=args;
     try{
       if(needsLease){lease=coordinator.acquire(p,'work');if(!lease){result={code:'activityBusy'};return;}}
@@ -177,12 +178,51 @@ function install(mp,{settings,getStore,getContext,coordinator,now=Date.now,pause
     }catch(_){if(alive())material?.revoke(p);/* Do not leak database or native error details. */}
     finally{
       coordinator.release(lease);
-      if(alive()){
+      try{if(alive()){
+        const send=p.call,payload=JSON.stringify(result);
+        if(typeof send==='function'&&alive()&&(!officeAction||near(p))&&alive())Reflect.apply(send,p,[NS+'result',[key,payload]]);
+      }}catch(_){}finally{if(requests.get(p)===request){if(request.cancelled)requests.delete(p);else request.busy=false;}}
+    }
+  }
+  // Read-only historical settlement recovery. Unlike build/sync this never
+  // initializes the profession, takes a work lease, expires a task, or pays.
+  async function recoverReceipt(p,args){
+    if(args.length!==3||!validKey(args[0])||!hex(args[1])||!hex(args[2])||typeof getIdentity!=='function')return;
+    const [key,shiftId,taskId]=args;
+    let nativeId,selected,atPlayer,exists;
+    try{nativeId=p.id;selected=getIdentity(p);atPlayer=mp.players.at;exists=mp.players.exists;}catch(_){return;}
+    if(!Number.isSafeInteger(nativeId)||nativeId<0||!selected||typeof atPlayer!=='function'||typeof exists!=='function')return;
+    const identity={owner:selected.owner,characterId:selected.characterId};
+    const exact=()=>{
+      try{
+        const native=()=>p.id===nativeId&&Reflect.apply(atPlayer,mp.players,[nativeId])===p&&Reflect.apply(exists,mp.players,[p])===true&&p.id===nativeId;
+        return native()&&sameIdentity(context(p),identity)&&getIdentity(p)===selected&&native()&&getIdentity(p)===selected&&p.id===nativeId;
+      }catch(_){return false;}
+    };
+    if(!exact())return;
+    const previous=requests.get(p),time=now();
+    if(previous&&(previous.busy||time-(previous.receiptAt??-Infinity)<1000))return;
+    const request={...previous,busy:true,cancelled:false,receiptAt:time,stop:null};requests.set(p,request);
+    const held=()=>requests.get(p)===request&&!request.cancelled;
+    const current=()=>held()&&exact()&&held();
+    let result={code:'unavailable'};
+    try{
+      // The selected character already uses the initialized character store.
+      // No D.prepare or connection() here: missing profession schema is unknown.
+      const store=await getStore();if(!current())return;
+      result=await D.readReceipt(store.connection,{...identity,shiftId,taskId});
+    }catch(_){}
+    finally{
+      if(current()){
         request.busy=false;
-        if(!officeAction||near(p))call(p,'result',[key,JSON.stringify(result)]);
+        try{
+          const send=p.call;
+          if(typeof send==='function'&&current())Reflect.apply(send,p,[NS+'result',[key,JSON.stringify(result)]]);
+        }catch(_){}
       }else if(requests.get(p)===request)requests.delete(p);
     }
   }
+  mp.events.add(NS+'receipt',(p,...args)=>recoverReceipt(p,args));
   for(const action of ['sync','officeOpen','start','end','pickup','build'])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
   function cancel(p){
     const r=requests.get(p);if(!r)return;

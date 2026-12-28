@@ -12,11 +12,11 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  const reward=v=>numberText(v)&&Number(v)>0&&Number(v)<=1000000;
  const xp=v=>integer(v,1,100000);
  const statuses=(d)=>({uniformStatus:['worn','available','unavailable'].includes(d.uniformStatus)?d.uniformStatus:undefined,materialStatus:['published','inactive','hidden','unavailable'].includes(d.materialStatus)?d.materialStatus:undefined});
- let office=null,selected=false,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
- let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,presentation=true;
+ let office=null,selected=false,selectedId=null,unknownBuild=null,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
+ let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,suspended=false,presentation=true;
  const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
  const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
- const alive=()=>{try{return selected&&!!office&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
+ const alive=()=>{try{return selected&&!!office&&!suspended&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
  const at=t=>alive()&&!mp.players.local.vehicle&&distance(t)<=3;
  const free=()=>{try{const p=mp.players.local,t=p.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}};
  function shiftOf(s,ended=false){
@@ -49,7 +49,15 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  function clearRoute(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute(false);}catch(_){}try{old?.destroy();}catch(_){}}
  function change(next){const old=state?.task?.site||state?.pickup,target=next?.task?.site||next?.pickup;if(!same(old,target)){clearRoute();retry=-Infinity;}state=next;}
  function recover(delay=1600,keepNotice=false){pending=null;offer=null;change(null);if(!keepNotice)notice=null;nextSync=now()+delay;}
- function reset(){office=null;selected=false;wasAlive=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
+ function recoverBuild(req){
+  if(req?.action==='build'&&req.finishTerms&&req.finishTerms.characterId===selectedId){
+   unknownBuild={...req.finishTerms,attempts:0,nextAt:now()+2000,until:now()+30000};
+  }else if(req?.action==='receipt'&&unknownBuild){
+   if(unknownBuild.attempts>=3||now()>=unknownBuild.until)unknownBuild=null;else unknownBuild.nextAt=now()+2000;
+  }
+  recover();
+ }
+ function reset(){office=null;selected=false;selectedId=null;unknownBuild=null;wasAlive=false;suspended=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
  function route(){
   const target=state?.task?.site||state?.pickup;
   if(!presentation||!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
@@ -60,24 +68,27 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   if(blip&&!routeSet&&blip.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearRoute();}
  }
  function request(action,...args){
-  if(!alive()||pending)return false;
-  const t=now(),last=action==='sync'?lastSync:action==='officeOpen'?lastOffice:lastMutation;
+  if(!alive()||pending||(action==='receipt'?!unknownBuild:!!unknownBuild))return false;
+  const t=now(),last=['sync','receipt'].includes(action)?lastSync:action==='officeOpen'?lastOffice:lastMutation;
   if(t-last<1150)return false;
   const key='c'+t.toString(36)+'_'+(++seq).toString(36);
   pending={key,action,args,at:t,deadline:t+8000};
-  if(action==='sync')lastSync=t;else if(action==='officeOpen')lastOffice=t;else lastMutation=t;
-  try{mp.events.callRemote(NS+action,key,...args);return true;}catch(_){recover();return false;}
+  if(action==='build'&&selectedId&&state?.task)pending.finishTerms={characterId:selectedId,shiftId:state.shift.shiftId,taskId:state.task.taskId,reward:state.task.reward,xp:state.task.xp};
+  if(action==='receipt'){unknownBuild.attempts++;pending.deadline=Math.min(pending.deadline,unknownBuild.until);}
+  if(['sync','receipt'].includes(action))lastSync=t;else if(action==='officeOpen')lastOffice=t;else lastMutation=t;
+  try{mp.events.callRemote(NS+action,key,...args);return true;}catch(_){recoverBuild(pending);return false;}
  }
  function tick(){
   if(!alive()){
-   if(wasAlive){recover(0);report=null;clearRoute();}wasAlive=false;return false;
+   if(wasAlive){recoverBuild(pending);report=null;clearRoute();}wasAlive=false;return false;
   }
   if(!wasAlive){wasAlive=true;nextSync=now();}
-  if(pending&&now()>=pending.deadline)recover();
+  if(pending&&now()>=pending.deadline)recoverBuild(pending);
+  if(unknownBuild&&now()>=unknownBuild.until){unknownBuild=null;recover(0);}
   if(offer&&(now()>=offer.until||!at(office)))offer=null;
   if(notice&&now()>=notice.until)notice=null;
   if(state?.task&&seconds(state.task)<=0&&!pending){offer=null;change(null);nextSync=now();}
-  if(!pending&&!offer&&!notice&&!isMenuOpen()&&now()>=nextSync)request('sync');
+  if(!pending&&!offer&&!notice&&!isMenuOpen()){if(unknownBuild&&now()>=unknownBuild.nextAt)request('receipt',unknownBuild.shiftId,unknownBuild.taskId);else if(!unknownBuild&&now()>=nextSync)request('sync');}
   route();return true;
  }
  function readReport(d,req){
@@ -87,13 +98,23 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  }
  mp.events.add(NS+'available',raw=>{
   const p=point(parse(raw)?.office);if(!p)return;
-  if(office&&!same(office,p)){recover(0);report=null;}
+  if(office&&!same(office,p)){unknownBuild=null;recover(0);report=null;}
   office=p;nextSync=now();
  });
- mp.events.add('regal:characters:state',raw=>{if(parse(raw)?.status==='selected'){if(!selected)nextSync=now();selected=true;}});
+ mp.events.add('regal:characters:state',raw=>{const d=parse(raw);if(d?.status==='selected'){
+  const id=typeof d.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(d.characterId)&&Number(d.characterId)<=2147483647?d.characterId:null;
+  if(!selected)nextSync=now();
+  if(selected&&selectedId!==id){unknownBuild=null;recover(0);report=null;}
+  selectedId=id;selected=true;
+ }});
+
  for(const n of ['regal:auth:open','regal:characters:open'])mp.events.add(n,reset);
  mp.events.add('regal:appearance:open',()=>{offer=null;});
- mp.events.add('playerDeath',()=>{recover(0);report=null;wasAlive=false;clearRoute();});
+ // Reject stale responses even if respawn reuses the same selected wrapper.
+ // Keep only the exact pending settlement for a bounded read-only check.
+ function retireLife(dead,actor){if(actor&&actor!==mp.players?.local)return;suspended=dead;recoverBuild(pending);report=null;wasAlive=false;clearRoute();}
+ mp.events.add('playerDeath',actor=>retireLife(true,actor));
+ mp.events.add('playerSpawn',actor=>retireLife(false,actor));
  mp.events.add(NS+'building',(key,raw)=>{
   if(!alive()||pending?.action!=='build'||pending.key!==key||now()>=pending.deadline||pending.build||state?.kind!=='carrying')return;
   const d=parse(raw),t=state.task;
@@ -103,7 +124,17 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  mp.events.add(NS+'result',(key,raw)=>{
   if(!pending||pending.key!==key||!alive()||now()>=pending.deadline)return;
   const req=pending;pending=null;const d=parse(raw);nextSync=now()+15000;
-  if(!d||typeof d.code!=='string'){recover();return;}
+  if(req.action==='receipt'){
+   const u=unknownBuild;
+   if(!u||u.characterId!==selectedId||d?.code!=='receipt'||d.shiftId!==u.shiftId||d.taskId!==u.taskId||!['carrying','paid','expired'].includes(d.status)){recoverBuild(req);return;}
+   if(d.status==='paid'){
+    const r=d.receipt;
+    if(!r||r.taskId!==u.taskId||r.reward!==u.reward||r.xp!==u.xp||!numberText(r.balanceAfter)||Number(r.balanceAfter)>Number.MAX_SAFE_INTEGER){recoverBuild(req);return;}
+    notice={kind:'paid',reward:r.reward,xp:r.xp,nextPickup:false,until:now()+3500};clearRoute();
+   }
+   unknownBuild=null;nextSync=now();return;
+  }
+  if(!d||typeof d.code!=='string'||req.action==='build'&&d.code==='unavailable'){recoverBuild(req);return;}
   if(req.action==='sync'||req.action==='officeOpen'){
    const n=snapshot(d,req.action==='officeOpen',req.at);if(!n){recover();return;}
    change(n);if(req.action==='officeOpen'&&at(office)&&free())offer={until:now()+30000,kind:n.kind,shiftId:n.shift?.shiftId};return;
@@ -120,10 +151,10 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   }
   if(req.action==='build'&&['paid','replayed','expired'].includes(d.code)&&state?.task?.taskId===req.args[1]&&state.shift.shiftId===req.args[0]){
    const t=state.task,r=d.receipt;
-   if(d.code!=='expired'&&(!r||r.taskId!==t.taskId||r.reward!==t.reward||r.xp!==t.xp||!numberText(r.balanceAfter))){recover();return;}
+   if(d.code!=='expired'&&(!r||r.taskId!==t.taskId||r.reward!==t.reward||r.xp!==t.xp||!numberText(r.balanceAfter))){recoverBuild(req);return;}
    const next=snapshot(d.next,false,req.at);
    // Never accept the just-completed material as a new active task.
-   if(next?.task?.taskId===t.taskId||next?.shift&&next.shift.shiftId!==req.args[0]){recover();return;}
+   if(next?.task?.taskId===t.taskId||next?.shift&&next.shift.shiftId!==req.args[0]){recoverBuild(req);return;}
    change(next);if(!next)nextSync=now();
    if(d.code==='paid'){notice={kind:'paid',reward:r.reward,xp:r.xp,...(next?.shift?.shiftId===req.args[0]&&integer(next.completed,1,2147483647)?{completed:next.completed}:{}),nextPickup:next?.kind==='pickup',until:now()+3500};clearRoute();}
    return;
@@ -135,11 +166,11 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   if(['tooSoon','interrupted','animationUnavailable','activityBusy','busy','position','unavailable'].includes(d.code)){
    recover(1600);notice={kind:'error',code:d.code,until:now()+2000};return;
   }
-  recover();
+  recoverBuild(req);
  });
  function target(){return state?.kind==='carrying'&&seconds(state.task)>0?state.task.site:state?.kind==='pickup'?state.pickup:null;}
  function interaction(){
-  if(!alive()||!state||pending||offer||notice||report||!free())return null;
+  if(!alive()||!state||pending||unknownBuild||offer||notice||report||!free())return null;
   return at(office)?'officeOpen':at(target())?(state.kind==='pickup'?'pickup':'build'):null;
  }
  const near=()=>!!interaction();

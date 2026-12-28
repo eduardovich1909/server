@@ -1155,6 +1155,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const unpackBatch=b=>({batchId:b.batchId,total:b.total,paid:b.paid,expired:b.expired,jobs:b.jobs.map(unpack)});
   const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
   let initialSync=false,enabled=false,embeddedMap=false,roadLayer=null,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
+  let suspended=false;
   let unknownFinish=null; // one bounded, session-local read-only reconciliation
   let inventoryWatch=null; // native inventory only, never a CEF request or authoritative slot list
   let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
@@ -1191,7 +1192,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){inventoryWatch=null;close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function reset(){suspended=false;inventoryWatch=null;close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(req=pending){
     if(req?.settlement&&unknownFinish){
       if(unknownFinish.attempts>=3)unknownFinish=null;else unknownFinish.nextAt=now()+2000;
@@ -1209,7 +1210,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!routeSet&&blip?.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearBlip();blipRetry=now();}
   }
   function request(action,arg,line,batchId){
-    if(!enabled||!selected||pending||(action==='settlement'?!unknownFinish:!!unknownFinish))return false;
+    if(!enabled||!selected||suspended||!isLocalPlayerAlive(mp.players?.local)||pending||(action==='settlement'?!unknownFinish:!!unknownFinish))return false;
     const read=action==='sync'||action==='settlement';
     const time=now(),last=read?lastSync:action==='open'?lastOpen:lastMutation;
     if(time-last<1150)return false;
@@ -1248,6 +1249,15 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){if(!selected)initialSync=true;selected=true;if(enabled)nextSync=now();}}catch(_){}});
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add('regal:appearance:open',close);
+  // Local native death/spawn is a distinct interaction lifetime even when
+  // the character does not change. Retain only the exact pending settlement
+  // terms for a read-only reconciliation, never an old result or route.
+  function retireLife(dead,actor){
+    if(actor&&actor!==mp.players?.local)return;
+    suspended=dead;inventoryWatch=null;recover();notice=null;
+  }
+  mp.events.add('playerDeath',actor=>retireLife(true,actor));
+  mp.events.add('playerSpawn',actor=>retireLife(false,actor));
   mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','restored','ended','replayed'].includes(d.code))nextSync=now();});
   mp.events.add(NS+'handoff',(key,raw)=>{
     if(!enabled||!selected||!['finish','batchFinish'].includes(pending?.action)||pending.key!==key||pending.handoff||state?.kind!=='delivery')return;
@@ -1261,7 +1271,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   }
   mp.events.add(NS+'damaged',id=>{if(hex(id)&&showDamage(id))inventoryWatch?.(null);});
   mp.events.add(NS+'result',(key,raw)=>{
-    if(!pending||pending.key!==key||!selected||!enabled)return;
+    if(!pending||pending.key!==key||!selected||!enabled||suspended||!isLocalPlayerAlive(mp.players?.local))return;
     const req=pending;pending=null;const d=decode(raw);
     if(req.action==='settlement'){
       const u=unknownFinish;
@@ -1416,7 +1426,8 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const canChoose=()=>!!state?.batch&&(!notice||notice.kind==='batchRestored')&&!pending&&!browser&&free()&&onFoot()&&(state.kind==='batchSelect'||!at(state.point));
   const near=()=>!hasExpired()&&(canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point));
   function sample(){
-    if(!enabled||!selected)return undefined;tick();
+    if(!enabled||!selected)return undefined;
+    if(suspended||!isLocalPlayerAlive(mp.players?.local)){clearBlip();return undefined;}tick();
     if(unknownFinish){
       if(!pending&&!browser&&!isMenuOpen()&&now()>=unknownFinish.nextAt)
         request('settlement',unknownFinish.shiftId,unknownFinish.jobId,unknownFinish.batchId);
@@ -1464,11 +1475,11 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  const reward=v=>numberText(v)&&Number(v)>0&&Number(v)<=1000000;
  const xp=v=>integer(v,1,100000);
  const statuses=(d)=>({uniformStatus:['worn','available','unavailable'].includes(d.uniformStatus)?d.uniformStatus:undefined,materialStatus:['published','inactive','hidden','unavailable'].includes(d.materialStatus)?d.materialStatus:undefined});
- let office=null,selected=false,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
- let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,presentation=true;
+ let office=null,selected=false,selectedId=null,unknownBuild=null,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
+ let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,suspended=false,presentation=true;
  const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
  const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
- const alive=()=>{try{return selected&&!!office&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
+ const alive=()=>{try{return selected&&!!office&&!suspended&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
  const at=t=>alive()&&!mp.players.local.vehicle&&distance(t)<=3;
  const free=()=>{try{const p=mp.players.local,t=p.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}};
  function shiftOf(s,ended=false){
@@ -1501,7 +1512,15 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  function clearRoute(){const old=blip;blip=null;blipPoint=null;routeSet=false;try{old?.setRoute(false);}catch(_){}try{old?.destroy();}catch(_){}}
  function change(next){const old=state?.task?.site||state?.pickup,target=next?.task?.site||next?.pickup;if(!same(old,target)){clearRoute();retry=-Infinity;}state=next;}
  function recover(delay=1600,keepNotice=false){pending=null;offer=null;change(null);if(!keepNotice)notice=null;nextSync=now()+delay;}
- function reset(){office=null;selected=false;wasAlive=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
+ function recoverBuild(req){
+  if(req?.action==='build'&&req.finishTerms&&req.finishTerms.characterId===selectedId){
+   unknownBuild={...req.finishTerms,attempts:0,nextAt:now()+2000,until:now()+30000};
+  }else if(req?.action==='receipt'&&unknownBuild){
+   if(unknownBuild.attempts>=3||now()>=unknownBuild.until)unknownBuild=null;else unknownBuild.nextAt=now()+2000;
+  }
+  recover();
+ }
+ function reset(){office=null;selected=false;selectedId=null;unknownBuild=null;wasAlive=false;suspended=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
  function route(){
   const target=state?.task?.site||state?.pickup;
   if(!presentation||!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
@@ -1512,24 +1531,27 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   if(blip&&!routeSet&&blip.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearRoute();}
  }
  function request(action,...args){
-  if(!alive()||pending)return false;
-  const t=now(),last=action==='sync'?lastSync:action==='officeOpen'?lastOffice:lastMutation;
+  if(!alive()||pending||(action==='receipt'?!unknownBuild:!!unknownBuild))return false;
+  const t=now(),last=['sync','receipt'].includes(action)?lastSync:action==='officeOpen'?lastOffice:lastMutation;
   if(t-last<1150)return false;
   const key='c'+t.toString(36)+'_'+(++seq).toString(36);
   pending={key,action,args,at:t,deadline:t+8000};
-  if(action==='sync')lastSync=t;else if(action==='officeOpen')lastOffice=t;else lastMutation=t;
-  try{mp.events.callRemote(NS+action,key,...args);return true;}catch(_){recover();return false;}
+  if(action==='build'&&selectedId&&state?.task)pending.finishTerms={characterId:selectedId,shiftId:state.shift.shiftId,taskId:state.task.taskId,reward:state.task.reward,xp:state.task.xp};
+  if(action==='receipt'){unknownBuild.attempts++;pending.deadline=Math.min(pending.deadline,unknownBuild.until);}
+  if(['sync','receipt'].includes(action))lastSync=t;else if(action==='officeOpen')lastOffice=t;else lastMutation=t;
+  try{mp.events.callRemote(NS+action,key,...args);return true;}catch(_){recoverBuild(pending);return false;}
  }
  function tick(){
   if(!alive()){
-   if(wasAlive){recover(0);report=null;clearRoute();}wasAlive=false;return false;
+   if(wasAlive){recoverBuild(pending);report=null;clearRoute();}wasAlive=false;return false;
   }
   if(!wasAlive){wasAlive=true;nextSync=now();}
-  if(pending&&now()>=pending.deadline)recover();
+  if(pending&&now()>=pending.deadline)recoverBuild(pending);
+  if(unknownBuild&&now()>=unknownBuild.until){unknownBuild=null;recover(0);}
   if(offer&&(now()>=offer.until||!at(office)))offer=null;
   if(notice&&now()>=notice.until)notice=null;
   if(state?.task&&seconds(state.task)<=0&&!pending){offer=null;change(null);nextSync=now();}
-  if(!pending&&!offer&&!notice&&!isMenuOpen()&&now()>=nextSync)request('sync');
+  if(!pending&&!offer&&!notice&&!isMenuOpen()){if(unknownBuild&&now()>=unknownBuild.nextAt)request('receipt',unknownBuild.shiftId,unknownBuild.taskId);else if(!unknownBuild&&now()>=nextSync)request('sync');}
   route();return true;
  }
  function readReport(d,req){
@@ -1539,13 +1561,23 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  }
  mp.events.add(NS+'available',raw=>{
   const p=point(parse(raw)?.office);if(!p)return;
-  if(office&&!same(office,p)){recover(0);report=null;}
+  if(office&&!same(office,p)){unknownBuild=null;recover(0);report=null;}
   office=p;nextSync=now();
  });
- mp.events.add('regal:characters:state',raw=>{if(parse(raw)?.status==='selected'){if(!selected)nextSync=now();selected=true;}});
+ mp.events.add('regal:characters:state',raw=>{const d=parse(raw);if(d?.status==='selected'){
+  const id=typeof d.characterId==='string'&&/^[1-9][0-9]{0,9}$/.test(d.characterId)&&Number(d.characterId)<=2147483647?d.characterId:null;
+  if(!selected)nextSync=now();
+  if(selected&&selectedId!==id){unknownBuild=null;recover(0);report=null;}
+  selectedId=id;selected=true;
+ }});
+
  for(const n of ['regal:auth:open','regal:characters:open'])mp.events.add(n,reset);
  mp.events.add('regal:appearance:open',()=>{offer=null;});
- mp.events.add('playerDeath',()=>{recover(0);report=null;wasAlive=false;clearRoute();});
+ // Reject stale responses even if respawn reuses the same selected wrapper.
+ // Keep only the exact pending settlement for a bounded read-only check.
+ function retireLife(dead,actor){if(actor&&actor!==mp.players?.local)return;suspended=dead;recoverBuild(pending);report=null;wasAlive=false;clearRoute();}
+ mp.events.add('playerDeath',actor=>retireLife(true,actor));
+ mp.events.add('playerSpawn',actor=>retireLife(false,actor));
  mp.events.add(NS+'building',(key,raw)=>{
   if(!alive()||pending?.action!=='build'||pending.key!==key||now()>=pending.deadline||pending.build||state?.kind!=='carrying')return;
   const d=parse(raw),t=state.task;
@@ -1555,7 +1587,17 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  mp.events.add(NS+'result',(key,raw)=>{
   if(!pending||pending.key!==key||!alive()||now()>=pending.deadline)return;
   const req=pending;pending=null;const d=parse(raw);nextSync=now()+15000;
-  if(!d||typeof d.code!=='string'){recover();return;}
+  if(req.action==='receipt'){
+   const u=unknownBuild;
+   if(!u||u.characterId!==selectedId||d?.code!=='receipt'||d.shiftId!==u.shiftId||d.taskId!==u.taskId||!['carrying','paid','expired'].includes(d.status)){recoverBuild(req);return;}
+   if(d.status==='paid'){
+    const r=d.receipt;
+    if(!r||r.taskId!==u.taskId||r.reward!==u.reward||r.xp!==u.xp||!numberText(r.balanceAfter)||Number(r.balanceAfter)>Number.MAX_SAFE_INTEGER){recoverBuild(req);return;}
+    notice={kind:'paid',reward:r.reward,xp:r.xp,nextPickup:false,until:now()+3500};clearRoute();
+   }
+   unknownBuild=null;nextSync=now();return;
+  }
+  if(!d||typeof d.code!=='string'||req.action==='build'&&d.code==='unavailable'){recoverBuild(req);return;}
   if(req.action==='sync'||req.action==='officeOpen'){
    const n=snapshot(d,req.action==='officeOpen',req.at);if(!n){recover();return;}
    change(n);if(req.action==='officeOpen'&&at(office)&&free())offer={until:now()+30000,kind:n.kind,shiftId:n.shift?.shiftId};return;
@@ -1572,10 +1614,10 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   }
   if(req.action==='build'&&['paid','replayed','expired'].includes(d.code)&&state?.task?.taskId===req.args[1]&&state.shift.shiftId===req.args[0]){
    const t=state.task,r=d.receipt;
-   if(d.code!=='expired'&&(!r||r.taskId!==t.taskId||r.reward!==t.reward||r.xp!==t.xp||!numberText(r.balanceAfter))){recover();return;}
+   if(d.code!=='expired'&&(!r||r.taskId!==t.taskId||r.reward!==t.reward||r.xp!==t.xp||!numberText(r.balanceAfter))){recoverBuild(req);return;}
    const next=snapshot(d.next,false,req.at);
    // Never accept the just-completed material as a new active task.
-   if(next?.task?.taskId===t.taskId||next?.shift&&next.shift.shiftId!==req.args[0]){recover();return;}
+   if(next?.task?.taskId===t.taskId||next?.shift&&next.shift.shiftId!==req.args[0]){recoverBuild(req);return;}
    change(next);if(!next)nextSync=now();
    if(d.code==='paid'){notice={kind:'paid',reward:r.reward,xp:r.xp,...(next?.shift?.shiftId===req.args[0]&&integer(next.completed,1,2147483647)?{completed:next.completed}:{}),nextPickup:next?.kind==='pickup',until:now()+3500};clearRoute();}
    return;
@@ -1587,11 +1629,11 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   if(['tooSoon','interrupted','animationUnavailable','activityBusy','busy','position','unavailable'].includes(d.code)){
    recover(1600);notice={kind:'error',code:d.code,until:now()+2000};return;
   }
-  recover();
+  recoverBuild(req);
  });
  function target(){return state?.kind==='carrying'&&seconds(state.task)>0?state.task.site:state?.kind==='pickup'?state.pickup:null;}
  function interaction(){
-  if(!alive()||!state||pending||offer||notice||report||!free())return null;
+  if(!alive()||!state||pending||unknownBuild||offer||notice||report||!free())return null;
   return at(office)?'officeOpen':at(target())?(state.kind==='pickup'?'pickup':'build'):null;
  }
  const near=()=>!!interaction();
@@ -1688,7 +1730,8 @@ module.exports=function installOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
  mp.events.add(UI+'start',(...args)=>action('start',args));
  mp.events.add(UI+'end',(...args)=>action('end',args));
  mp.events.add(UI+'close',(...args)=>{if(!args.length&&browser)close();});
- for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open','playerDeath'])mp.events.add(n,close);
+ for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open'])mp.events.add(n,close);
+ for(const n of ['playerDeath','playerSpawn'])mp.events.add(n,actor=>{if(!actor||actor===mp.players?.local)close();});
  mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
  // Native HUD sampling continues to be the caller's job. While this modal
  // owns focus, keep result/readiness/expiry live with a bounded 10Hz check.
@@ -2149,9 +2192,13 @@ module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,n
    const old=camera;
    try{
     if(handle(old.handle)&&mp.game.cam.getRendering()===old.handle){
-     // Deactivate our camera and restore gameplay only while it is ours.
-     try{old.setActive(false);}catch(_){}
-     try{if(mp.game.cam.getRendering()===old.handle)mp.game.cam.renderScriptCams(false,false,0,true,false);}catch(_){}
+     // Restore the gameplay renderer while the native rendering handle
+     // still belongs to this preview. Deactivation can change that handle.
+     // A throw or a silent no-op must retain the camera for bounded cleanup,
+     // rather than destroying it and losing our proof of ownership.
+     mp.game.cam.renderScriptCams(false,false,0,true,false);
+     if(mp.game.cam.getRendering()===old.handle)throw Error('camera restore pending');
+     old.setActive(false);
     }
     old.destroy();camera=null;
    }catch(_){}
@@ -2401,17 +2448,522 @@ module.exports=function installDealerUI(mp,{focusMenu=()=>{},isMenuOpen=()=>true
  return Object.freeze({sample,interaction,interact,close});
 };
   };
+  factories["./regal/refuel-browser-owner.js"]=function(module,exports,require){
+'use strict';
+// Closed local CEF owner. The existing shared interaction/focus system must
+// explicitly supply the admission, lease and authenticated endpoint transport.
+// This module does not bind E, register remotes, spawn NPCs or activate itself.
+const NS='regal:refuelUI:',WAIT=10000,RAW_LIMIT=16000;
+const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const token=x=>typeof x==='string'&&x.length===32&&/^[0-9a-f]{32}$/.test(x);
+function valid(action,args){
+ if(action==='close'||action==='refresh')return args.length===0;
+ if(action==='quote')return args.length===2&&['Regular','Plus','Premium','Diesel'].includes(args[0])&&Number.isInteger(args[1])&&args[1]>0&&args[1]<=2147483647;
+ return (action==='pay'||action==='recover')&&args.length===1&&typeof args[0]==='string'&&args[0].length<=16&&/^[1-9][0-9]*$/.test(args[0]);
+}
+function installRefuelBrowserOwner(mp,{acquireFocus,isCurrent,releaseFocus,connect,now=Date.now}={}){
+ if([acquireFocus,isCurrent,releaseFocus,connect,now].some(x=>typeof x!=='function')||typeof mp?.events?.add!=='function'||typeof mp?.browsers?.new!=='function')throw TypeError('Missing closed refuel browser contract');
+ let active=null;
+ function current(s){
+  if(!s||active!==s||s.closed)return false;
+  try{const t=now();if(!Number.isSafeInteger(t)||t<s.last||(!s.ready&&t-s.started>=WAIT)||isCurrent(s.lease,s.admission)!==true||active!==s||s.closed)return false;s.last=t;return true;}catch(_err){return false;}
+ }
+ function close(s=active){
+  if(!s||s.closed)return false;
+  let releaseCursor=false;try{releaseCursor=s.cursor&&active===s&&isCurrent(s.lease,s.admission)===true;}catch(_err){}
+  s.closed=true;if(active===s)active=null;
+  try{s.connection?.close();}catch(_err){}
+  try{s.browser?.destroy();}catch(_err){}
+  // Recheck because either old connection or browser cleanup can synchronously
+  // transfer focus. Never hide a replacement panel's cursor.
+  try{if(releaseCursor&&isCurrent(s.lease,s.admission)===true)mp.gui.cursor.show(false,false);}catch(_err){}
+  try{releaseFocus(s.lease,s.admission);}catch(_err){}
+  return true;
+ }
+ function guarded(s){if(current(s))return true;close(s);return false;}
+ function send(s,name,...args){if(!guarded(s))return false;try{s.browser.call(NS+name,...args);return guarded(s);}catch(_err){close(s);return false;}}
+ function bind(s){if(!s.connection||!s.generation||s.bound||!guarded(s))return false;s.bound=true;return send(s,'bind',s.generation);}
+ function receive(s,name,g,...args){
+  if(!guarded(s)||!s.dom||!token(g))return false;
+  if(name===NS+'bind'&&!args.length&&!s.generation){s.generation=g;if(s.connection)return bind(s);return true;}
+  if(name!==NS+'state'||g!==s.generation||!s.bound||!s.ready||args.length!==1||typeof args[0]!=='string'||args[0].length>RAW_LIMIT)return false;
+  try{const d=JSON.parse(args[0]);if(!obj(d)||!['closed','opening','ready','unavailable','quoting','quoteError','quoted','expired','stale','rejected','insufficient','capacity','paying','unknown','recovering','settled'].includes(d.kind))return false;}catch(_err){return false;}
+  return send(s,'state',g,args[0]);
+ }
+ function open(admission,...extra){
+  if(extra.length||active||!obj(admission))return false;
+  let lease,t;try{t=now();if(!Number.isSafeInteger(t)||t<0)return false;lease=acquireFocus(admission);if(!obj(lease))return false;}catch(_err){return false;}
+  const s={admission,lease,started:t,last:t,browser:null,cursor:false,dom:false,ready:false,bound:false,generation:null,connection:null,closed:false,busy:false};active=s;
+  try{if(!guarded(s))return false;s.browser=mp.browsers.new('http://package/regal/refuel/index.html');if(!s.browser||!guarded(s))throw Error('refuel browser');
+   s.browser.inputEnabled=true;s.browser.mouseInputEnabled=true;s.cursor=true;mp.gui.cursor.show(true,true);return guarded(s);
+  }catch(_err){close(s);return false;}
+ }
+ mp.events.add('browserDomReady',b=>{
+  const s=active;if(!s||b!==s.browser||s.dom||!guarded(s))return;s.dom=true;
+  let connection;try{connection=connect({admission:s.admission,lease:s.lease,endpoint:b,receive:(...args)=>receive(s,...args),retire:g=>g===s.generation&&close(s)});}catch(_err){close(s);return;}
+  Promise.resolve(connection).then(c=>{
+   if(!c||['ready','command','close'].some(k=>typeof c[k]!=='function')){close(s);return;}
+   if(!guarded(s)){try{c.close();}catch(_err){}return;}
+   s.connection=c;if(s.generation)bind(s);
+  }).catch(()=>close(s));
+ });
+ function work(s,fn){if(s.busy||!guarded(s))return;s.busy=true;try{Promise.resolve(fn()).then(()=>guarded(s),()=>close(s)).finally(()=>{s.busy=false;});}catch(_err){s.busy=false;close(s);}}
+ mp.events.add(NS+'ready',(g,...extra)=>{const s=active;if(!s||extra.length||g!==s.generation||!s.bound||s.ready||!guarded(s))return;s.ready=true;work(s,()=>s.connection.ready(g));});
+ mp.events.add(NS+'command',(g,action,...args)=>{
+  const s=active;if(!s||g!==s.generation||!s.bound||!s.ready||!valid(action,args)||!guarded(s))return;
+  if(action==='close'){close(s);return;}work(s,()=>s.connection.command(g,action,...args));
+ });
+ mp.events.add('browserLoadingFailed',b=>{if(active&&b===active.browser)close(active);});
+ for(const name of ['playerDeath','regal:auth:open','regal:characters:open','regal:appearance:open'])mp.events.add(name,()=>close());
+ mp.events.add('render',()=>{if(active)guarded(active);});
+ return Object.freeze({open,close:()=>close(),pulse:()=>active?guarded(active):false});
+}
+module.exports={installRefuelBrowserOwner};
+  };
+  factories["./regal/refuel-rage-client.js"]=function(module,exports,require){
+'use strict';
+// Closed RAGE transport for the existing CEF owner. Shared client entry may
+// use interaction()/interact() in its sole E arbitration after native acceptance.
+// This module never registers an E key, starts itself, or trusts client fuel data.
+const {installRefuelBrowserOwner}=require('./refuel-browser-owner');
+const {driverVehicle}=require('./hud-telemetry');
+const {isLocalPlayerAlive}=require('./phone/native-client');
+const NS='regal:refuel:',UI='regal:refuelUI:',MENU='refuel',MAX=4096;
+const installed=new WeakSet();
+const token=x=>typeof x==='string'&&x.length===32&&!/[^a-f0-9]/.test(x);
+const char=x=>typeof x==='string'&&/^[1-9][0-9]{0,9}$/.test(x)&&!/\s/.test(x)&&Number(x)<=2147483647;
+const point=x=>x&&[x.x,x.y,x.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=100000)&&Number.isSafeInteger(x.dimension)&&x.dimension>=0?Object.freeze({x:x.x,y:x.y,z:x.z,dimension:x.dimension}):null;
+const dist=(a,b)=>a&&b&&a.dimension===b.dimension?Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z):Infinity;
+function pointsOf(raw){
+ try{if(typeof raw!=='string'||raw.length>16000)return [];const data=JSON.parse(raw);if(!Array.isArray(data)||data.length<1||data.length>64)return [];
+  const out=[],seen=new Set();for(const d of data){const p=point(d?.point);if(!p||typeof d.id!=='string'||!/^[a-z][a-z0-9_.:-]{0,47}$/.test(d.id)||/\s/.test(d.id)||seen.has(d.id)||!Number.isFinite(d.radius)||d.radius<=0||d.radius>100||out.some(x=>dist(x.point,p)<=x.radius+d.radius))return [];seen.add(d.id);out.push(Object.freeze({id:d.id,point:p,radius:d.radius}));}return out;
+ }catch(_err){return [];}
+}
+function installRefuelRageClient(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFocus,now=Date.now,nextNonce}={}){
+ if(clientUiAccepted!==true||!mp||installed.has(mp)||typeof mp.events?.add!=='function'||typeof mp.events.callRemote!=='function'||[focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function')||(nextNonce!==undefined&&typeof nextNonce!=='function'))throw TypeError('Missing accepted closed RAGE refuel client');
+ let selection=null,points=[],held=null,wire=null,serial=0;const used=new Set();
+ const nonce=nextNonce||(()=> (++serial).toString(16).padStart(16,'0')+Array.from({length:16},()=>Math.floor(Math.random()*16).toString(16)).join(''));
+ function controls(){try{const p=mp.players.local,t=p.isTypingInTextChat;return (typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&mp.game.ui.isPauseMenuActive()===false&&mp.game.ui.isTextChatActive?.()!==true;}catch(_err){return false;}}
+ function sample(){
+  try{const p=mp.players.local,selected=selection;if(!selected||!isLocalPlayerAlive(p)||!controls())return null;
+   const d=driverVehicle(mp.game,p);if(!d||d.car.getSpeed()!==0||d.car.getIsEngineRunning()!==false||p.dimension!==d.car.dimension)return null;
+   const first=point({...d.car.position,dimension:d.car.dimension}),x=points.find(a=>dist(a.point,first)<=a.radius),again=driverVehicle(mp.game,p),last=point({...d.car.position,dimension:d.car.dimension});
+   if(!x||!again||mp.players.local!==p||selection!==selected||again.car!==d.car||again.carHandle!==d.carHandle||again.pedHandle!==d.pedHandle||!first||dist(first,last)!==0||d.car.getSpeed()!==0||d.car.getIsEngineRunning()!==false||!controls())return null;
+   return {selected,player:p,car:d.car,carHandle:d.carHandle,pedHandle:d.pedHandle,station:x};
+  }catch(_err){return null;}
+ }
+ function same(a,b){return !!a&&!!b&&a.selected===b.selected&&a.player===b.player&&a.car===b.car&&a.carHandle===b.carHandle&&a.pedHandle===b.pedHandle&&a.station===b.station;}
+ function free(){try{return !held&&isMenuOpen()===false&&mp.gui.cursor.visible===false&&controls();}catch(_err){return false;}}
+ function current(lease,admission){try{return held?.lease===lease&&held.admission===admission&&same(admission,sample())&&isMenuOpen()===true&&ownsFocus()===true&&held?.lease===lease;}catch(_err){return false;}}
+ function acquire(admission){if(!free()||!same(admission,sample()))return null;const lease=Object.freeze({});held={lease,admission};try{focusMenu(MENU,true);if(current(lease,admission))return lease;}catch(_err){}release(lease,admission);return null;}
+ function release(lease,admission){if(held?.lease!==lease||held.admission!==admission)return;held=null;try{focusMenu(MENU,false);}catch(_err){}}
+ function remote(name,...args){mp.events.callRemote(NS+name,...args);return true;}
+ function cutoff(w,notify){if(!w||w.closed)return;w.closed=true;if(wire===w)wire=null;if(notify)try{remote('cancel',w.nonce,w.generation);}catch(_err){} }
+ function connect(input){
+  if(wire||!current(input.lease,input.admission)||used.size>=MAX)throw Error('refuel scope');
+  const n=nonce();if(!token(n)||used.has(n))throw Error('refuel nonce');used.add(n);
+  const w={input,nonce:n,generation:null,closed:false};wire=w;
+  try{remote('interact',n);}catch(err){cutoff(w,true);throw err;}
+  const exact=g=>wire===w&&!w.closed&&token(g)&&g===w.generation&&current(input.lease,input.admission);
+  return Object.freeze({ready:g=>{if(!exact(g))throw Error('refuel generation');return remote('ready',n,g);},command:(g,...args)=>{if(!exact(g))throw Error('refuel generation');return remote('command',n,g,...args);},close:()=>cutoff(w,true)});
+ }
+ const owner=installRefuelBrowserOwner(mp,{acquireFocus:acquire,isCurrent:current,releaseFocus:release,connect,now});
+ function close(){owner.close();if(wire)cutoff(wire,true);}
+ function reset(){close();points=[];selection=null;}
+ mp.events.add(NS+'points',(raw,...args)=>{if(args.length||!selection)return;const next=pointsOf(raw);if(JSON.stringify(next)===JSON.stringify(points))return;close();points=next;});
+ mp.events.add(NS+'admitted',(n,g,...args)=>{const w=wire;if(!w||w.nonce!==n||w.generation!==null||!token(g)||args.length)return;w.generation=g;if(!w.input.receive(UI+'bind',g))close();});
+ mp.events.add(NS+'state',(n,g,raw,...args)=>{const w=wire;if(!w||w.nonce!==n||g!==w.generation||!token(g)||args.length)return;if(!w.input.receive(UI+'state',g,raw))close();});
+ mp.events.add(NS+'refused',(n,...args)=>{const w=wire;if(w&&w.nonce===n&&w.generation===null&&!args.length){cutoff(w,false);w.input.retire(null);}});
+ mp.events.add(NS+'invalidate',(n,g,...args)=>{const w=wire;if(w&&w.nonce===n&&token(g)&&g===w.generation&&!args.length){cutoff(w,false);w.input.retire(g);}});
+ mp.events.add('regal:characters:state',raw=>{try{const d=JSON.parse(raw);if(d?.status==='selected'){if(!char(d.characterId)){reset();return;}if(d.characterId!==selection){reset();selection=d.characterId;}}}catch(_err){}});
+ for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open'])mp.events.add(n,reset);
+ mp.events.add('playerDeath',close);
+ function interaction(){return free()?sample()?.station.id??null:null;}
+ function interact(expected,...args){const s=free()?sample():null;return !args.length&&!!s&&s.station.id===expected&&owner.open(s);}
+ installed.add(mp);return Object.freeze({interaction,interact,close});
+}
+module.exports={installRefuelRageClient};
+  };
+  factories["./regal/fleeca-rage-client.js"]=function(module,exports,require){
+'use strict';
+// Passive read-only RAGE dispatcher. No new key, payment, raw identity or
+// authority in CEF: global callbacks are untrusted navigation requests.
+const {createFleecaClientOwner}=require('./fleeca/native-client');
+const {createFleecaAvailabilityReceiver}=require('./fleeca/availability-client');
+const NS='regal:fleeca:',UI='regal:fleecaUI:',installed=new WeakSet();
+const token=v=>typeof v==='string'&&v.length===32&&!/[^a-f0-9]/.test(v);
+function installFleecaRageClient(mp,{clientUiAccepted,focusMenu,isMenuOpen,ownsFocus,now=Date.now,nextNonce}={}){
+ if(clientUiAccepted!==true||!mp||installed.has(mp)||typeof mp.events?.add!=='function'||typeof mp.events.callRemote!=='function'||[focusMenu,isMenuOpen,ownsFocus,now].some(f=>typeof f!=='function')||(nextNonce!==undefined&&typeof nextNonce!=='function'))return null;
+ let selection=null,wire=null,retiredWire=null,serial=0;
+ const nonce=nextNonce||(()=> (++serial).toString(16).padStart(16,'0')+Array.from({length:16},()=>Math.floor(Math.random()*16).toString(16)).join(''));
+ function remote(name,...args){mp.events.callRemote(NS+name,...args);return true;}
+ function controls(){try{return mp.gui.chat?.active!==true&&mp.game.ui.isTextChatActive?.()!==true&&mp.game.ui.isPauseMenuActive()===false;}catch(_){return false;}}
+ const availability=createFleecaAvailabilityReceiver(mp,{clientUiAccepted:true,getSelectedGeneration:()=>selection,controlsAllowed:controls,now});
+ const owner=createFleecaClientOwner(mp,{clientUiAccepted:true,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration:()=>selection,getAvailability:availability.getAvailability,
+  nextNonce:nonce,now,requestAdmission:n=>{
+   if(wire||!controls())return false;
+   const w={nonce:n,generation:null,endpoint:null,player:mp.players.local,selection};wire=w;
+   const old=retiredWire;if(old&&old.player===w.player&&old.selection===w.selection)try{remote('cancel',old.nonce,old.generation);}catch(_){}
+   if(wire!==w||mp.players.local!==w.player||selection!==w.selection||!controls())return false;
+   return remote('interact',n);
+  },
+  forwardReady:(n,g)=>wire?.nonce===n&&wire.generation===g&&controls()&&remote('ready',n,g),
+  forwardCommand:(n,g,action,revision)=>wire?.nonce===n&&wire.generation===g&&['close','refresh','recover'].includes(action)&&controls()&&remote('command',n,g,action,revision),
+  onRetire:(n,g)=>{const w=wire;if(!w||w.nonce!==n||w.generation!==g)return;wire=null;retiredWire={nonce:n,generation:g,player:w.player,selection:w.selection};try{remote('cancel',n,g);}catch(_){}}
+ });
+ function close(){const w=wire;if(!w)return false;return w.endpoint?owner.close(w.endpoint.lease,w.endpoint.browser):owner.refuse(w.nonce);}
+ function reset(){close();retiredWire=null;availability.reset();selection=null;}
+ function exact(n,g){const w=wire;return w&&w.nonce===n&&token(g)&&w.generation===g&&w.endpoint?w:null;}
+ mp.events.add(NS+'availability',(raw,...extra)=>{if(!extra.length&&selection)availability.receive(mp.players.local,selection,raw);});
+ mp.events.add(NS+'admitted',(n,g,...extra)=>{
+  const w=wire;if(extra.length||!w||w.nonce!==n||w.generation!==null||!token(g))return;
+  // Owner rechecks the exact nonce, current native player, focus, selection
+  // and fresh availability. Never adopt an endpoint from an event argument.
+  const endpoint=owner.admit(n,g);if(!endpoint||wire!==w){if(wire===w){wire=null;try{remote('cancel',n,g);}catch(_){}}return;}
+  w.generation=g;w.endpoint=endpoint;retiredWire=null;
+ });
+ mp.events.add(NS+'refused',(n,...extra)=>{const w=wire;if(!extra.length&&w?.nonce===n&&w.generation===null){wire=null;owner.refuse(n);}});
+ mp.events.add(NS+'state',(n,g,raw,...extra)=>{const w=exact(n,g);if(!extra.length&&w)owner.deliver(w.endpoint.lease,w.endpoint.browser,UI+'state',g,raw);});
+ mp.events.add(NS+'invalidate',(n,g,...extra)=>{const w=exact(n,g);if(!extra.length&&w){wire=null;owner.deliver(w.endpoint.lease,w.endpoint.browser,UI+'invalidate',g);}});
+ mp.events.add('browserDomReady',(b,...extra)=>{if(!extra.length)owner.browserDomReady(b);});
+ mp.events.add('browserLoadingFailed',(b,...extra)=>{if(!extra.length)owner.browserLoadingFailed(b);});
+ // RAGE CEF global events do not prove which browser sent them. These are
+ // limited to read-only navigation with exact private generation, after
+ // observed own DOM readiness and native focus. They never call a mutation.
+ mp.events.add(UI+'ready',(g,...extra)=>{const w=wire;if(!extra.length&&w?.endpoint&&g===w.generation&&controls())owner.ready(w.endpoint.lease,w.endpoint.browser,g);});
+ mp.events.add(UI+'command',(g,action,revision,...extra)=>{const w=wire;if(!extra.length&&w?.endpoint&&g===w.generation&&['close','refresh','recover'].includes(action)&&controls())owner.command(w.endpoint.lease,w.endpoint.browser,g,action,revision);});
+ mp.events.add('regal:characters:state',raw=>{
+  try{const d=typeof raw==='string'&&raw.length<=8192?JSON.parse(raw):null;if(d?.status!=='selected')return;
+   const id=d.characterId,epoch=d.backpackVisualEpoch??null;
+   if(typeof id!=='string'||!/^[1-9][0-9]{0,9}$/.test(id)||/\s/.test(id)||Number(id)>2147483647||epoch!==null&&!token(epoch)){reset();return;}
+   if(selection?.id===id&&selection.epoch===epoch)return;
+   reset();selection=Object.freeze({id,epoch});
+  }catch(_){}
+ });
+ for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open'])mp.events.add(n,reset);
+ mp.events.add('playerDeath',()=>{close();retiredWire=null;availability.reset();});
+ mp.events.add('render',()=>{
+  if(!controls())close();availability.pulse();owner.pulse();
+  // This is a read-only request for a new hint generation, not an
+  // admission or UI action. Never send it inside another modal.
+  try{if(!wire&&controls()&&isMenuOpen()===false&&mp.gui.cursor.visible===false){
+   const g=availability.refreshRequest();if(g!==null){
+    // A prior read-only cancel may have been lost. Repeat ONLY its exact
+    // old nonce/generation, never the active/new endpoint. The server
+    // independently checks both capabilities. Bounded by hint attempts.
+    const old=retiredWire;if(old&&old.selection===selection&&old.player===mp.players.local)try{remote('cancel',old.nonce,old.generation);}catch(_){}
+    remote('refreshAvailability',g);
+   }
+  }}catch(_){}
+ });
+ installed.add(mp);
+ return Object.freeze({interaction:()=>controls()?owner.interaction():null,interact:(expected,...extra)=>!extra.length&&controls()&&!!owner.interact(expected),close});
+}
+module.exports={installFleecaRageClient};
+  };
+  factories["./regal/fleeca/native-client.js"]=function(module,exports,require){
+'use strict';
+// Uninstalled read-only native CEF owner. Trusted external transport must
+// correlate admission nonce and actual browser/lease; no raw global events.
+const {isLocalPlayerAlive}=require('../phone/native-client.js');
+const UI='regal:fleecaUI:',MENU='fleeca',URL='http://package/regal/fleeca/index.html';
+const WAIT=15000,NATIVE_WAIT=2000,READ_INTERVAL=1000,MAX_NONCES=4096,installed=new WeakSet();
+const object=v=>v&&typeof v==='object'&&!Array.isArray(v);
+const token=v=>typeof v==='string'&&v.length===32&&!/[^a-f0-9]/.test(v);
+const money=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,15})$/.test(v)&&!/[\r\n]/.test(v)&&BigInt(v)<=9007199254740991n;
+function parse(raw){
+ if(typeof raw!=='string'||raw.length>8192)return null;
+ try{
+  const v=JSON.parse(raw);
+  if(!object(v)||!Number.isSafeInteger(v.revision)||v.revision<1||v.payable!==false||!['unavailable','atm','unknown','receipt'].includes(v.kind))return null;
+  const base=['kind','balance','payable','revision'];
+  const shape=extra=>Object.keys(v).every(k=>base.includes(k)||extra.includes(k))&&base.every(k=>Object.prototype.hasOwnProperty.call(v,k));
+  if(v.kind==='unavailable')return shape([])&&(v.balance===null||money(v.balance))?v:null;
+  if(v.balance!==null)return null;
+  if(v.kind==='atm')return shape([])?v:null;
+  const cash=['deposit','withdraw'].includes(v.operation);
+  if(v.kind==='unknown')return shape(['canRecover','operation'])&&
+   (v.canRecover===undefined||v.canRecover===true)&&(v.operation===undefined||cash&&v.canRecover===true)?v:null;
+  if(!shape(['operation','amount','fee','total','account','recipient'])||!money(v.amount)||v.amount==='0'||!money(v.fee)||!money(v.total)||!money(v.account)||
+   BigInt(v.amount)+BigInt(v.fee)!==BigInt(v.total))return null;
+  return (cash?v.fee==='0'&&v.recipient===undefined:(v.operation===undefined||v.operation==='transfer')&&typeof v.recipient==='string'&&v.recipient.length>0&&v.recipient.length<=128)?v:null;
+ }catch(_){return null;}
+}
+function createFleecaClientOwner(mp,o={}){
+ const {clientUiAccepted,focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,getAvailability,nextNonce,requestAdmission,
+  forwardReady,forwardCommand,onRetire,now=Date.now}=o;
+ if(clientUiAccepted!==true||!object(mp)||installed.has(mp)||typeof mp.browsers?.new!=='function'||
+  typeof mp.gui?.cursor?.show!=='function'||typeof mp.game?.ui?.isPauseMenuActive!=='function'||
+  [focusMenu,isMenuOpen,ownsFocus,getSelectedGeneration,getAvailability,nextNonce,requestAdmission,forwardReady,forwardCommand,onRetire,now].some(f=>typeof f!=='function'))
+  throw TypeError('Missing accepted private Fleeca client owner contract');
+ let active=null,disposed=false,last=-1;
+ const used=new Set();
+ installed.add(mp);
+ function time(){try{const t=now();if(!Number.isSafeInteger(t)||t<0||t<last||t>Number.MAX_SAFE_INTEGER-WAIT)return null;last=t;return t;}catch(_){return null;}}
+ function selected(){
+  try{
+   const player=mp.players.local,selection=getSelectedGeneration();
+   if(!object(player)||!object(selection)||!isLocalPlayerAlive(player)||player.vehicle||player.isTypingInTextChat!==false||mp.game.ui.isPauseMenuActive()!==false)return null;
+   const availability=getAvailability(player,selection);
+   return object(availability)&&mp.players.local===player&&getSelectedGeneration()===selection?{player,selection,availability}:null;
+  }catch(_){return null;}
+ }
+ function scope(a){
+  if(disposed||active!==a)return false;
+  try{const s=selected();return !!s&&s.player===a.player&&s.selection===a.selection&&s.availability===a.availability&&ownsFocus()===true&&isMenuOpen()===true&&active===a;}catch(_){return false;}
+ }
+ function native(a){
+  try{return object(a.browser)&&a.browser.inputEnabled===true&&a.browser.mouseInputEnabled===true&&a.browser.active!==false&&a.cursor&&mp.gui.cursor.visible===true;}catch(_){return false;}
+ }
+ function retire(a){
+  if(!a||active!==a)return false;
+  active=null;let sole=false;try{sole=ownsFocus()===true;}catch(_){}
+  try{if(a.browser){if(a.generation)try{a.browser.call(UI+'invalidate',a.generation);}catch(_){}a.browser.destroy();}}catch(_){}
+  try{if(a.cursor&&sole&&ownsFocus()===true)mp.gui.cursor.show(false,false);}catch(_){}
+  try{if(a.claimed)focusMenu(MENU,false);}catch(_){}
+  try{onRetire(a.nonce,a.generation,a.lease,a.browser);}catch(_){}
+  return true;
+ }
+ function progress(a){
+  const t=time();
+  if(!scope(a)||t===null||!a.view&&t>=a.deadline||a.pending&&t-a.pending.at>=WAIT){retire(a);return false;}
+  if(!a.browser)return true;
+  const ok=native(a);
+  if(a.nativeConfirmed&&!ok||!a.nativeConfirmed&&t>=a.nativeDeadline){retire(a);return false;}
+  if(!ok)return true;
+  a.nativeConfirmed=true;
+  if(a.domSeen&&!a.bound){
+   a.bound=true;
+   try{a.browser.call(UI+'bind',a.generation);}catch(_){retire(a);return false;}
+  }
+  return active===a;
+ }
+ function interaction(){
+  if(disposed||active)return null;
+  try{if(isMenuOpen()!==false||mp.gui.cursor.visible!==false)return null;return selected()?.availability||null;}catch(_){return null;}
+ }
+ function interact(expected,...extra){
+  if(extra.length||!object(expected)||interaction()!==expected||used.size>=MAX_NONCES)return null;
+  const s=selected(),t=time();if(!s||s.availability!==expected||t===null)return null;
+  let nonce;try{nonce=nextNonce();}catch(_){return null;}
+  if(!token(nonce)||used.has(nonce))return null;used.add(nonce);
+  const a={...s,nonce,lease:Object.freeze({}),generation:null,browser:null,claimed:true,cursor:false,deadline:t+WAIT,
+   domSeen:false,bound:false,nativeConfirmed:false,ready:false,view:null,lastStateAt:null,pending:null};active=a;
+  try{
+   focusMenu(MENU,true);if(!scope(a)||requestAdmission(nonce)!==true||active!==a){retire(a);return null;}
+   return Object.freeze({nonce,lease:a.lease});
+  }catch(_){retire(a);return null;}
+ }
+ function admit(nonce,generation,...extra){
+  const a=active;
+  if(extra.length||!a||a.nonce!==nonce||!token(generation)||a.generation!==null||!progress(a))return null;
+  const t=time();if(t===null){retire(a);return null;}
+  try{
+   if(mp.gui.cursor.visible!==false){retire(a);return null;}
+   a.generation=generation;a.nativeDeadline=t+NATIVE_WAIT;
+   a.browser=mp.browsers.new(URL);
+   if(!object(a.browser)||typeof a.browser.call!=='function'||typeof a.browser.destroy!=='function')throw Error('Browser unavailable');
+   a.browser.inputEnabled=true;a.browser.mouseInputEnabled=true;
+   if(!scope(a)||mp.gui.cursor.visible!==false)throw Error('Focus unavailable');
+   a.cursor=true;mp.gui.cursor.show(true,true);
+   if(!progress(a))return null;
+   return Object.freeze({lease:a.lease,browser:a.browser});
+  }catch(_){retire(a);return null;}
+ }
+ function refuse(nonce,...extra){const a=active;return !extra.length&&!!a&&a.nonce===nonce&&a.generation===null&&retire(a);}
+ function exact(lease,browser){const a=active;return a&&a.lease===lease&&a.browser===browser&&object(browser)?a:null;}
+ function browserDomReady(b,...extra){const a=active;if(extra.length||!a||a.browser!==b||!object(b)||a.domSeen)return false;a.domSeen=true;return progress(a);}
+ function browserLoadingFailed(b,...extra){const a=active;return !extra.length&&!!a&&object(b)&&a.browser===b&&retire(a);}
+ function ready(lease,b,g,...extra){
+  const a=exact(lease,b);if(extra.length||!a||g!==a.generation||!a.bound||a.ready||!progress(a)||!native(a))return false;
+  a.ready=true;
+  try{if(forwardReady(a.nonce,g)!==true){retire(a);return false;}return active===a;}catch(_){retire(a);return false;}
+ }
+ function deliver(lease,b,event,g,...args){
+  const a=exact(lease,b);if(!a||g!==a.generation)return false;
+  if(event===UI+'invalidate')return args.length===0&&retire(a);
+  if(event!==UI+'state'||args.length!==1||!a.ready||!progress(a))return false;
+  const v=parse(args[0]);
+  if(!v){retire(a);return false;}
+  const revision=a.view?.revision||0;
+  if(v.revision<=revision)return false;
+  if(v.revision!==revision+1){retire(a);return false;}
+  const t=time();if(t===null||active!==a){retire(a);return false;}
+  a.view=v;a.lastStateAt=t;a.pending=null;
+  try{b.call(event,g,args[0]);return progress(a);}catch(_){retire(a);return false;}
+ }
+ // The server drops read commands arriving less than 1000 ms after its
+ // previous accepted read. Schedule from the last observed reply, not the
+ // previous request; a fast CEF click must not strand its disabled button.
+ function dispatchRead(a){
+  const p=a.pending;if(!p||p.sent||!progress(a))return active===a;
+  const t=time();
+  // Recheck the native browser/selection/focus after the last clock callback.
+  // Pin the original pending object, revision and lease after all callbacks.
+  if(t===null||t-p.at>=WAIT||!native(a)||!scope(a)){retire(a);return false;}
+  if(active!==a||a.pending!==p||p.sent||a.view?.revision!==p.revision)return active===a;
+  if(t-a.lastStateAt<READ_INTERVAL)return true;
+  p.sent=true;p.at=t;
+  try{if(forwardCommand(a.nonce,a.generation,p.action,p.revision)!==true){retire(a);return false;}return progress(a);}
+  catch(_){retire(a);return false;}
+ }
+ function command(lease,b,g,action,revision,...extra){
+  const a=exact(lease,b);if(extra.length||!a||g!==a.generation||!a.ready||!progress(a)||revision!==(a.view?.revision||0))return false;
+  if(action==='close'){
+   try{const sent=forwardCommand(a.nonce,g,action,revision)===true;retire(a);return sent;}
+   catch(_){retire(a);return false;}
+  }
+  if(!a.view||a.pending||!(action==='recover'&&a.view.kind==='unknown'&&a.view.canRecover===true||action==='refresh'&&a.view.kind==='receipt'))return false;
+  const t=time();if(t===null||active!==a||a.view.revision!==revision||a.pending){retire(a);return false;}
+  a.pending={action,revision,at:t,sent:false};return dispatchRead(a);
+ }
+ function pulse(){const a=active;return !!a&&progress(a)&&dispatchRead(a);}
+ function close(lease,b,...extra){const a=exact(lease,b);return !extra.length&&!!a&&retire(a);}
+ function dispose(){if(disposed)return false;disposed=true;retire(active);installed.delete(mp);return true;}
+ return Object.freeze({interaction,interact,admit,refuse,browserDomReady,browserLoadingFailed,ready,deliver,command,pulse,close,dispose});
+}
+module.exports={createFleecaClientOwner};
+  };
+  factories["./regal/fleeca/availability-client.js"]=function(module,exports,require){
+'use strict';
+// Untrusted prompt hint receiver. No global events, E key, bridge, DB or
+// admission authority. One receiver lifetime is one trusted client connection.
+const {isLocalPlayerAlive}=require('../phone/native-client.js');
+const TTL_MS=1500,KEYS=['version','available','generation','sequence','ttlMs'];
+const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+const positive=v=>Number.isSafeInteger(v)&&v>0;
+function parse(raw){
+ if(typeof raw!=='string'||raw.length>256)return null;
+ try{
+  const v=JSON.parse(raw);
+  if(!object(v)||Object.keys(v).length!==KEYS.length||!KEYS.every(k=>Object.prototype.hasOwnProperty.call(v,k))||
+   v.version!==1||typeof v.available!=='boolean'||!positive(v.generation)||!positive(v.sequence)||v.sequence<v.generation||
+   v.ttlMs!==(v.available?TTL_MS:0))return null;
+  return v;
+ }catch(_){return null;}
+}
+function createFleecaAvailabilityReceiver(mp,{clientUiAccepted,getSelectedGeneration,controlsAllowed=()=>true,now}={}){
+ if(clientUiAccepted!==true||!object(mp)||typeof mp.game?.ui?.isPauseMenuActive!=='function'||
+  typeof getSelectedGeneration!=='function'||typeof controlsAllowed!=='function'||typeof now!=='function')throw TypeError('Missing accepted private availability receiver');
+ let disposed=false,last=-1,generation=0,sequence=0,retired=0,permanent=0,current=null,rearm=null;
+ const same=(a,b)=>a&&b&&a.player===b.player&&a.selection===b.selection;
+ function clear(recover=false){
+  if(current){
+   retired=Math.max(retired,current.generation);
+   if(recover&&current.generation>permanent){
+    rearm={player:current.player,selection:current.selection,generation:current.generation,heardAt:null,attempts:0,lastRequest:null};
+   }else permanent=Math.max(permanent,current.generation);
+   current=null;
+  }
+  if(!recover){if(rearm)permanent=Math.max(permanent,rearm.generation);rearm=null;}
+ }
+ function time(){
+  try{const t=now();if(!Number.isSafeInteger(t)||t<0||t<last||t>Number.MAX_SAFE_INTEGER-TTL_MS){clear();return null;}last=t;return t;}
+  catch(_){clear();return null;}
+ }
+ function physical(){
+  try{
+   const player=mp.players.local,selection=getSelectedGeneration();
+   if(!object(player)||!object(selection)||!isLocalPlayerAlive(player)||player.vehicle||mp.players.local!==player||getSelectedGeneration()!==selection)return null;
+   return {player,selection};
+  }catch(_){return null;}
+ }
+ function controls(scope){
+  try{return scope.player.isTypingInTextChat===false&&mp.game.ui.isPauseMenuActive()===false&&controlsAllowed()===true&&same(scope,physical());}catch(_){return false;}
+ }
+ function observe(){
+  const t=time(),s=physical();
+  if(disposed||t===null||!s){clear();return null;}
+  const ready=controls(s),after=physical();
+  if(!same(s,after)){clear();return null;}
+  if(current&&(!same(current,s)||!ready||t>=current.expiry))clear(same(current,s));
+  if(rearm&&!same(rearm,s)){permanent=Math.max(permanent,rearm.generation);rearm=null;}
+  if(rearm&&!ready)rearm.heardAt=null;
+  return {...s,t,ready};
+ }
+ // Local context references are not sender provenance. A retired frame can
+ // only ask for a fresh server observation, never revive a proof or admit UI.
+ function receive(player,selection,raw,...extra){
+  const scope=observe(),v=parse(raw);
+  if(extra.length||disposed||!v||!object(player)||!object(selection))return false;
+  try{if(mp.players.local!==player||getSelectedGeneration()!==selection)return false;}catch(_){return false;}
+  if(v.sequence<=sequence||v.generation<generation)return false;
+  sequence=v.sequence;generation=v.generation;
+  if(!scope||scope.player!==player||scope.selection!==selection||!v.available){
+   clear();retired=Math.max(retired,v.generation);permanent=Math.max(permanent,v.generation);return !v.available;
+  }
+  if(!scope.ready){
+   retired=Math.max(retired,v.generation);
+   // A newer positive frame observed during temporary local blocking may
+   // be sampled afresh once controls return. Never accept it locally.
+   if(v.generation>permanent&&(!rearm||rearm.generation!==v.generation)){
+    if(rearm)permanent=Math.max(permanent,rearm.generation);
+    rearm={player,selection,generation:v.generation,heardAt:null,attempts:0,lastRequest:null};
+   }
+   return false;
+  }
+  if(v.generation<=retired){
+   if(rearm&&rearm.generation===v.generation&&v.generation>permanent&&same(rearm,scope))rearm.heardAt=scope.t;
+   return false;
+  }
+  if(current&&current.generation===v.generation){
+   current.expiry=scope.t+TTL_MS;return true;
+  }
+  clear();
+  current={player,selection,generation:v.generation,expiry:scope.t+TTL_MS,proof:Object.freeze({})};
+  return true;
+ }
+ function getAvailability(player,selection){
+  const scope=observe();
+  return scope?.ready&&current&&scope.player===player&&scope.selection===selection?current.proof:null;
+ }
+ // Only after a new heartbeat with controls restored, at most three
+ // requests for this locally retired generation. No automatic UI opening.
+ function refreshRequest(){
+  const scope=observe(),r=rearm;
+  if(!scope?.ready||current||!r||!same(scope,r)||r.generation<=permanent||r.heardAt===null||scope.t-r.heardAt>=TTL_MS||
+    r.attempts>=3||r.lastRequest!==null&&scope.t-r.lastRequest<1000)return null;
+  r.lastRequest=scope.t;r.attempts++;return r.generation;
+ }
+ function pulse(){observe();return !!current;}
+ function invalidate(player,selection,proof,...extra){
+  if(extra.length||!current||current.player!==player||current.selection!==selection||current.proof!==proof)return false;
+  clear();return true;
+ }
+ function reset(){clear();permanent=Math.max(permanent,generation);retired=Math.max(retired,generation);}
+ function dispose(){if(disposed)return false;disposed=true;reset();return true;}
+ return Object.freeze({receive,getAvailability,refreshRequest,pulse,invalidate,reset,dispose});
+}
+module.exports={createFleecaAvailabilityReceiver};
+  };
   factories["./regal/driving-school-client.js"]=function(module,exports,require){
 'use strict';
 const {isLocalPlayerAlive}=require('./phone/native-client');
 // Native-only route for the isolated practical acceptance profile. No remote
 // requests, no fabricated checkpoints or CEF. Server owns every route point.
 module.exports=function installSchoolRoute(mp,now=Date.now){
-  let selected=false,attempt=null,retiredAttempt=null,sequence=0,state=null,blip=null,routeSet=false,retry=-Infinity;
+  let selected=false,attempt=null,retiredAttempt=null,sequence=0,state=null,blip=null,routeSet=false,retry=-Infinity,retiring=null;
+  function presence(b){
+    try{const present=mp.blips.exists(b);return typeof present==='boolean'?present:null;}catch(_){return null;}
+  }
+  function cleanBlip(){
+    const r=retiring;if(!r)return true;
+    const t=now();if(!Number.isFinite(t)||t<r.next)return false;
+    r.next=t+(r.tries<3?250:1000);
+    // Inspect the exact created object, never a looked-up/recycled handle.
+    const before=presence(r.blip);
+    if(before===false){retiring=null;return true;}
+    if(before!==true||r.tries>=3)return false;
+    r.tries++;
+    try{if(r.blip.handle>0)r.blip.setRoute?.(false);}catch(_){}
+    try{if(presence(r.blip)===true)r.blip.destroy();}catch(_){}
+    // A native call can throw after succeeding, or silently do nothing.
+    if(presence(r.blip)===false){retiring=null;return true;}
+    return false;
+  }
   function dropBlip(){
-    const old=blip;blip=null;routeSet=false;
-    try{old?.setRoute?.(false);}catch(_){}
-    try{old?.destroy();}catch(_){}
+    if(blip){retiring={blip,tries:0,next:-Infinity};blip=null;}
+    routeSet=false;cleanBlip();
   }
   function forget(){state=null;attempt=null;retry=-Infinity;dropBlip();}
   function reset(){selected=false;sequence=0;retiredAttempt=null;forget();}
@@ -2450,16 +3002,20 @@ module.exports=function installSchoolRoute(mp,now=Date.now){
     sequence=d.seq;attempt=d.attempt;retiredAttempt=null;state={point:p,expires:now()+6000};
   });
   function sample(){
+    // Retirement continues even without an exam, after death or auth reset.
+    cleanBlip();
     if(!state)return;
     const p=state.point,local=mp.players?.local,t=now();
     if(!selected||!local||!isLocalPlayerAlive(local)||local.dimension!==p.dimension){forget();return;}
     if(!Number.isFinite(t)||t>=state.expires){state=null;dropBlip();retry=-Infinity;return;}
+    if(retiring)return;
     if(!blip){
-      if(t-retry<2000)return;
+      if(typeof mp.blips?.exists!=='function'||t-retry<2000)return;
       retry=t;
       try{blip=mp.blips.new(1,new mp.Vector3(p.x,p.y,p.z),{name:'Контрольная точка автошколы',color:5,shortRange:false,dimension:p.dimension});}
       catch(_){dropBlip();return;}
     }
+    if(blip&&presence(blip)!==true){dropBlip();return;}
     if(!routeSet&&blip?.handle>0)try{
       if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}
     }catch(_){dropBlip();}
@@ -3160,8 +3716,8 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(request!==r)return;
   if(!initial){request=null;return;}
   if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){request=null;profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
-  const qaSettings=args.length===3&&args[2]==='qa-settings-v1';
-  if((args.length!==2&&!qaSettings)||!token(g)){request=null;report('unavailable');return;}
+  const qaSettings=args.length===3&&args[2]==='qa-settings-v1',combined=args.length===3&&args[2]==='private-contacts-messages-read-v1',messages=combined||args.length===3&&args[2]==='private-messages-read-v1',contacts=combined||args.length===3&&args[2]==='private-contacts-read-v1';
+  if((args.length!==2&&!qaSettings&&!messages&&!contacts)||!token(g)){request=null;report('unavailable');return;}
   profile=true;
   const acceptedSettings=qaSettings&&qaInput(),reason=blocked(),player=mp.players.local,n=clock();
   // Keep the original request cancellable throughout native getters. No
@@ -3170,7 +3726,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   request=null;
   if(player!==r.player||n===null||n<t||n-r.at>=WAIT)return;
   if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,intention:r,player:r.player,qaSettings:acceptedSettings,settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
+  const a={g,intention:r,player:r.player,qaSettings:acceptedSettings,messages,contacts,messageUntil:null,contactUntil:null,settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
   const lease=owner.open();
   // Browser creation itself can emit lifecycle events. Retire only the
   // exact old browser, without cancelling any newer opening intention.
@@ -3191,20 +3747,36 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(active!==a||a.pending!==p||a.opened!==opened||a.g!==g||p.sent)return;
   if(!ready||n===null||n<t||n<p.at||n-p.at>=WAIT||n-a.at>=LIFE){close();return;}
   p.sent=true;p.seq=++a.readSeq;p.at=n;
-  try{mp.events.callRemote(NS+'read',g,p.seq,p.kind);}catch(_){if(active===a)close();}
+  try{mp.events.callRemote(NS+'read',g,p.seq,p.kind,...(p.index===undefined?[]:[p.index]));}catch(_){if(active===a)close();}
  }
- function read(a,kind){
+ const messageKind=k=>['messages','olderThreads','thread','dialogueRefresh','olderMessages'].includes(k);
+ function read(a,kind,index){
   if(a.pending)return;
   const t=clock();if(t===null||a.lastPageAt!==null&&t<a.lastPageAt)return close();
-  a.pending={at:t,kind,sent:false};
-  if(!show(a,{kind:'loading'}))return;
+  a.pending={at:t,kind,index,sent:false};
+  if(!show(a,{kind:messageKind(kind)?'messagesLoading':kind==='contacts'?'contactsLoading':'loading'}))return;
   dispatchRead(a,t);
  }
  function page(...args){
   const a=active,t=clock();if(args.length!==3||!valid(a)||!a.pending?.sent||args[0]!==a.g||args[1]!==a.pending.seq)return;
-  const elapsed=t-a.pending.at;a.pending=null;a.lastPageAt=t;
+  const elapsed=t-a.pending.at,isMessage=messageKind(a.pending.kind),isContact=a.pending.kind==='contacts',expected=['messages','olderThreads'].includes(a.pending.kind)?'threads':'dialogue';a.pending=null;a.lastPageAt=t;
   if(elapsed<0||elapsed>=WAIT)return close();
-  const s=parse(args[2]);if(!s||s.seq!==1||!['list','error'].includes(s.kind))return close();
+  const s=parse(args[2]);if(!s||s.seq!==1)return close();
+  if(isContact){
+   if(!a.contacts||s.kind!=='contactsError'&&(s.kind!=='contacts'||s.readOnly!==true))return close();
+   a.contactUntil=null;a.messageUntil=null;a.list=null;
+   if(s.kind==='contactsError')return show(a,{kind:'contactsError'});
+   const remainingMs=Math.min(s.remainingMs-elapsed,WAIT-elapsed,LIFE-(t-a.at));if(remainingMs<1)return show(a,{kind:'contactsError'});
+   a.contactUntil=t+remainingMs;return show(a,{...s,remainingMs});
+  }
+  if(isMessage){
+   if(!a.messages||s.kind!==expected&&s.kind!=='messagesError'||s.sendEnabled===true||s.composeEnabled===true)return close();
+   a.messageUntil=null;a.list=null;
+   if(s.kind==='messagesError')return show(a,{kind:'messagesError'});
+   const remainingMs=Math.min(s.remainingMs-elapsed,WAIT-elapsed,LIFE-(t-a.at));if(remainingMs<1)return show(a,{kind:'messagesError'});
+   a.messageUntil=t+remainingMs;return show(a,{...s,remainingMs});
+  }
+  if(!['list','error'].includes(s.kind))return close();
   if(s.kind==='list'){
    const remainingMs=Math.min(s.remainingMs-elapsed,WAIT-elapsed,LIFE-(t-a.at));if(remainingMs<1)return close();
    a.list={vehicles:s.vehicles,hasMore:s.hasMore,expires:t+remainingMs};show(a,{kind:'list',vehicles:s.vehicles,hasMore:s.hasMore,remainingMs});
@@ -3225,10 +3797,16 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
    if(binding)a.settings=createQaSettingsInput({binding,lease:a.opened.lease,endpoint:a.opened.endpoint,arm:(request,confirm)=>nativeConfirm.arm(request,confirm),current:()=>valid(a)&&a.qaSettings&&qaInput(),now});
    else close();return;
   }
-  const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
+  const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0,messageRemaining=a.messageUntil!==null&&t<a.messageUntil;
+  if(a.messages&&name==='thread'&&k==='threads'&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&args[0]<a.state.threads.length)return messageRemaining?read(a,'thread',args[0]):show(a,{kind:'messagesError'});
   if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
   if(args.length!==0)return;
-  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather','calendar'].includes(k)||name==='back'&&['list','error','weather','calendar'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true,calendarEnabled:true,...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
+  if(a.contacts&&(name==='contacts'&&k==='home'||name==='contactRefresh'&&['contacts','contactsError'].includes(k)))return read(a,'contacts');
+  if(a.messages){
+   if(name==='messages'&&k==='home'||name==='messagesRefresh'&&['threads','dialogue','messagesError'].includes(k)||name==='back'&&k==='dialogue')return read(a,'messages');
+   if(name==='olderThreads'&&k==='threads'&&a.state.hasOlder||name==='olderMessages'&&k==='dialogue'&&a.state.hasOlder||name==='dialogueRefresh'&&k==='dialogue'&&a.state.refreshEnabled)return messageRemaining?read(a,name):show(a,{kind:'messagesError'});
+  }
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather','calendar','threads','dialogue','messagesError','contacts','contactsError'].includes(k)||name==='back'&&['list','error','weather','calendar','threads','messagesError','contacts','contactsError'].includes(k)){a.list=null;a.messageUntil=null;a.contactUntil=null;return show(a,{kind:'home',weatherEnabled:true,calendarEnabled:true,...(a.messages?{messagesEnabled:true}:{}),...(a.contacts?{contactsEnabled:true}:{}),...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
   if(name==='weather'&&k==='home'&&a.state.weatherEnabled===true){a.list=null;return show(a,{kind:'weather'});}
   if(name==='calendar'&&k==='home'&&a.state.calendarEnabled===true){a.list=null;return show(a,{kind:'calendar'});}
   if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
@@ -3264,6 +3842,8 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(active!==a)return;
   if(a.settings&&!a.settings.pulse()){close();return;}
   refreshWorld(a);
+  if(a.contactUntil!==null&&t>=a.contactUntil&&a.state?.kind==='contacts'){a.contactUntil=null;show(a,{kind:'contactsError'});}
+  if(a.messageUntil!==null&&t>=a.messageUntil&&['threads','dialogue'].includes(a.state?.kind)){a.messageUntil=null;show(a,{kind:'messagesError'});}
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});
@@ -3466,7 +4046,7 @@ function validDraft(v){
    else if(s.kind==='lock'&&'appearanceBrightness' in s){if(!exact(s,'appearanceBrightness,kind,seq')||s.seq!==1||!Number.isInteger(s.appearanceBrightness)||s.appearanceBrightness<50||s.appearanceBrightness>100)return null;}
    else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[]),...(s.calendarEnabled===true?['calendarEnabled']:[]),...(s.settingsEnabled===true?['settingsEnabled']:[])].sort().join(',')))return null;}
    else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
-     if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
+     if(s.kind==='contacts'&&!exact(s,s.readOnly===true?'contacts,kind,readOnly,remainingMs,seq':'contacts,kind,remainingMs,seq'))return null;
      if(s.kind==='contactConfirm'&&(!exact(s,'contacts,kind,nickname,operation,remainingMs,seq')||!validName(s.nickname)||!['add','remove'].includes(s.operation)))return null;
      if(s.kind==='contactRecovery'&&(!exact(s,'contacts,kind,reason,remainingMs,seq')||!['unknown','stale'].includes(s.reason)))return null;
    }
@@ -3722,7 +4302,10 @@ module.exports={FIELD_BACKPACK};
   function load(id){
     if(id==='./native-client'||id==='./state-wire'||id==='./settings-view'||id==='./settings-contract'||id==='./settings-binding'||id==='./settings-qa-input')id='./regal/phone/'+id.slice(2)+'.js';
     if(id==='./phone/native-client.js'||id==='./phone/native-client')id='./regal/phone/native-client.js';
-    if(id==='../hud-telemetry')id='./regal/hud-telemetry.js';
+    if(id==='../hud-telemetry'||id==='./hud-telemetry')id='./regal/hud-telemetry.js';
+    if(id==='./refuel-browser-owner')id='./regal/refuel-browser-owner.js';
+    if(id==='./fleeca/native-client'||id==='./fleeca/availability-client')id='./regal/'+id.slice(2)+'.js';
+    if(id==='../phone/native-client.js')id='./regal/phone/native-client.js';
     if(id==='./world-date'||id==='../world-date')id='./regal/world-date.js';
     if(id==='./inventory/ground-preview-wire')id='./regal/inventory/ground-preview-wire.js';
     if(id==='./backpack-client-probe')id='./regal/backpack-client-probe.js';
@@ -3740,10 +4323,10 @@ module.exports={FIELD_BACKPACK};
 // RAGE resolves client requires from the client_packages root.
 // One lock per modal. Defer release until render so consecutive screens share focus.
 const modals=new Set();
-let locked=false, hudVisibility=()=>{},builderPrompt=null,dealerPrompt=null;
+let locked=false, hudVisibility=()=>{},builderPrompt=null,dealerPrompt=null,refuelPrompt=null,fleecaPrompt=null;
 function focusMenu(name,open) {
   if(!open){modals.delete(name);return;}
-  modals.add(name);builderPrompt=null;dealerPrompt=null;
+  modals.add(name);builderPrompt=null;dealerPrompt=null;refuelPrompt=null;fleecaPrompt=null;
   if(locked)return;
   locked=true;
   mp.gui.chat.activate?.(false);
@@ -3781,6 +4364,11 @@ require('./regal/driving-school-client.js')(mp);
 const sampleCourier=require('./regal/courier-client.js')(mp,()=>locked,nearWelcome,nearGarage,Date.now,false);
 require('./regal/phone/preview-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('phone')});
 const dealer=require('./regal/dealer-ui-client.js')(mp,{focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('dealer'),createPreview:(m,o)=>require('./regal/dealer-preview.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene}),createSession:(m,o)=>require('./regal/dealer-client.js')(m,{...o,normalizeScene:require('./regal/dealer-scene.js').normalizeScene})});
+// Passive until a vetted private server announces actual station points.
+let refuel=null;
+try{refuel=require('./regal/refuel-rage-client.js').installRefuelRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('refuel')});}catch(_err){}
+let fleeca=null;
+try{fleeca=require('./regal/fleeca-rage-client.js').installFleecaRageClient(mp,{clientUiAccepted:true,focusMenu,isMenuOpen:()=>locked,ownsFocus:()=>modals.size===1&&modals.has('fleeca')});}catch(_err){}
 // One native E binding: preserve arrival/office/school/delivery/construction/trial priority.
 if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   if(locked)return;
@@ -3788,6 +4376,8 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   else if(!nearGarage()&&builderPrompt&&Date.now()-builderPrompt.at<=500&&construction.interaction()===builderPrompt.action){const action=builderPrompt.action;builderPrompt=null;construction.interact(action);}
   else if(sampleCourier.near())sampleCourier.interact();
   else if(!nearGarage()&&dealerPrompt&&Date.now()-dealerPrompt.at<=500&&dealer.interaction()===dealerPrompt.action){const action=dealerPrompt.action;dealerPrompt=null;dealer.interact(action);}
+  else if(!nearGarage()&&refuelPrompt&&Date.now()-refuelPrompt.at<=500&&refuel?.interaction()===refuelPrompt.action){const action=refuelPrompt.action;refuelPrompt=null;fleecaPrompt=null;refuel.interact(action);}
+  else if(!nearGarage()&&fleecaPrompt&&Date.now()-fleecaPrompt.at<=500&&fleeca?.interaction()===fleecaPrompt.action){const action=fleecaPrompt.action;fleecaPrompt=null;fleeca.interact(action);}
   else sampleCourier.interact();
 });
 // A single owner of the DB-mode character modal, never opened by playerReady locally.
@@ -3812,7 +4402,7 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
   };
   let contextTimer=null, lastContext=null,hudSession=null;
   function drawContext() {
-    builderPrompt=null;dealerPrompt=null;
+    builderPrompt=null;dealerPrompt=null;refuelPrompt=null;fleecaPrompt=null;
     if (modals.size || !hud || !hudReady || typeof sampleLocal!=='function') return;
     const session=hudSession,endpoint=hud;
     try {
@@ -3828,9 +4418,11 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
          completed:builder.completed,nextPickup:builder.nextPickup,code:builder.code,action}:undefined;
       const courier=sampleCourier();
       const dealerAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()?dealer.interaction():null;
+      const refuelAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()&&!dealerAction?refuel?.interaction():null;
+      const fleecaAction=!local.paused&&!welcome&&!garage&&!deliveryOffice&&!schoolOffice&&!deliveryOrders.near()&&!action&&!sampleCourier.near()&&!dealerAction&&!refuelAction?fleeca?.interaction():null;
       const cashBalance=cash?.sample();
       const current=JSON.stringify({...local,cash:cashBalance,welcome:welcome||undefined,garage:garage||undefined,deliveryOffice:deliveryOffice||undefined,schoolOffice:schoolOffice||undefined,
-        delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined});
+        delivery,courier,construction:publicBuilder,dealer:dealerAction?true:undefined,refuel:refuelAction?true:undefined,fleeca:fleecaAction?true:undefined});
       // Native context getters may overlap a fresh server identity.
       if(hudSession!==session||hud!==endpoint||!hudReady||modals.size)return;
       if (current!==lastContext) {
@@ -3840,13 +4432,15 @@ if(typeof mp.keys?.bind==='function')mp.keys.bind(0x45,false,()=>{
       }
       if(publicBuilder&&['officeOpen','pickup','build'].includes(action))builderPrompt={action,at:Date.now()};
       if(dealerAction)dealerPrompt={action:dealerAction,at:Date.now()};
+      if(refuelAction)refuelPrompt={action:refuelAction,at:Date.now()};
+      if(fleecaAction)fleecaPrompt={action:fleecaAction,at:Date.now()};
     } catch (_) { if(hud===endpoint&&hudSession===session)resetHud(); }
   }
 
   function resetHud() {
     cash?.suspend();
     const b=hud;
-    hud=null; hudReady=false; snapshot=null;hudSession=null;builderPrompt=null;dealerPrompt=null;construction.suspendPresentation();
+    hud=null; hudReady=false; snapshot=null;hudSession=null;builderPrompt=null;dealerPrompt=null;refuelPrompt=null;fleecaPrompt=null;construction.suspendPresentation();
     if (hudTimer!==null) clearTimeout(hudTimer);
     hudTimer=null;
     if (contextTimer!==null) clearInterval(contextTimer);

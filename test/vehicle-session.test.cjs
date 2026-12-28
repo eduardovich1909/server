@@ -13,7 +13,7 @@ const NS='regal:garage:';
 function fixture({getStore,prepare}={}){
   const events=new Map(),outputs=[];
   let time=0,ctx={owner:'owner',characterId:'1'};
-  const p={health:100,position:{...bay.kiosk},dimension:0,call:(name,args)=>outputs.push([name,...args])};
+  const p={id:1,health:100,position:{...bay.kiosk},dimension:0,call:(name,args)=>outputs.push([name,...args])};
   let creations=0,removals=0,read=0,migrations=0,queries=0;
   const store={connection:{query:async(sql,[id,owner,key])=>{
     queries++;
@@ -23,8 +23,8 @@ function fixture({getStore,prepare}={}){
     spawn:(vehicle,claim)=>{assert.equal(resolvePlayer(claim),p);creations++;return {};},
     destroy:(handle,claim)=>{assert.equal(resolvePlayer(claim),p);removals++;return true;}
   });
-  install({events:{add:(name,fn)=>events.set(name,fn)}},{
-    bay,getContext:actor=>actor===p?ctx:null,now:()=>time,createAdapter:adapter,
+  install({players:{at:id=>id===p.id?p:null,exists:x=>x===p||x===p.id},events:{add:(name,fn)=>events.set(name,fn)}},{
+    bay,getContext:actor=>actor===p?ctx:null,getIdentity:actor=>actor===p?ctx:null,now:()=>time,createAdapter:adapter,
     getStore:getStore??(async()=>{read++;return store;}),
     prepare:prepare??(async()=>{migrations++;})
   });

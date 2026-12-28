@@ -10,13 +10,13 @@ function fixture(){
   const bay={dimension:3,kiosk:{x:0,y:0,z:30},slot:{x:8,y:0,z:30},heading:90};
   const vehicles=new Map(), people=new Set();
   const calls={spawn:0,destroy:0};
-  const actor={health:100,vehicle:null,dimension:3,position:{...bay.kiosk}};
+  const actor={id:1,health:100,vehicle:null,dimension:3,position:{...bay.kiosk}};
   people.add(actor);
   const query=(entities)=>(pos,radius,dimension,fn)=>{
     for(const e of entities)if(e.dimension===dimension&&Math.hypot(pos.x-e.position.x,pos.y-e.position.y,pos.z-e.position.z)<=radius)fn(e);
   };
   const mp={Vector3,joaat:model=>model==='blista'?123:0,
-    players:{forEachInRange:query(people)},
+    players:{at:id=>id===actor.id?actor:null,exists:x=>x===actor||x===actor.id,forEachInRange:query(people)},
     vehicles:{
       exists:e=>vehicles.get(e.id)===e,
       at:i=>vehicles.get(i),

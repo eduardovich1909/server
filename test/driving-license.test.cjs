@@ -70,6 +70,45 @@ test('cancel and native context loss during the grant transaction roll back lice
  const retry=driving(c,a);assert.equal((await retry.begin()).code,'started');retry.registry.cancel(retry.player);assert.equal((await retry.pulse()).code,'missing');
  assert.equal(await hasLicense(c,a.owner,a.characterId,'A'),false);
 });
+// Inject lifecycle loss after the business callback returns, not within the
+// INSERT promise. The underlying SQL transaction is real PGlite/PostgreSQL.
+function cancelBeforeCommit(c,cancel){
+ return {query:(...args)=>c.query(...args),tx:async(fn,guard)=>c.tx(async tx=>{
+  const out=await fn(tx);
+  if(out.code==='passed')cancel();
+  return out;
+ },guard)};
+}
+test('cancel after final exam callback before COMMIT never issues a license; a new exam can pass',async t=>{
+ const {c,a}=await fixture(t);let f,cancelled=0;
+ // PGlite's transaction API has no pre-COMMIT hook. Adapt its real transaction
+ // to the same guard contract as database.js so a thrown guard rolls it back.
+ const guarded={query:(...args)=>c.query(...args),tx:(fn,guard)=>c.tx(async tx=>{
+  const out=await fn(tx);if(guard)guard();return out;
+ })};
+ f=driving(cancelBeforeCommit(guarded,()=>{cancelled++;f.registry.cancel(f.player);}),a);
+ assert.equal((await f.begin()).code,'started');
+ const r=await complete(f);
+ assert.equal(cancelled,1);
+ assert.equal(await hasLicense(c,a.owner,a.characterId,'A'),false);
+ assert.equal(r.code,'failed');
+ const next=driving(c,a);assert.equal((await next.begin()).code,'started');
+ assert.equal((await complete(next)).code,'passed');
+ assert.equal((await listLicenses(c,a.owner,a.characterId)).length,1);
+});
+test('revocation only after a genuine exam COMMIT preserves the earned license',async t=>{
+ const {c,a}=await fixture(t);let f;
+ const boundary={query:(...args)=>c.query(...args),tx:async(fn,guard)=>{
+  const out=await c.tx(async tx=>{const r=await fn(tx);if(guard)guard();return r;});
+  if(out.code==='passed')f.registry.cancel(f.player);
+  return out;
+ }};
+ f=driving(boundary,a);assert.equal((await f.begin()).code,'started');
+ assert.equal((await complete(f)).code,'passed');
+ assert.equal(await hasLicense(c,a.owner,a.characterId,'A'),true);
+ assert.equal((await f.pulse()).code,'missing');
+ assert.equal((await driving(c,a).begin()).code,'already_licensed');
+});
 test('cancelled async begin cannot drop newer reservation for the same native vehicle',async t=>{
  const {c,a}=await fixture(t);let deferred;
  const wrapper={query:(sql,args)=>{if(!deferred&&sql.startsWith('SELECT id FROM regal_characters'))return new Promise(resolve=>deferred=()=>c.query(sql,args).then(resolve));return c.query(sql,args);},tx:fn=>c.tx(fn)};
@@ -96,6 +135,18 @@ test('real PostgreSQL driving license: concurrent exam completions produce one d
   assert.deepEqual(results[0].license,results[1].license);
   assert.equal((await listLicenses(c,'alice',id)).length,1);assert.equal(await hasLicense(d,'bob',id,'A'),false);
   assert.equal(await hasLicense(d,'bob',other,'A'),false);
+  // Exercise the real database.js synchronous guard on a separate character
+  // with an independent pool observing the committed rows.
+  const scope={owner:'bob',characterId:other};let stopped;
+  stopped=driving(cancelBeforeCommit(c,()=>stopped.registry.cancel(stopped.player)),scope);
+  assert.equal((await stopped.begin()).code,'started');
+  const denied=await complete(stopped);
+  assert.equal(await hasLicense(d,scope.owner,scope.characterId,'A'),false);
+  assert.equal(denied.code,'failed');
+  const again=driving(c,scope);assert.equal((await again.begin()).code,'started');
+  assert.equal((await complete(again)).code,'passed');
+  assert.equal((await listLicenses(d,scope.owner,scope.characterId)).length,1);
+
  }finally{await Promise.all([x.close(),y.close()]);}
  const restart=connect(url,config);try{const c=(await restart.store()).connection;assert.equal(await hasLicense(c,'alice',id,'A'),true);assert.equal(await hasLicense(c,'alice',id,'B'),false);}finally{await restart.close();}
 });

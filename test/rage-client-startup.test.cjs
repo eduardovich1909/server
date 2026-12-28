@@ -106,7 +106,7 @@ test('packaged entry exposes one E only for current rendered builder action and 
  const reply=data=>emit('regal:construction:result',last()[1],JSON.stringify(data));
  const context=h=>JSON.parse(h.calls.filter(a=>a[0]==='regal:hud:context').at(-1)[1]);
  assert.equal(keys.get(0x45).length,1);press();assert.equal(last(),undefined);
- emit('regal:characters:state','{"status":"selected"}');emit('regal:construction:available',JSON.stringify({office}));
+ emit('regal:characters:state','{"status":"selected","characterId":"1"}');emit('regal:construction:available',JSON.stringify({office}));
  emit('regal:hud:identity','{"v":1,"sessionId":42}');const hud=browsers.at(-1);
  press();assert.equal(last(),undefined);emit('browserDomReady',hud);assert.equal(last()[0],'regal:construction:sync');
  reply({code:'offShift',xp:'0'});press();assert.equal(last()[0],'regal:construction:sync');tick();

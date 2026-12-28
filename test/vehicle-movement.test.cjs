@@ -17,12 +17,13 @@ async function fixture(t,{nativeLocationAccepted=false,spawnInitially=true}={}){
   let identity=Object.freeze({owner:'alice',characterId:alice.id}),time=0,queries=0,storeReads=0,queryHook=null;
   const events=new Map(),outputs=[],vehicles=new Map();
   class Vector3{constructor(x,y,z){Object.assign(this,{x,y,z});}}
-  const p={health:100,vehicle:null,seat:null,dimension:0,position:new Vector3(0,0,30),call:(e,args)=>outputs.push([e,args])};
-  const stranger={...p};
+  const p={id:1,health:100,vehicle:null,seat:null,dimension:0,position:new Vector3(0,0,30),call:(e,args)=>outputs.push([e,args])};
+  const stranger={...p,id:2};
+  const players=new Map([[1,p],[2,stranger]]);
   const near=(entities)=>(pos,radius,dimension,cb)=>{
     for(const e of entities)if(e.dimension===dimension&&Math.hypot(pos.x-e.position.x,pos.y-e.position.y,pos.z-e.position.z)<=radius)cb(e);
   };
-  const mp={Vector3,joaat:()=>-123,events:{add:(e,fn)=>events.set(e,fn)},players:{forEachInRange:near([p])},
+  const mp={Vector3,joaat:()=>-123,events:{add:(e,fn)=>events.set(e,fn)},players:{at:i=>players.get(i),exists:e=>typeof e==='number'?players.has(e):players.get(e.id)===e,forEachInRange:near([p])},
     vehicles:{exists:e=>vehicles.get(e.id)===e,at:i=>vehicles.get(i),forEachInRange:(...a)=>near(vehicles.values())(...a),
       new:(model,position,{dimension,heading})=>{
         const car={id:1,model,position,dimension,heading,occupants:[],
@@ -37,7 +38,7 @@ async function fixture(t,{nativeLocationAccepted=false,spawnInitially=true}={}){
   if(spawnInitially){await call('spawn');assert.deepEqual(outputs.pop(),['regal:garage:result',['op0','spawned']]);}
   const drive=(v=vehicles.get(1))=>{p.vehicle=v;p.seat=0;v.occupants=[p];p.dimension=v.dimension;p.position={...v.position};};
   const walk=()=>{if(p.vehicle)p.vehicle.occupants=[];p.vehicle=null;p.seat=null;p.position=new Vector3(0,0,30);p.dimension=0;};
-  return {c,garage,p,stranger,vehicles,events,outputs,car,alt,getIdentity,drive,walk,call,
+  return {c,garage,p,stranger,vehicles,players,mp,events,outputs,car,alt,getIdentity,drive,walk,call,
     advance:n=>{time+=n;},now:()=>time,select:x=>{identity=x;},onRead:fn=>{queryHook=fn;},get storeReads(){return storeReads;},get queries(){return queries;}};
 }
 test('real garage lifecycle observes only current owned driver, never a passenger, stale identity or foreign native handle',async t=>{
@@ -273,4 +274,36 @@ test('private owned route uses actual garage location proof and exact local nati
   f.onRead(async()=>{f.onRead(null);f.advance(1001);await f.call('return');f.advance(1001);await f.call('spawn');});
   assert.equal((await host.request(p,newRow())).code,'unavailable');assert.equal(sets,4);
   assert.equal([...f.events.keys()].some(e=>/route|waypoint/i.test(e)),false);
+});
+
+
+test('garage rejects replaced selected generation during actual ownership SQL',async t=>{
+  const f=await fixture(t,{spawnInitially:false});
+  f.onRead(()=>{f.onRead(null);f.select(Object.freeze({...f.getIdentity(f.p)}));});
+  await f.call('spawn');assert.equal(f.vehicles.size,0);assert.deepEqual(f.outputs,[]);
+});
+test('garage rejects recycled native player after ownership SQL despite same context',async t=>{
+  const f=await fixture(t,{spawnInitially:false});
+  f.onRead(()=>{f.onRead(null);f.players.set(f.p.id,{...f.p});});
+  await f.call('spawn');assert.equal(f.vehicles.size,0);assert.deepEqual(f.outputs,[]);
+});
+test('garage call getter cannot send a stale scoped receipt after native ID replacement',async t=>{
+  const f=await fixture(t,{spawnInitially:false});let emitted=0;
+  Object.defineProperty(f.p,'call',{configurable:true,get(){f.players.set(f.p.id,{id:f.p.id});return ()=>{emitted++;};}});
+  await f.call('spawn');assert.equal(emitted,0);
+});
+test('garage rechecks clearance after the native player-range getter moves a vehicle into the bay',async t=>{
+  const f=await fixture(t,{spawnInitially:false});const obstacle={id:9,dimension:0,position:{x:50,y:0,z:30}};f.vehicles.set(9,obstacle);
+  const range=f.mp.players.forEachInRange;f.mp.players.forEachInRange=(...args)=>{obstacle.position.x=8;return range(...args);};
+  await f.call('spawn');assert.equal(f.vehicles.has(1),false);
+});
+test('garage never calls a destroy getter result when native vehicle ID was recycled by that getter',async t=>{
+  const f=await fixture(t);const v=f.vehicles.get(1),replacement={...v};let destroyed=0;
+  Object.defineProperty(v,'destroy',{configurable:true,get(){f.vehicles.set(1,replacement);return ()=>{destroyed++;f.vehicles.delete(1);};}});
+  f.advance(1001);await f.call('return');assert.equal(destroyed,0);assert.equal(f.vehicles.get(1),replacement);
+});
+test('garage refuses late owner revocation in native clearance before spawn',async t=>{
+  const f=await fixture(t,{spawnInitially:false});const range=f.mp.players.forEachInRange;
+  f.mp.players.forEachInRange=(...args)=>{f.select(Object.freeze({...f.getIdentity(f.p)}));return range(...args);};
+  await f.call('spawn');assert.equal(f.vehicles.size,0);assert.deepEqual(f.outputs,[]);
 });

@@ -7,11 +7,11 @@ const validPlayer=p=>p&&typeof p==='object';
 const same=(a,b)=>a&&b&&a.identity===b.identity&&a.vehicleId===b.vehicleId&&a.generation===b.generation&&
   a.dimension===b.dimension&&a.position.x===b.position.x&&a.position.y===b.position.y&&a.position.z===b.position.z;
 function createNativeStationHost(mp,config){
-  const {garage,getIdentity,nativeReadAccepted}=config||{},events=mp?.events;
+  const {garage,getIdentity,nativeReadAccepted,onInvalidate}=config||{},events=mp?.events;
   // Wiki documents the server getters; actual build/network semantics still
   // require operator GTA acceptance. No fallback to client-sent status.
   if(nativeReadAccepted!==true||!garage||typeof garage.observeRefuelDriver!=='function'||typeof getIdentity!=='function'||
-    !events||typeof events.add!=='function'||typeof events.remove!=='function'||installed.has(events))throw new TypeError('Missing accepted native station contract');
+    !events||typeof events.add!=='function'||typeof events.remove!=='function'||(onInvalidate!==undefined&&typeof onInvalidate!=='function')||installed.has(events))throw new TypeError('Missing accepted native station contract');
   let active=true;
   const transition=new WeakSet(),dead=new WeakSet(),retired=new WeakSet();
   function selected(p){
@@ -25,7 +25,7 @@ function createNativeStationHost(mp,config){
     }catch(_err){return null;}
   }
   const session=createTypedStationSession({...config,getIdentity:selected,readDriver,canRefuel:(p,d)=>same(d,readDriver(p))===true});
-  function invalidate(p){if(active&&validPlayer(p))session.invalidate(p);}
+  function invalidate(p){if(active&&validPlayer(p)){session.invalidate(p);if(onInvalidate)try{onInvalidate(p);}catch(_err){}}}
   function start(p){if(active&&validPlayer(p)){transition.add(p);invalidate(p);}}
   function finish(p){if(active&&validPlayer(p)){transition.delete(p);invalidate(p);}}
   function death(p){if(active&&validPlayer(p)){dead.add(p);invalidate(p);}}

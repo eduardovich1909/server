@@ -46,6 +46,8 @@ async function purchaseWithGuard(c,input,authorized){
   const requireAccess=()=>{if(!authorized())throw new PurchaseAccessLost();};
   const {owner,characterId,orderKey,model,expectedPrice}=input;
   try{
+    // Reuse the synchronous guard at submission, not only after each SQL.
+    // The native scope can be revoked after this callback and before COMMIT.
     return await c.tx(async t=>{
       if(!(await t.query('SELECT id FROM regal_characters WHERE owner_id=$1 AND id=$2 FOR UPDATE',[owner,characterId])).rows[0])return {code:'denied'};
       requireAccess();
@@ -80,7 +82,7 @@ async function purchaseWithGuard(c,input,authorized){
       requireAccess();
       if(!recorded.rows[0])throw new PurchaseConflict();
       return {code:'purchased',receipt:receipt(row)};
-    });
+    },requireAccess);
   }catch(error){
     if(error instanceof PurchaseAccessLost)return {code:'position'};
     if(error instanceof PurchaseConflict)return {code:'conflict'};
@@ -138,6 +140,6 @@ async function acknowledgeDealerReceipt(c,owner,characterId,quoteId,current){
       requireAccess();if(!updated.rows[0])throw new PurchaseConflict();
     }
     return {code:'acknowledged'};
-  });}catch(_){return {code:'unknown'};}
+  },requireAccess);}catch(_){return {code:'unknown'};}
 }
 module.exports={preparePurchase,listOffers,purchase,purchaseAt,readDealerReceipt,readPendingDealerReceipt,acknowledgeDealerReceipt};

@@ -32,7 +32,7 @@ async function fixture(t,patch={}){
  function player(){return {health:100,dimension:0,position:point(),calls:[],call(name,args){this.calls.push([name,...args]);}};}
  const p=player(),q=player(),duplicate=player();const getContext=k=>k===p?ctx:k===q?{owner:'bob',characterId:b}:k===duplicate?{owner:'alice',characterId:a}:null;
  const adapter=load().install(mp,{env:{...env,...patch},config,getStore:async()=>{access++;return {connection:conn};},getContext,now:()=>now});
- const emit=(action,p,...args)=>handlers.get(action==='playerQuit'?action:ns+action)(p,...args);
+ const emit=(action,p,...args)=>handlers.get(action.startsWith('player')?action:ns+action)?.(p,...args);
  const last=p=>{const [event,key,body]=p.calls.at(-1);assert.equal(event,ns+'result');return {key,...JSON.parse(body)};};
  return {c,a,b,p,q,duplicate,emit,last,adapter,advance:ms=>{now+=ms;},setContext:v=>{ctx=v;},setConnection:v=>{conn=v;},access:()=>access};
 }
@@ -132,4 +132,86 @@ test('optional configured scene is disclosed only with a nonempty authenticated 
  await f.emit('open',f.p,'r1','premium');const offer=f.last(f.p);assert.deepEqual(offer.scene,scene);assert.equal(offer.offers.length,1);
  f.emit('close',f.p,'r1');f.advance(1150);await f.emit('recover',f.p,'r2');assert.equal(f.last(f.p).scene,undefined);
  await f.c.query('DELETE FROM regal_vehicle_offers');f.advance(1150);await f.emit('open',f.p,'r3','premium');assert.equal(f.last(f.p).offers.length,0);assert.equal(f.last(f.p).scene,undefined);
+});
+
+// A real native lifecycle event may be observed while the JS callback is
+// awaiting PostgreSQL, then the same player is alive/at the same position again.
+test('death and respawn retire the exact showroom offer even at the same point',async t=>{
+ const f=await fixture(t);await f.emit('open',f.p,'r1','premium');const old=f.last(f.p);f.advance(1000);
+ f.emit('playerDeath',f.p);f.emit('playerSpawn',f.p);
+ await f.emit('buy',f.p,'b1',old.sessionId,old.offers[0].quoteId);
+ assert.equal(await readCash(f.c,'alice',f.a),'1000');assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,0);
+ f.advance(1000);await f.emit('open',f.p,'r2','premium');const fresh=f.last(f.p);assert.equal(fresh.code,'offers');assert.notEqual(fresh.sessionId,old.sessionId);
+ f.advance(1000);await f.emit('buy',f.p,'b2',fresh.sessionId,fresh.offers[0].quoteId);assert.equal(f.last(f.p).code,'purchased');assert.equal(await readCash(f.c,'alice',f.a),'900');
+});
+test('native entry/exit revokes a purchase during debit even if exact native position returns',async t=>{
+ const f=await fixture(t);await f.emit('open',f.p,'r1','premium');const old=f.last(f.p);f.advance(1000);
+ let observed=false;
+ // The session initializes a cached DB connection during open; use its actual
+ // transaction object by replacing the wrapper's tx after opening.
+ const original=f.c.tx;f.c.tx=fn=>original(tx=>fn({query:async(sql,...args)=>{const r=await tx.query(sql,...args);if(!observed&&sql.startsWith('INSERT INTO regal_cash_ledger')){observed=true;f.emit('playerEnterVehicle',f.p);f.emit('playerExitVehicle',f.p);}return r;}}));
+ await f.emit('buy',f.p,'b1',old.sessionId,old.offers[0].quoteId);assert.equal(observed,true);f.c.tx=original;
+ assert.equal(await readCash(f.c,'alice',f.a),'1000');assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_vehicle_purchases')).rows[0].n,0);
+ f.advance(1000);await f.emit('open',f.p,'r2','premium');assert.equal(f.last(f.p).code,'offers');
+});
+test('death and native seat transition block a new open until completed, even with live-looking getters',async t=>{
+ const f=await fixture(t);f.emit('playerDeath',f.p);await f.emit('open',f.p,'r1','premium');assert.equal(f.access(),0);
+ f.emit('playerSpawn',f.p);f.emit('playerStartEnterVehicle',f.p);f.advance(1000);await f.emit('open',f.p,'r2','premium');assert.equal(f.access(),0);
+ f.emit('playerEnterVehicle',f.p);f.emit('playerExitVehicle',f.p);f.advance(1000);await f.emit('open',f.p,'r3','premium');assert.equal(f.last(f.p).code,'offers');
+});
+test('native death during receipt acknowledgement does not consume the unacknowledged receipt',async t=>{
+ const f=await fixture(t);await f.emit('open',f.p,'r1','premium');const old=f.last(f.p),quote=old.offers[0].quoteId;f.advance(1000);await f.emit('buy',f.p,'b1',old.sessionId,quote);f.advance(1000);
+ const original=f.c.tx;let observed=false;f.c.tx=fn=>original(tx=>fn({query:async(sql,...args)=>{const r=await tx.query(sql,...args);if(!observed&&sql.startsWith('UPDATE regal_vehicle_purchases SET dealer_acknowledged_at')){observed=true;f.emit('playerDeath',f.p);f.emit('playerSpawn',f.p);}return r;}}));
+ await f.emit('ack',f.p,'a1',quote);f.c.tx=original;assert.equal(observed,true);
+ assert.equal((await f.c.query('SELECT dealer_acknowledged_at AS ack FROM regal_vehicle_purchases')).rows[0].ack,null);
+ f.advance(1000);await f.emit('recover',f.p,'r2');assert.equal(f.last(f.p).code,'pendingReceipt');f.advance(1000);await f.emit('ack',f.p,'a2',quote);assert.equal(f.last(f.p).code,'acknowledged');assert.equal(await readCash(f.c,'alice',f.a),'900');
+});
+
+// Exercise the actual database.js transaction adapter over disposable PGlite.
+// A pg driver double revokes the native context when the adapter retrieves
+// its COMMIT callable, after the last SQL promise and the business callback
+// have returned, but before submitting COMMIT. No GTA or live DB is involved.
+async function commitBoundaryConnection(f){
+ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+ const root=path.join(__dirname,'../packages/rp/characters'),mod={exports:{}};
+ const queries=[],released=[];let hook=null,armed=false,crossings=0;
+ const client={get query(){
+  if(armed){armed=false;const revoke=hook.revoke;hook=null;crossings++;revoke();}
+  return async(sql,...args)=>{
+   queries.push(sql);const out=await f.c.query(sql,...args);
+   if(hook&&sql.startsWith(hook.sql))armed=true;
+   return out;
+  };
+ },release:discard=>released.push(discard)};
+ class Pool{on(){}async connect(){return client;}query(...args){return f.c.query(...args);}}
+ vm.runInNewContext(fs.readFileSync(path.join(root,'database.js'),'utf8'),{module:mod,exports:mod.exports,require:k=>k==='pg'?{Pool}:k==='./store'?{Store,migrate:async()=>{}}:k==='./domain'?require(path.join(root,'domain')):require(k),console:{error(){}}});
+ const adapter=mod.exports.connect(env.REGAL_TEST_DATABASE_URL,config);
+ f.setConnection((await adapter.store()).connection);
+ return {queries,released,arm(sql,revoke){assert.equal(hook,null);hook={sql,revoke};},crossings:()=>crossings};
+}
+async function purchaseRows(f,quote){
+ const key='purchase:dealer:'+quote;
+ const count=async(sql)=>(await f.c.query(sql,[key])).rows[0].n;
+ return {receipts:await count('SELECT count(*)::int AS n FROM regal_vehicle_purchases WHERE order_key=$1'),owned:await count('SELECT count(*)::int AS n FROM regal_owned_vehicles WHERE acquisition_key=$1'),ledger:await count('SELECT count(*)::int AS n FROM regal_cash_ledger WHERE operation_key=$1')};
+}
+test('native death/respawn after purchase callback but before actual COMMIT rolls back all three rows and cash',async t=>{
+ const f=await fixture(t),db=await commitBoundaryConnection(f);
+ await f.emit('open',f.p,'r1','premium');const old=f.last(f.p),quote=old.offers[0].quoteId;f.advance(1000);
+ db.arm('INSERT INTO regal_vehicle_purchases',()=>{f.emit('playerDeath',f.p);f.emit('playerSpawn',f.p);});
+ await f.emit('buy',f.p,'b1',old.sessionId,quote);
+ assert.equal(db.crossings(),1);assert.equal(await readCash(f.c,'alice',f.a),'1000');assert.deepEqual(await purchaseRows(f,quote),{receipts:0,owned:0,ledger:0});
+ assert.equal(db.queries.at(-1),'ROLLBACK');assert.equal(db.released.at(-1),false);assert.equal(f.last(f.p).key,'r1');
+ f.advance(1000);await f.emit('open',f.p,'r2','premium');const fresh=f.last(f.p);assert.equal(fresh.code,'offers');assert.notEqual(fresh.sessionId,old.sessionId);
+ f.advance(1000);await f.emit('buy',f.p,'b2',fresh.sessionId,fresh.offers[0].quoteId);assert.equal(f.last(f.p).code,'purchased');assert.equal(await readCash(f.c,'alice',f.a),'900');
+ assert.deepEqual(await purchaseRows(f,fresh.offers[0].quoteId),{receipts:1,owned:1,ledger:1});assert.equal(db.queries.at(-1),'COMMIT');
+});
+test('selected owner changes after ACK callback but before actual COMMIT, preserving recoverable paid receipt',async t=>{
+ const f=await fixture(t),db=await commitBoundaryConnection(f);
+ await f.emit('open',f.p,'r1','premium');const offer=f.last(f.p),quote=offer.offers[0].quoteId;f.advance(1000);await f.emit('buy',f.p,'b1',offer.sessionId,quote);assert.equal(f.last(f.p).code,'purchased');
+ f.advance(1000);db.arm('UPDATE regal_vehicle_purchases SET dealer_acknowledged_at',()=>f.setContext({owner:'bob',characterId:f.b}));
+ await f.emit('ack',f.p,'a1',quote);assert.equal(db.crossings(),1);
+ assert.equal((await f.c.query('SELECT dealer_acknowledged_at AS ack FROM regal_vehicle_purchases')).rows[0].ack,null);
+ assert.equal(db.queries.at(-1),'ROLLBACK');assert.equal(db.released.at(-1),false);assert.equal(f.last(f.p).key,'b1');
+ f.setContext({owner:'alice',characterId:f.a});f.advance(1000);await f.emit('recover',f.p,'r2');assert.equal(f.last(f.p).code,'pendingReceipt');
+ f.advance(1000);await f.emit('ack',f.p,'a2',quote);assert.equal(f.last(f.p).code,'acknowledged');assert.equal(db.queries.at(-1),'COMMIT');assert.equal(await readCash(f.c,'alice',f.a),'900');assert.deepEqual(await purchaseRows(f,quote),{receipts:1,owned:1,ledger:1});
 });

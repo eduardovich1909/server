@@ -34,8 +34,15 @@ async function prepareTypedRefuelIntents(c){
 }
 async function guarded(db,current,fn,mutation=false){
   const revoked=Error('Typed refuel intent scope revoked'),check=()=>{if(!live(current))throw revoked;};
+  let changed=false;
   try{
-    check();const result=await db.tx(async raw=>{check();const r=await fn({query:async(...args)=>{check();const out=await raw.query(...args);check();return out;}});check();return r;});
+    check();const result=await db.tx(async raw=>{check();const r=await fn({query:async(...args)=>{check();const out=await raw.query(...args);check();return out;}});check();
+      changed=mutation&&(r.code==='reserved'||r.code==='released');return r;
+    },()=>{
+      // The exact original authorization must survive SQL COMMIT submission
+      // even when a reservation/release callback completed successfully.
+      if(changed)check();
+    });
     return live(current)?result:{code:mutation?'unknown':'denied'};
   }catch(e){return {code:e===revoked?'denied':'unknown'};}
 }

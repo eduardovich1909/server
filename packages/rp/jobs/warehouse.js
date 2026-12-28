@@ -9,6 +9,7 @@ const {routeScope,cityDenial,readProgression,rankOptions,normalizeThresholds,DEF
 const {prepareParcels,activeParcel,startParcel,prepareHandoff,finishParcel,markFragileDamaged,startBatch,activeBatch,prepareBatchHandoff,finishBatchParcel,readSettlement}=require('./parcels');
 const {createFragileMonitor}=require('./fragile-monitor');
 const {recipientPoints,createRecipients}=require('./recipients');
+const {selectedScope}=require('../inventory/hydration-session');
 const {interactionOrigin,isWithin}=require('../inventory/world-proximity');
 const HANDOFF_MS=1400,HANDOFF_TICK=100;
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -79,7 +80,7 @@ function options(env,config,office){
     return settings&&(!recipientEnabled||recipientPoints(settings,configured))?Object.freeze({...settings,thresholds,recipientEnabled,embeddedMap:env.REGAL_DELIVERY_EMBEDDED_MAP_ENABLED==='1'}):null;
   }catch(_){return null;}
 }
-function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
+function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,getIdentity,now=Date.now,pause=sleep,getService=()=>null,schedule=(fn,ms)=>{const t=setInterval(fn,ms);t.unref?.();}}){
   const warehouse=normalize(configured?.routes,null,configured?.cityEnabled===true,configured?.fragileEnabled===true,configured?.batchEnabled===true,configured?.batches,configured?.pricingEnabled===true,configured?.rates);
   const thresholds=normalizeThresholds(configured?.thresholds===undefined?DEFAULT_THRESHOLDS:configured.thresholds);
   if(!thresholds||!warehouse||!same(warehouse.pickup,configured.pickup)||typeof getStore!=='function'||typeof getContext!=='function')throw new Error('Invalid warehouse');
@@ -161,13 +162,16 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
     if(atWarehouse&&!near(p))return;
     const ctx=context(p);if(!ctx)return;
     const identity={owner:ctx.owner,characterId:ctx.characterId},time=now(),previous=requests.get(p);
+    const scope=typeof getIdentity==='function'?selectedScope(mp,p,p.id,getIdentity,identity.owner,identity.characterId):()=>true;
+    if(!scope())return;
     const field=action==='sync'||settlement?'syncAt':action==='open'?'openAt':'mutationAt';
     if(previous&&(previous.busy||time-(previous[field]??-Infinity)<1000))return;
-    const session={...previous,busy:true,[field]:time};requests.set(p,session);
-    const current=()=>{const c=context(p);return requests.get(p)===session&&c&&c.owner===identity.owner&&c.characterId===identity.characterId?p:null;};
+    const session={...previous,busy:true,revoked:false,[field]:time};requests.set(p,session);
+    const held=()=>requests.get(p)===session&&!session.revoked;
+    const current=()=>{if(!held())return null;const c=context(p);return held()&&c&&c.owner===identity.owner&&c.characterId===identity.characterId&&scope()&&held()?p:null;};
     let result={code:'unavailable'};
     try{
-      const db=await connection();if(!current())return;
+      const db=settlement?(initialization?await initialization:(await getStore()).connection):await connection();if(!current())return;
       if(settlement){result=await readSettlement(db,{...identity,shiftId:arg,jobId:line,batchId});return;}
       if(atWarehouse&&!near(current())){result={code:'position'};return;}
       const shift=await activeShift(db,identity.owner,identity.characterId);
@@ -242,15 +246,20 @@ function install(mp,{warehouse:configured,roadLayer=null,getStore,getContext,now
       }
     }catch(_){/* No database details returned. */}
     finally{
-      if(current()){
-        session.busy=false;
-        try{p.call(NS+'result',[key,JSON.stringify(result)]);}catch(_){}
-      }else if(requests.get(p)===session)requests.delete(p);
+      try{if(current()){
+        const call=p.call,payload=JSON.stringify(result);if(current())Reflect.apply(call,p,[NS+'result',[key,payload]]);
+      }}catch(_){}finally{if(requests.get(p)===session){if(session.revoked)requests.delete(p);else session.busy=false;}}
     }
   }
   function announce(p){if(context(p))try{p.call(NS+'available',configured.embeddedMap===true?(roadLayer?[true,JSON.stringify(roadLayer)]:[true]):[]);}catch(_){};}
   for(const action of ['sync','settlement','open','start','finish','batchFinish',...(warehouse.batchEnabled?['batchStart']:[])])mp.events.add(NS+action,(p,...args)=>handle(action,p,args));
-  mp.events.add('playerQuit',p=>requests.delete(p));
+  // A native respawn can reuse the selected identity, ID and entity wrapper.
+  // Retire that request even if death and spawn both finish between samples.
+  // Keep the busy tombstone until its in-flight SQL/animation unwinds; a
+  // replacement request must not race the old handoff.
+  function retire(p){const r=requests.get(p);if(!r)return;r.revoked=true;if(!r.busy)requests.delete(p);}
+  mp.events.add('playerDeath',retire);mp.events.add('playerSpawn',retire);
+  mp.events.add('playerQuit',retire);
   return {announce};
 }
 module.exports={options,install};

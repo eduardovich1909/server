@@ -8,15 +8,15 @@ const NS='regal:garage:';
 function fixture(){
   const events=new Map(),outputs=[];
   let time=0,current={owner:'owner',characterId:'1'},native=0;
-  const p={health:100,dimension:0,position:{x:0,y:0,z:30},call:(event,args)=>outputs.push([event,...args])};
+  const p={id:1,health:100,dimension:0,position:{x:0,y:0,z:30},call:(event,args)=>outputs.push([event,...args])};
   const store={connection:{query:async(sql,[id,owner,cursor])=>{
     if(id!=='1'||owner!=='owner')return {rows:[]};
     if(sql.includes('LEFT JOIN'))return {rows:cursor==='0'?[car]:[{id:null}]};
     return {rows:cursor==='1'?[car]:[]};
   }}};
-  install({events:{add:(name,fn)=>events.set(name,fn)}},{
+  install({players:{at:id=>id===p.id?p:null,exists:x=>x===p||x===p.id},events:{add:(name,fn)=>events.set(name,fn)}},{
     bay:{dimension:0,kiosk:{x:0,y:0,z:30},slot:{x:8,y:0,z:30},heading:90},
-    getStore:async()=>store,getContext:()=>current,now:()=>time,prepare:async()=>{},
+    getStore:async()=>store,getContext:()=>current,getIdentity:()=>current,now:()=>time,prepare:async()=>{},
     createAdapter:()=>({spawn:()=>{native++;return {};},destroy:()=>true})
   });
   const call=(key,...args)=>events.get(NS+key)(p,...args);

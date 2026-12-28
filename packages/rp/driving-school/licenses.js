@@ -59,6 +59,11 @@ async function commitLicense(c,s,elapsed,current){
       const r=await t.query('INSERT INTO regal_driving_licenses(character_id,category,exam_id,route_id,checkpoints,elapsed_ms) VALUES($1,$2,$3,$4,$5,$6) RETURNING '+fields,[s.identity.characterId,s.route.category,s.id,s.route.id,s.route.points.length,elapsed]);
       if(!current())throw revoked;
       return {code:'passed',license:license(r.rows[0])};
+    },()=>{
+      // Final authorization in the same continuation as COMMIT submission.
+      // A cancellation after the INSERT callback has returned must roll back
+      // the license, not let a retired exam issue a permanent entitlement.
+      if(!current())throw revoked;
     });
   }catch(e){if(e===revoked)return {code:'failed'};return {code:'unavailable'};}
 }

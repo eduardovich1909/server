@@ -4,6 +4,10 @@ const {verifyReleaseCandidate,reviewedWorkflows}=require('../tools/pulse-release
 const repo='/repos/eduardovich1909/server',sha='a'.repeat(40),parent='b'.repeat(40),now=100000;
 const workflowNames=['test.yml','dealer-visual.yml','private-ui-visual.yml'];
 const paths=workflowNames.map(n=>'.github/workflows/'+n);
+const pgSteps=['Check real PostgreSQL core, fuel and bank transactions',
+  'Check real PostgreSQL pre-COMMIT authorization revocation',
+  'Check real PostgreSQL courier and construction payout revocation'];
+
 function fixture({files=[{filename:'CHANGELOG.md',status:'modified'}],runIndexes=[0],mutate}={}){
  const calls=[],ref={ref:'refs/heads/main',object:{type:'commit',sha}},data={
   [repo+'/git/ref/heads/main']:ref,
@@ -19,7 +23,7 @@ function fixture({files=[{filename:'CHANGELOG.md',status:'modified'}],runIndexes
   const names=reviewedWorkflows[paths[i]].jobs;
   data[repo+'/actions/runs/'+(100+i)+'/jobs?filter=latest&per_page=100']={total_count:names.length,jobs:names.map((name,n)=>({
     id:1000+i*10+n,run_id:100+i,name,head_sha:sha,status:'completed',conclusion:'success',
-    steps:i===0?[{name:'Check real PostgreSQL core, fuel and bank transactions',status:'completed',conclusion:'success'}]:[]}))};
+    steps:i===0?pgSteps.map(name=>({name,status:'completed',conclusion:'success'})):[]}))};
  }
  const request=async p=>{calls.push(p);if(!Object.prototype.hasOwnProperty.call(data,p))throw Error('unapproved path');let v=data[p];if(mutate)v=mutate(p,v,calls);return {statusCode:200,json:v};};
  return {request,calls,data};
@@ -65,6 +69,17 @@ test('no proof for moved main, missing/truncated evidence, wrong repo/SHA/PR, fa
  }
  const f=fixture();assert.equal((await verifyReleaseCandidate({expectedSha:parent,request:f.request,now:()=>now})).ok,false);
  assert.equal((await verifyReleaseCandidate({request:async()=>{throw Error('secret raw message');}})).ok,false);
+});
+test('required new real PostgreSQL regression steps missing, skipped, failed or duplicated cannot authorize release',async()=>{
+ for(const name of pgSteps.slice(1))for(const mode of ['missing','skipped','failed','duplicate']){
+  const f=fixture({mutate:(p,v)=>p.includes('/jobs?')?{...v,jobs:v.jobs.map(j=>({...j,
+   steps:mode==='missing'?j.steps.filter(s=>s.name!==name):
+     mode==='duplicate'?[...j.steps,...j.steps.filter(s=>s.name===name)]:
+     j.steps.map(s=>s.name===name?{...s,conclusion:mode==='skipped'?'skipped':'failure'}:s)
+  }))}:v});
+  const result=await verifyReleaseCandidate({request:f.request,now:()=>now});
+  assert.equal(result.ok,false,name+' '+mode);assert.equal(result.proof,undefined);
+ }
 });
 test('lightweight main poll reads only fixed official exact reference, rejects malformed and unavailable',async()=>{
  const {readMainSha}=require('../tools/pulse-release-candidate.cjs');
