@@ -132,8 +132,9 @@ function install(mp,{settings,getStore,getContext,getIdentity,coordinator,now=Da
     if(previous&&(previous.busy||time-(previous[field]??-Infinity)<1000))return;
     const request={...previous,busy:true,cancelled:false,[field]:time,stop:null};
     requests.set(p,request);materialReads.delete(p);let lease,result={code:'unavailable'};
-    const alive=()=>requests.get(p)===request&&!request.cancelled&&sameIdentity(context(p),identity);
-    const current=()=>alive()&&(!needsLease||coordinator.current(lease))&&(!officeAction||near(p))?p:null;
+    const held=()=>requests.get(p)===request&&!request.cancelled;
+    const alive=()=>held()&&sameIdentity(context(p),identity)&&held();
+    const current=()=>alive()&&(!needsLease||coordinator.current(lease))&&(!officeAction||near(p))&&alive()?p:null;
     const [key,shiftId,taskId]=args;
     try{
       if(needsLease){lease=coordinator.acquire(p,'work');if(!lease){result={code:'activityBusy'};return;}}
@@ -177,10 +178,10 @@ function install(mp,{settings,getStore,getContext,getIdentity,coordinator,now=Da
     }catch(_){if(alive())material?.revoke(p);/* Do not leak database or native error details. */}
     finally{
       coordinator.release(lease);
-      if(alive()){
-        request.busy=false;
-        if(!officeAction||near(p))call(p,'result',[key,JSON.stringify(result)]);
-      }else if(requests.get(p)===request)requests.delete(p);
+      try{if(alive()){
+        const send=p.call,payload=JSON.stringify(result);
+        if(typeof send==='function'&&alive()&&(!officeAction||near(p))&&alive())Reflect.apply(send,p,[NS+'result',[key,payload]]);
+      }}catch(_){}finally{if(requests.get(p)===request){if(request.cancelled)requests.delete(p);else request.busy=false;}}
     }
   }
   // Read-only historical settlement recovery. Unlike build/sync this never
@@ -202,7 +203,8 @@ function install(mp,{settings,getStore,getContext,getIdentity,coordinator,now=Da
     const previous=requests.get(p),time=now();
     if(previous&&(previous.busy||time-(previous.receiptAt??-Infinity)<1000))return;
     const request={...previous,busy:true,cancelled:false,receiptAt:time,stop:null};requests.set(p,request);
-    const current=()=>requests.get(p)===request&&!request.cancelled&&exact();
+    const held=()=>requests.get(p)===request&&!request.cancelled;
+    const current=()=>held()&&exact()&&held();
     let result={code:'unavailable'};
     try{
       // The selected character already uses the initialized character store.

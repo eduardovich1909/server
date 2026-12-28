@@ -37,10 +37,12 @@ async function locked(t,p){
   const rows=(await t.query('SELECT ch.id::text AS id,ch.owner_id AS owner,i.phone_id AS phone FROM regal_characters ch JOIN regal_phone_identities i ON i.character_id=ch.id WHERE i.phone_id IN ($1,$2) ORDER BY ch.id FOR UPDATE OF ch',[own.phoneId,p.recipientPhoneId])).rows;
   return rows.length===2&&rows.some(r=>r.id===p.characterId&&r.owner===p.owner&&r.phone===own.phoneId)?own.phoneId:null;
 }
+// Carry the lease check to the database adapter's final synchronous guard,
+// so a stale callback cannot create, settle or release a durable reservation.
 async function guarded(db,current,fn){
   const revoked=Error('Message intent scope revoked');
   const check=()=>{if(!allowed(current))throw revoked;};
-  let out;try{check();out=await db.tx(async t=>{check();const result=await fn({query:async(...a)=>{check();const r=await t.query(...a);check();return r;}});check();return result;});}
+  let out;try{check();out=await db.tx(async t=>{check();const result=await fn({query:async(...a)=>{check();const r=await t.query(...a);check();return r;}});check();return result;},check);}
   catch(e){return {code:e===revoked?'denied':'unknown'};}
   return allowed(current)?out:{code:'unknown'};
 }

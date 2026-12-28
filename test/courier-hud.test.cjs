@@ -92,3 +92,17 @@ test('dealer uses the existing E prompt and never overrides garage or arrival',(
  ctx({dealer:true,garage:true});assert.equal(n('near-key').textContent,'G');assert.equal(n('near-title').textContent,'Гараж');
  ctx({dealer:true,welcome:true});assert.equal(n('near-title').textContent,'Пункт прибытия');ctx({dealer:false});assert.equal(n('welcome-prompt').hidden,true);
 });
+test('refuel uses existing single E prompt without overriding earlier interactions',()=>{
+ const nodes=new Map(),events=new Map();for(const [,id] of fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,style:{},dataset:{},setAttribute(){},removeAttribute(){}});
+ vm.runInNewContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),{document:{getElementById:id=>nodes.get(id)},mp:{events:{add:(name,fn)=>events.set(name,fn)}}});
+ const n=id=>nodes.get(id),ctx=v=>events.get('regal:hud:context')(JSON.stringify(v));events.get('regal:hud:draw')('{"v":1,"sessionId":1}');
+ ctx({refuel:true,courier:{kind:'pickup',reward:'250',near:true}});assert.equal(n('near-key').textContent,'E');assert.equal(n('near-title').textContent,'АЗС');assert.equal(n('near-action').textContent,'Открыть меню топлива');assert.equal(n('welcome-prompt').hidden,false);assert.equal(n('courier-action').hidden,true);
+ ctx({refuel:true,dealer:true});assert.equal(n('near-title').textContent,'Автосалон');ctx({refuel:true,garage:true});assert.equal(n('near-title').textContent,'Гараж');ctx({refuel:false});assert.equal(n('welcome-prompt').hidden,true);
+});
+test('Fleeca uses existing common E prompt after other nearby interactions',()=>{
+ const nodes=new Map(),events=new Map();for(const [,id] of fs.readFileSync(path.join(root,'index.html'),'utf8').matchAll(/\bid="([^"]+)"/g))nodes.set(id,{textContent:'',hidden:true,value:0,style:{},dataset:{},setAttribute(){},removeAttribute(){}});
+ vm.runInNewContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),{document:{getElementById:id=>nodes.get(id)},mp:{events:{add:(name,fn)=>events.set(name,fn)}}});
+ const n=id=>nodes.get(id),ctx=v=>events.get('regal:hud:context')(JSON.stringify(v));events.get('regal:hud:draw')('{"v":1,"sessionId":1}');
+ ctx({fleeca:true});assert.equal(n('near-key').textContent,'E');assert.equal(n('near-title').textContent,'Fleeca');assert.equal(n('near-action').textContent,'Поговорить с сотрудником');assert.equal(n('welcome-prompt').hidden,false);
+ ctx({fleeca:true,refuel:true});assert.equal(n('near-title').textContent,'АЗС');ctx({fleeca:true,garage:true});assert.equal(n('near-title').textContent,'Гараж');ctx({fleeca:false});assert.equal(n('welcome-prompt').hidden,true);
+});

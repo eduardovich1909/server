@@ -8,6 +8,8 @@ const NS='regal:garage:';
 const INTERVAL=1000;
 const LOCATION_TTL=8000,MAX_LOCATION_PENDING=4;
 const monotonic=()=>Number(process.hrtime.bigint()/1000000n);
+// The optional closed staging host never duplicates a live garage registry.
+const installedGarage=new WeakSet(),installedClosedStage=new WeakSet();
 
 function options(env,config){
   const raw=env?.REGAL_GARAGE_BAY;
@@ -19,9 +21,18 @@ function options(env,config){
   }catch(_err){return null;}
 }
 
-function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership,nativeLocationAccepted=false,locationNow=monotonic}){
+function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.now,createAdapter=createNativeAdapter,prepare=prepareOwnership,nativeLocationAccepted=false,locationNow=monotonic,interactionAllowed=()=>true,customsStage}){
   const bay=normalizeBay(configuredBay);
-  if(!bay)throw new TypeError('Invalid garage bay');
+  if(!bay||typeof interactionAllowed!=='function')throw new TypeError('Invalid garage bay');
+  const stageDead=new WeakSet(),stageTransition=new WeakSet();
+  const allowed=p=>{try{return !stageDead.has(p)&&!stageTransition.has(p)&&interactionAllowed(p)===true;}catch(_){return false;}};
+  if(installedClosedStage.has(mp.events)||customsStage!==undefined&&installedGarage.has(mp.events))throw TypeError('Duplicate closed Customs stage');
+  if(customsStage!==undefined)try{
+    if(customsStage?.privateNativeTest!==true||customsStage.runtimeConfig?.port!==22205)throw Error();
+    testConfig(customsStage.databaseUrl,customsStage.runtimeConfig);
+  }catch(_err){throw TypeError('Missing closed Customs stage profile');}
+  const pinned=customsStage?.pinnedTarget,publicStageDisabled=customsStage?.publicInteractionsDisabled===true;
+  if(publicStageDisabled&&(!pinned||typeof pinned.owner!=='string'||typeof pinned.characterId!=='string'||!vehicleId(pinned.vehicleId)||typeof pinned.model!=='string'))throw TypeError('Missing closed Customs target');
   const requests=new WeakMap(),actors=new WeakMap(),opens=new WeakMap(),retired=new WeakSet();
   const locationPending=new WeakSet(),locationActors=new Set();
   let initialization;
@@ -64,19 +75,32 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
   function resolvePlayer(claim){
     const s=claim.session,player=actors.get(s);
     if(!player||s.revoked||requests.get(player)!==s)return null;
-    if(s.scope.owner!==claim.owner||s.scope.characterId!==claim.characterId||!matches(player,s.scope)||requests.get(player)!==s||actors.get(s)!==player){s.revoked=true;return null;}
+    if(!allowed(player)){s.revoked=true;return null;}
+    if(s.scope.owner!==claim.owner||s.scope.characterId!==claim.characterId||!matches(player,s.scope)||requests.get(player)!==s||actors.get(s)!==player||!allowed(player)){s.revoked=true;return null;}
     return player;
   }
-  function kioskScope(player,scope){return matches(player,scope)&&atKiosk(player,bay)&&matches(player,scope);}
+  function kioskScope(player,scope){return allowed(player)&&matches(player,scope)&&atKiosk(player,bay)&&matches(player,scope)&&allowed(player);}
   function send(player,event,args,current){
     try{const call=player.call;if(typeof call==='function'&&current())Reflect.apply(call,player,[event,args]);}catch(_err){}
   }
 
-  const adapter=createAdapter(mp,{bay,resolvePlayer});
+  const adapter=createAdapter(mp,{bay,resolvePlayer,...(customsStage!==undefined?{customsStage}:{})});
+  const dbFacade={query:async(...a)=>(await connection()).query(...a),tx:async(...a)=>(await connection()).tx(...a)};
+  let closedCustomsStage,withVehicleAccess;
+  if(customsStage!==undefined){
+    const {normalizeCustomsStage}=require('./native'),stage=normalizeCustomsStage(customsStage,bay);
+    if(!stage||['stageCustoms','resolveCustomsStage','discardCustomsStage'].some(k=>typeof adapter[k]!=='function'))throw TypeError('Missing closed Customs stage');
+    const catalog=require('./customs').createCustomsCatalog(customsStage.catalog,customsStage.approved);
+    if(!catalog)throw TypeError('Missing closed Customs stage catalog');
+    withVehicleAccess=require('./customs-quarantine').createCustomsLifecycleGate(dbFacade);
+    closedCustomsStage={stage:(vehicle,claim)=>catalog.read(vehicle.model)&&(!pinned||pinned.model===vehicle.model)?adapter.stageCustoms(vehicle,claim):null,resolve:adapter.resolveCustomsStage,discard:adapter.discardCustomsStage,
+      createRestore:resolveQuarantined=>require('./customs-native-restore').createCustomsNativeRestore({mp,catalog:customsStage.catalog,approved:customsStage.approved,
+        db:dbFacade,nativeRestorationAccepted:true,quarantineDimension:stage.dimension,isCurrent:claim=>!!resolvePlayer(claim),resolveQuarantined})};
+  }
   const lifecycle=createLifecycle({
     // handle() gets past lazy initialization before handing a claim here.
     query:async(...a)=>(await connection()).query(...a)
-  },{...adapter,isCurrent:claim=>!!resolvePlayer(claim),
+  },{...adapter,withVehicleAccess,closedCustomsStage,isCurrent:claim=>!!resolvePlayer(claim),
     isSelected:(player,identity)=>{const s=capture(player);return !!s&&s.identity===identity;}});
 
   async function handle(action,player,args){
@@ -113,8 +137,13 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
   }
 
   function showPoint(player){
-    const scope=capture(player);if(scope)send(player,NS+'point',[JSON.stringify({...bay.kiosk,dimension:bay.dimension})],()=>matches(player,scope));
+    if(publicStageDisabled)return;
+    const scope=capture(player);if(scope)send(player,NS+'point',[JSON.stringify({...bay.kiosk,dimension:bay.dimension})],()=>matches(player,scope)&&allowed(player));
   }
+  // Reserve before first registration. An uncertain partial installation
+  // is never a reason to create a second stage registry in this runtime.
+  installedGarage.add(mp.events);if(closedCustomsStage)installedClosedStage.add(mp.events);
+  if(!publicStageDisabled){
   mp.events.add(NS+'requestOpen',(p,...args)=>{
     if(args.length)return;const scope=capture(p);if(!kioskScope(p,scope))return;
     const time=now(),previous=opens.get(p);
@@ -124,6 +153,17 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
   mp.events.add(NS+'list',(p,...args)=>handle('list',p,args));
   mp.events.add(NS+'spawn',(p,...args)=>handle('spawn',p,args));
   mp.events.add(NS+'return',(p,...args)=>handle('returnVehicle',p,args));
+  }
+  if(closedCustomsStage){
+    // Retire the exact pending private claim even if death/spawn or a seat
+    // transition happens entirely inside an await and restores the position.
+    const revoke=p=>{const s=requests.get(p);if(s)s.revoked=true;};
+    const object=p=>p&&typeof p==='object';
+    mp.events.add('playerDeath',p=>{if(object(p)){stageDead.add(p);revoke(p);}});
+    mp.events.add('playerSpawn',p=>{if(object(p)){stageDead.delete(p);stageTransition.delete(p);revoke(p);}});
+    for(const n of ['playerStartEnterVehicle','playerStartExitVehicle'])mp.events.add(n,p=>{if(object(p)){stageTransition.add(p);revoke(p);}});
+    for(const n of ['playerEnterVehicle','playerExitVehicle'])mp.events.add(n,p=>{if(object(p)){stageTransition.delete(p);revoke(p);}});
+  }
   mp.events.add('playerQuit',p=>{requests.delete(p);opens.delete(p);if(p&&typeof p==='object')retired.add(p);});
   // Private API only, not a remote, timer or player-visible field.
   function observeDriver(player){
@@ -217,7 +257,25 @@ function install(mp,{bay:configuredBay,getStore,getContext,getIdentity,now=Date.
     if(extra.length||typeof model!=='string'||!/^[a-z][a-z0-9_]{0,31}$/.test(model)||/\s/.test(model)||typeof apply!=='function')return Promise.resolve(null);
     return ownedLocationRead(player,identity,id,model,apply);
   }
-  return {showPoint,observeDriver,observeRefuelDriver,readOwnedRegistryState,readOwnedNativeLocation,withOwnedNativeLocation};
+  // Private selected-owner capability only. Never register these as remotes;
+  // the closed stage mode makes ordinary garage spawn/return unavailable.
+  async function privateCustoms(action,player,identity,id,...extra){
+    const denied={code:'denied'};
+    if(!closedCustomsStage||extra.length||!vehicleId(id)||/\s/.test(id))return denied;
+    const scope=capture(player);
+    if(!scope||scope.identity!==identity||pinned&&(scope.owner!==pinned.owner||scope.characterId!==pinned.characterId||id!==pinned.vehicleId)||!kioskScope(player,scope))return denied;
+    if(requests.get(player)?.active)return {code:'busy'};
+    const session={active:true,time:now(),scope,revoked:false},claim={owner:scope.owner,characterId:scope.characterId,id,session};
+    requests.set(player,session);actors.set(session,player);
+    try{
+      await connection();
+      if(!resolvePlayer(claim)||!kioskScope(player,scope))return denied;
+      return await lifecycle[action](claim);
+    }catch(_err){return {code:'unavailable'};}
+    finally{if(requests.get(player)===session)requests.delete(player);actors.delete(session);}
+  }
+  return {showPoint,observeDriver,observeRefuelDriver,readOwnedRegistryState,readOwnedNativeLocation,withOwnedNativeLocation,
+    ...(closedCustomsStage?{stageOwnedForCustoms:(...a)=>privateCustoms('stageOwned',...a),discardOwnedCustomsStage:(...a)=>privateCustoms('discardStage',...a)}:{})};
 }
 
 module.exports={options,install};

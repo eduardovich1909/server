@@ -213,3 +213,45 @@ test('released ordinary profile opens own ground transfer while retaining trial 
  assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_ground_items')).rows[0].n,0);
  b.emit(ui+'close');b.emit('render');assert.equal(view.destroyed,true);assert.equal(b.cursor.visible,false);
 });
+
+test('closed message reader through ordinary boot and generated Arrow Up client: owned history, no write or peer identity exposure',async t=>{
+ const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
+ const {prepareMessageReads}=require('../packages/rp/phone/message-read'),{issueIdentity}=require('../packages/rp/phone/identity'),{sendMessage}=require('../packages/rp/phone/messages');
+ await prepareMessageReads(c);const store=new Store(c),keys=n=>'phone:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');
+ const actors=[];for(const [n,first] of [[7,'Анна'],[8,'Борис'],[9,'Семён']]){const owner='account:'+n,characterId=(await store.create(owner,'seed',first,'Зорин')).id;actors.push({owner,characterId,phoneId:keys(n)});await issueIdentity(c,actors.at(-1));}
+ const [a,peer,other]=actors;const send=async(sender,receiver,n,text)=>assert.equal((await sendMessage(c,{...sender,recipientPhoneId:receiver.phoneId,operationKey:'message:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0'),text})).code,'persisted');
+ await send(peer,a,1,'Точное входящее');await send(a,peer,2,'Точное исходящее');await send(peer,other,3,'Не моя переписка');
+ const setup={REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATABASE_URL:env.REGAL_TEST_DATABASE_URL,REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_PRIVATE_PHONE_MESSAGES_ENABLED:'1',REGAL_PRIVATE_PHONE_MESSAGES_NATIVE_ACCEPTED:'1',REGAL_PRIVATE_PHONE_MESSAGES_TEST_OWNER:a.owner,REGAL_PRIVATE_PHONE_MESSAGES_TEST_CHARACTER:a.characterId};
+ const privateConfig={...config,port:22205};
+ async function open(e,conf,actor){const b=boot(e,conf,store,actor.owner);b.startClient();await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture','fixture-pass-123');b.emit('regal:ui:ready');await b.drain();await b.fire('regal:characters:select','select',actor.characterId);b.emit('render');await b.drain();b.advance(1000);b.keys.get(0x26)();await b.drain();const phone=b.browsers.find(x=>x.url.includes('/phone/'));assert.ok(phone);b.emit('browserDomReady',phone);
+  const state=()=>{const [,g,raw]=phone.calls.filter(x=>x[0]===UI+'state').at(-1);return {g,...JSON.parse(raw)};};
+  const action=async(name,...args)=>{const s=state();b.emit(UI+'action',s.g,s.seq,name,...args);await b.drain();};await action('unlock');return {b,phone,state,action};}
+ const f=await open(setup,privateConfig,a);assert.equal(f.state().messagesEnabled,true);
+ await f.action('messages');assert.equal(f.state().kind,'threads');assert.deepEqual(f.state().threads.map(x=>[x.nickname,x.text,x.unread]),[['Борис Зорин','Точное исходящее',null]]);assert.equal(f.state().composeEnabled,undefined);
+ assert.equal(JSON.stringify(f.state()).includes(peer.phoneId),false);assert.equal(JSON.stringify(f.state()).includes('Не моя переписка'),false);
+ f.b.advance(250);await f.action('thread',0);assert.equal(f.state().kind,'dialogue');assert.deepEqual(f.state().messages.map(m=>m.text),['Точное исходящее','Точное входящее']);assert.equal(f.state().sendEnabled,undefined);
+ await f.action('sendMessage','Несанкционированная запись');assert.equal(f.state().kind,'dialogue');
+ f.b.advance(250);await f.action('dialogueRefresh');assert.equal(f.state().kind,'dialogue');
+ f.b.advance(8001);f.b.emit('render');assert.equal(f.state().kind,'messagesError');f.b.advance(250);await f.action('messagesRefresh');assert.equal(f.state().kind,'threads');
+ await f.action('close');assert.equal(f.phone.destroyed,true);assert.equal(f.b.cursor.visible,false);
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_messages')).rows[0].n,3);assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_message_reads')).rows[0].n,0);
+ for(const [e,conf,actor] of [[setup,config,a],[setup,privateConfig,other],[{...setup,REGAL_PRIVATE_PHONE_MESSAGES_NATIVE_ACCEPTED:'0'},privateConfig,a],[{...setup,REGAL_COURIER_ENABLED:'1'},privateConfig,a]]){
+  const x=await open(e,conf,actor);assert.equal(x.state().messagesEnabled,undefined);await x.action('close');
+ }
+});
+
+test('closed Contacts and Messages coexist only for one pinned actor through ordinary boot and generated client',async t=>{
+ const db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
+ const {prepareMessages}=require('../packages/rp/phone/messages'),{addContact}=require('../packages/rp/phone/contacts'),{issueIdentity}=require('../packages/rp/phone/identity');await prepareMessages(c);const store=new Store(c),actors=[];
+ for(const [n,first] of [[7,'Анна'],[8,'Борис'],[9,'Семён']]){const owner='account:'+n,characterId=(await store.create(owner,'seed',first,'Зорин')).id,phoneId='phone:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');actors.push({owner,characterId,phoneId});await issueIdentity(c,actors.at(-1));}
+ const [a,peer,foreign]=actors;assert.equal((await addContact(c,{...a,targetPhoneId:peer.phoneId,revision:'0'})).code,'added');assert.equal((await addContact(c,{...foreign,targetPhoneId:a.phoneId,revision:'0'})).code,'added');
+ const flags={REGAL_AUTH_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_TEST_DATABASE_URL:env.REGAL_TEST_DATABASE_URL,REGAL_PRIVATE_PHONE_CONTACTS_ENABLED:'1',REGAL_PRIVATE_PHONE_CONTACTS_NATIVE_ACCEPTED:'1',REGAL_PRIVATE_PHONE_CONTACTS_TEST_OWNER:a.owner,REGAL_PRIVATE_PHONE_CONTACTS_TEST_CHARACTER:a.characterId};
+ const both={...flags,REGAL_PRIVATE_PHONE_MESSAGES_ENABLED:'1',REGAL_PRIVATE_PHONE_MESSAGES_NATIVE_ACCEPTED:'1',REGAL_PRIVATE_PHONE_MESSAGES_TEST_OWNER:a.owner,REGAL_PRIVATE_PHONE_MESSAGES_TEST_CHARACTER:a.characterId},conf={...config,port:22205};
+ async function open(e,where,actor){const b=boot(e,where,store,actor.owner);b.startClient();await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture','fixture-pass-123');b.emit('regal:ui:ready');await b.drain();await b.fire('regal:characters:select','select',actor.characterId);b.emit('render');await b.drain();b.advance(1000);b.keys.get(0x26)();await b.drain();const phone=b.browsers.find(x=>x.url.includes('/phone/'));assert.ok(phone);b.emit('browserDomReady',phone);const state=()=>{const [,g,raw]=phone.calls.filter(x=>x[0]===UI+'state').at(-1);return {g,...JSON.parse(raw)};};const action=async(name,...args)=>{const s=state();b.emit(UI+'action',s.g,s.seq,name,...args);await b.drain();};await action('unlock');return {b,phone,state,action};}
+ const f=await open(both,conf,a);assert.equal(f.state().contactsEnabled,true);assert.equal(f.state().messagesEnabled,true);await f.action('contacts');assert.equal(f.state().kind,'contacts');assert.equal(f.state().readOnly,true);assert.deepEqual(f.state().contacts,['Борис Зорин']);assert.equal(JSON.stringify(f.state()).includes(peer.phoneId),false);assert.equal(f.state().revision,undefined);
+ for(const [name,...args] of [['contactRemove',0],['contactApply'],['contactNoTarget']]){await f.action(name,...args);assert.equal(f.state().kind,'contacts');}
+ f.b.advance(250);await f.action('back');assert.equal(f.state().kind,'home');await f.action('messages');assert.equal(f.state().kind,'threads');assert.deepEqual(f.state().threads,[]);f.b.advance(250);await f.action('back');await f.action('contacts');f.b.advance(8001);f.b.emit('render');assert.equal(f.state().kind,'contactsError');await f.action('contactRefresh');assert.equal(f.state().kind,'contacts');await f.action('close');assert.equal(f.phone.destroyed,true);assert.equal(f.b.cursor.visible,false);
+ const only=await open(flags,conf,a);assert.equal(only.state().contactsEnabled,true);assert.equal(only.state().messagesEnabled,undefined);await only.action('close');
+ for(const [e,where,actor] of [[both,config,a],[both,conf,foreign],[{...both,REGAL_PRIVATE_PHONE_CONTACTS_TEST_OWNER:foreign.owner},conf,a],[{...both,REGAL_PRIVATE_PHONE_CONTACTS_NATIVE_ACCEPTED:'0'},conf,a],[{...both,REGAL_COURIER_ENABLED:'1'},conf,a]]){const x=await open(e,where,actor);assert.equal(x.state().contactsEnabled,undefined);assert.equal(x.state().messagesEnabled,undefined);await x.action('close');}
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_contacts')).rows[0].n,2);
+});

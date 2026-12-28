@@ -91,8 +91,8 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(request!==r)return;
   if(!initial){request=null;return;}
   if(args.length===3&&g===''&&['pool','health','selection','unavailable'].includes(args[2])){request=null;profile=true;report(args[2]==='health'?'serverHealth':args[2]);return;}
-  const qaSettings=args.length===3&&args[2]==='qa-settings-v1';
-  if((args.length!==2&&!qaSettings)||!token(g)){request=null;report('unavailable');return;}
+  const qaSettings=args.length===3&&args[2]==='qa-settings-v1',combined=args.length===3&&args[2]==='private-contacts-messages-read-v1',messages=combined||args.length===3&&args[2]==='private-messages-read-v1',contacts=combined||args.length===3&&args[2]==='private-contacts-read-v1';
+  if((args.length!==2&&!qaSettings&&!messages&&!contacts)||!token(g)){request=null;report('unavailable');return;}
   profile=true;
   const acceptedSettings=qaSettings&&qaInput(),reason=blocked(),player=mp.players.local,n=clock();
   // Keep the original request cancellable throughout native getters. No
@@ -101,7 +101,7 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   request=null;
   if(player!==r.player||n===null||n<t||n-r.at>=WAIT)return;
   if(reason){if(reason!=='modal')report(reason);return;}
-  const a={g,intention:r,player:r.player,qaSettings:acceptedSettings,settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
+  const a={g,intention:r,player:r.player,qaSettings:acceptedSettings,messages,contacts,messageUntil:null,contactUntil:null,settings:null,selection:{},seq:0,readSeq:0,at:r.at,state:null,pending:null,lastPageAt:null,list:null,nextWorld:0,worldSent:false};active=a;
   const lease=owner.open();
   // Browser creation itself can emit lifecycle events. Retire only the
   // exact old browser, without cancelling any newer opening intention.
@@ -122,20 +122,36 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(active!==a||a.pending!==p||a.opened!==opened||a.g!==g||p.sent)return;
   if(!ready||n===null||n<t||n<p.at||n-p.at>=WAIT||n-a.at>=LIFE){close();return;}
   p.sent=true;p.seq=++a.readSeq;p.at=n;
-  try{mp.events.callRemote(NS+'read',g,p.seq,p.kind);}catch(_){if(active===a)close();}
+  try{mp.events.callRemote(NS+'read',g,p.seq,p.kind,...(p.index===undefined?[]:[p.index]));}catch(_){if(active===a)close();}
  }
- function read(a,kind){
+ const messageKind=k=>['messages','olderThreads','thread','dialogueRefresh','olderMessages'].includes(k);
+ function read(a,kind,index){
   if(a.pending)return;
   const t=clock();if(t===null||a.lastPageAt!==null&&t<a.lastPageAt)return close();
-  a.pending={at:t,kind,sent:false};
-  if(!show(a,{kind:'loading'}))return;
+  a.pending={at:t,kind,index,sent:false};
+  if(!show(a,{kind:messageKind(kind)?'messagesLoading':kind==='contacts'?'contactsLoading':'loading'}))return;
   dispatchRead(a,t);
  }
  function page(...args){
   const a=active,t=clock();if(args.length!==3||!valid(a)||!a.pending?.sent||args[0]!==a.g||args[1]!==a.pending.seq)return;
-  const elapsed=t-a.pending.at;a.pending=null;a.lastPageAt=t;
+  const elapsed=t-a.pending.at,isMessage=messageKind(a.pending.kind),isContact=a.pending.kind==='contacts',expected=['messages','olderThreads'].includes(a.pending.kind)?'threads':'dialogue';a.pending=null;a.lastPageAt=t;
   if(elapsed<0||elapsed>=WAIT)return close();
-  const s=parse(args[2]);if(!s||s.seq!==1||!['list','error'].includes(s.kind))return close();
+  const s=parse(args[2]);if(!s||s.seq!==1)return close();
+  if(isContact){
+   if(!a.contacts||s.kind!=='contactsError'&&(s.kind!=='contacts'||s.readOnly!==true))return close();
+   a.contactUntil=null;a.messageUntil=null;a.list=null;
+   if(s.kind==='contactsError')return show(a,{kind:'contactsError'});
+   const remainingMs=Math.min(s.remainingMs-elapsed,WAIT-elapsed,LIFE-(t-a.at));if(remainingMs<1)return show(a,{kind:'contactsError'});
+   a.contactUntil=t+remainingMs;return show(a,{...s,remainingMs});
+  }
+  if(isMessage){
+   if(!a.messages||s.kind!==expected&&s.kind!=='messagesError'||s.sendEnabled===true||s.composeEnabled===true)return close();
+   a.messageUntil=null;a.list=null;
+   if(s.kind==='messagesError')return show(a,{kind:'messagesError'});
+   const remainingMs=Math.min(s.remainingMs-elapsed,WAIT-elapsed,LIFE-(t-a.at));if(remainingMs<1)return show(a,{kind:'messagesError'});
+   a.messageUntil=t+remainingMs;return show(a,{...s,remainingMs});
+  }
+  if(!['list','error'].includes(s.kind))return close();
   if(s.kind==='list'){
    const remainingMs=Math.min(s.remainingMs-elapsed,WAIT-elapsed,LIFE-(t-a.at));if(remainingMs<1)return close();
    a.list={vehicles:s.vehicles,hasMore:s.hasMore,expires:t+remainingMs};show(a,{kind:'list',vehicles:s.vehicles,hasMore:s.hasMore,remainingMs});
@@ -156,10 +172,16 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
    if(binding)a.settings=createQaSettingsInput({binding,lease:a.opened.lease,endpoint:a.opened.endpoint,arm:(request,confirm)=>nativeConfirm.arm(request,confirm),current:()=>valid(a)&&a.qaSettings&&qaInput(),now});
    else close();return;
   }
-  const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0;
+  const k=a.state.kind,l=a.list,remaining=l?l.expires-t:0,messageRemaining=a.messageUntil!==null&&t<a.messageUntil;
+  if(a.messages&&name==='thread'&&k==='threads'&&args.length===1&&Number.isInteger(args[0])&&args[0]>=0&&args[0]<a.state.threads.length)return messageRemaining?read(a,'thread',args[0]):show(a,{kind:'messagesError'});
   if(name==='inspect'&&k==='list'&&args.length===1&&Number.isInteger(args[0])&&remaining>0&&args[0]>=0&&args[0]<l.vehicles.length)return show(a,{kind:'detail',vehicle:l.vehicles[args[0]],remainingMs:remaining});
   if(args.length!==0)return;
-  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather','calendar'].includes(k)||name==='back'&&['list','error','weather','calendar'].includes(k)){a.list=null;return show(a,{kind:'home',weatherEnabled:true,calendarEnabled:true,...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
+  if(a.contacts&&(name==='contacts'&&k==='home'||name==='contactRefresh'&&['contacts','contactsError'].includes(k)))return read(a,'contacts');
+  if(a.messages){
+   if(name==='messages'&&k==='home'||name==='messagesRefresh'&&['threads','dialogue','messagesError'].includes(k)||name==='back'&&k==='dialogue')return read(a,'messages');
+   if(name==='olderThreads'&&k==='threads'&&a.state.hasOlder||name==='olderMessages'&&k==='dialogue'&&a.state.hasOlder||name==='dialogueRefresh'&&k==='dialogue'&&a.state.refreshEnabled)return messageRemaining?read(a,name):show(a,{kind:'messagesError'});
+  }
+  if(name==='unlock'&&k==='lock'||name==='home'&&['list','detail','error','weather','calendar','threads','dialogue','messagesError','contacts','contactsError'].includes(k)||name==='back'&&['list','error','weather','calendar','threads','messagesError','contacts','contactsError'].includes(k)){a.list=null;a.messageUntil=null;a.contactUntil=null;return show(a,{kind:'home',weatherEnabled:true,calendarEnabled:true,...(a.messages?{messagesEnabled:true}:{}),...(a.contacts?{contactsEnabled:true}:{}),...(a.qaSettings&&qaInput()?{settingsEnabled:true}:{})});}
   if(name==='weather'&&k==='home'&&a.state.weatherEnabled===true){a.list=null;return show(a,{kind:'weather'});}
   if(name==='calendar'&&k==='home'&&a.state.calendarEnabled===true){a.list=null;return show(a,{kind:'calendar'});}
   if(name==='garage'&&k==='home'||name==='refresh'&&['list','detail','error'].includes(k))return read(a,'garage');
@@ -195,6 +217,8 @@ module.exports=function install(mp,{focusMenu,isMenuOpen,ownsFocus,settingsQaAcc
   if(active!==a)return;
   if(a.settings&&!a.settings.pulse()){close();return;}
   refreshWorld(a);
+  if(a.contactUntil!==null&&t>=a.contactUntil&&a.state?.kind==='contacts'){a.contactUntil=null;show(a,{kind:'contactsError'});}
+  if(a.messageUntil!==null&&t>=a.messageUntil&&['threads','dialogue'].includes(a.state?.kind)){a.messageUntil=null;show(a,{kind:'messagesError'});}
   if(a.list&&t>=a.list.expires&&['list','detail'].includes(a.state?.kind)){a.list=null;show(a,{kind:'error'});}
  });
  return Object.freeze({close});

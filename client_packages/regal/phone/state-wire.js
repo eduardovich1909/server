@@ -20,7 +20,7 @@ function validDraft(v){
    else if(s.kind==='lock'&&'appearanceBrightness' in s){if(!exact(s,'appearanceBrightness,kind,seq')||s.seq!==1||!Number.isInteger(s.appearanceBrightness)||s.appearanceBrightness<50||s.appearanceBrightness>100)return null;}
    else if(s.kind==='home'){if(!exact(s,['kind','seq',...(s.messagesEnabled===true?['messagesEnabled']:[]),...(s.contactsEnabled===true?['contactsEnabled']:[]),...(s.weatherEnabled===true?['weatherEnabled']:[]),...(s.calendarEnabled===true?['calendarEnabled']:[]),...(s.settingsEnabled===true?['settingsEnabled']:[])].sort().join(',')))return null;}
    else if(['contacts','contactConfirm','contactRecovery'].includes(s.kind)){if(!Array.isArray(s.contacts)||s.contacts.length>100||!s.contacts.every(validName))return null;
-     if(s.kind==='contacts'&&!exact(s,'contacts,kind,remainingMs,seq'))return null;
+     if(s.kind==='contacts'&&!exact(s,s.readOnly===true?'contacts,kind,readOnly,remainingMs,seq':'contacts,kind,remainingMs,seq'))return null;
      if(s.kind==='contactConfirm'&&(!exact(s,'contacts,kind,nickname,operation,remainingMs,seq')||!validName(s.nickname)||!['add','remove'].includes(s.operation)))return null;
      if(s.kind==='contactRecovery'&&(!exact(s,'contacts,kind,reason,remainingMs,seq')||!['unknown','stale'].includes(s.reason)))return null;
    }

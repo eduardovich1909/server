@@ -16,7 +16,10 @@ const materialEnv={REGAL_CONSTRUCTION_MATERIAL_ENABLED:'1',REGAL_CONSTRUCTION_MA
 const materialKey='regal:construction:material';
 async function fixture(t,uniform=false,material=false){
  const db=new PGlite();t.after(()=>db.close());
- const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+ let commitHook=()=>{};
+ // Match the real adapter's post-callback/pre-COMMIT boundary using the
+ // actual isolated PostgreSQL implementation, not a fabricated success.
+ const c={query:(...args)=>db.query(...args),tx:(fn,beforeCommit)=>db.transaction(async tx=>{const result=await fn(tx);await commitHook(result);beforeCommit?.();return result;})};
  await D.prepare(c);const store=new Store(c),id=(await store.create('alice','build-a','Анна','Север')).id,other=(await store.create('bob','build-b','Игорь','Савинов')).id;
  const events=new Map(),peds=new Map(),players=new Map(),sent=[],scenario=[];let playerId=0;let time=1000,pauseHook=()=>{},pulse=()=>{};
  const mp={players:{at:i=>players.get(i),exists:p=>players.get(p.id)===p},events:{add:(name,fn)=>events.set(name,fn)},joaat:()=>0xD7DA9E99,Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z});}},peds:{new:(model,position,o)=>{const ped={id:1,model,position,dimension:o.dimension,destroy(){peds.delete(1);}};peds.set(1,ped);return ped;},exists:p=>peds.get(p.id)===p,at:id=>peds.get(id)}};
@@ -28,7 +31,7 @@ async function fixture(t,uniform=false,material=false){
  const p=player(),session=S.install(mp,{settings:S.options({...env,...(uniform?uniformEnv:{}),...(material?materialEnv:{})},cfg),schedule:fn=>{pulse=fn;},getStore,getContext,getIdentity:getContext,coordinator,now:()=>time,pause:async ms=>{time+=ms;await pauseHook();}});
  const act=async(p,a,...args)=>{time+=1100;sent.length=0;await events.get(NS+a)(p,'key',...args);const msg=sent.find(s=>s.name===NS+'result');return msg?JSON.parse(msg.args[1]):null;};
  const age=taskId=>c.query("UPDATE regal_construction_tasks SET started_at=clock_timestamp()-interval '10 seconds' WHERE task_id=$1",[taskId]);
- return {c,id,other,p,player,players,session,act,age,events,peds,sent,scenario,coordinator,setPause:fn=>{pauseHook=fn;},advance:n=>{time+=n;pulse();}};
+ return {c,id,other,p,player,players,session,act,age,events,peds,sent,scenario,coordinator,setPause:fn=>{pauseHook=fn;},setCommit:fn=>{commitHook=fn;},advance:n=>{time+=n;pulse();}};
 }
 test('construction closed standalone profile excludes concurrent unintegrated profiles',()=>{
  assert.ok(S.options(env,cfg));
@@ -130,4 +133,25 @@ test('receipt recovery is exact and read-only, scope changes at callable acquisi
  const original=q.call;Object.defineProperty(q,'call',{get(){q.ctx={...q.ctx};return original;}});
  assert.equal(await act(q,'receipt',shift.shiftId,task.taskId),null);
  assert.equal(JSON.stringify(f.scenario),snapshot);assert.equal(await readCash(c,'alice',id),'150');
+});
+
+for(const stage of ['start','pickup','build','end'])test(`construction ${stage} cannot commit after exact local death/spawn at COMMIT boundary`,async t=>{
+ const f=await fixture(t),{p,act,c,id}=f;let shift,task;
+ if(stage!=='start'){shift=(await act(p,'start')).shift;if(stage==='pickup'||stage==='build'){p.position=point(20);if(stage==='build'){task=(await act(p,'pickup',shift.shiftId)).task;await f.age(task.taskId);p.position=point(80);}}}
+ let observed=false;const code=stage==='build'?'paid':stage==='end'?'ended':'started';
+ f.setCommit(r=>{if(!observed&&r?.code===code){observed=true;p.health=0;f.events.get('playerDeath')(p);p.health=100;f.events.get('playerSpawn')(p);}});
+ const args=stage==='start'?[]:stage==='build'?[shift.shiftId,task.taskId]:[shift.shiftId];assert.equal(await act(p,stage,...args),null);assert.equal(observed,true,'actual mutation reached pre-COMMIT hook');f.setCommit(()=>{});
+ assert.equal(await readCash(c,'alice',id),'0');assert.equal(await D.experience(c,'alice',id),'0');
+ const active=await D.activeShift(c,'alice',id);
+ if(stage==='start'){assert.equal(active,null);assert.equal((await act(p,'start')).code,'started');}
+ else if(stage==='pickup'){assert.equal(active.shiftId,shift.shiftId);assert.equal(await D.activeTask(c,'alice',id,shift.shiftId),null);assert.equal((await act(p,'pickup',shift.shiftId)).code,'started');}
+ else if(stage==='end'){assert.ok(active,'cancelled end must keep the shift active');assert.equal(active.shiftId,shift.shiftId);assert.equal((await act(p,'end',shift.shiftId)).code,'ended');}
+ else{assert.equal(active.shiftId,shift.shiftId);assert.equal((await D.activeTask(c,'alice',id,shift.shiftId)).taskId,task.taskId);assert.equal((await act(p,'build',shift.shiftId,task.taskId)).code,'paid');assert.equal((await act(p,'build',shift.shiftId,task.taskId)).code,'replayed');assert.equal(await readCash(c,'alice',id),'150');assert.equal(await D.experience(c,'alice',id),'10');}
+});
+
+test('death at acquisition of post-COMMIT construction reply never leaks stale success; exact paid receipt remains recoverable',async t=>{
+ const f=await fixture(t),{p,act,c,id}=f;const {shift}=await act(p,'start');p.position=point(20);const {task}=await act(p,'pickup',shift.shiftId);await f.age(task.taskId);p.position=point(80);
+ const original=p.call;let revoked=false;Object.defineProperty(p,'call',{configurable:true,get(){if(!revoked&&f.scenario.at(-1)==='stop'){revoked=true;p.health=0;f.events.get('playerDeath')(p);p.health=100;f.events.get('playerSpawn')(p);}return original;}});
+ assert.equal(await act(p,'build',shift.shiftId,task.taskId),null);assert.equal(revoked,true);assert.equal(await readCash(c,'alice',id),'150');
+ const r=await act(p,'receipt',shift.shiftId,task.taskId);assert.equal(r.status,'paid');assert.equal(r.receipt.reward,'150');assert.equal(await readCash(c,'alice',id),'150');
 });

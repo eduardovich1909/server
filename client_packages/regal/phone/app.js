@@ -67,11 +67,11 @@
  function contactRows(s,query=''){const list=$('contacts-list');list.replaceChildren();const q=query.toLocaleLowerCase('ru-RU');const modal=s.kind!=='contacts';let previous='';
   for(const [i,name] of s.contacts.entries()){if(!modal&&!name.toLocaleLowerCase('ru-RU').includes(q))continue;
    if(modal&&avatar(name)!==previous){previous=avatar(name);list.append(element('div','contact-group',previous));}
-   list.append(contactRow(name,modal?undefined:i));}
+   list.append(contactRow(name,modal||s.readOnly===true?undefined:i));}
   if(!modal){$('contact-notice').hidden=true;if(s.contacts.length===0)contactNotice('Нет контактов','Сохранённые контакты появятся здесь.');else if(!list.children.length)contactNotice('Ничего не найдено','Поиск только среди сохранённых контактов.');}
  }
  function renderContacts(s){const modal=s.kind==='contactConfirm'||s.kind==='contactRecovery',list=s.kind==='contacts',pendingSave=s.kind==='contactPending';
-  $('contact-background').toggleAttribute('inert',modal);$('contacts-back').disabled=pendingSave||s.kind==='contactsLoading'||modal;$('contacts-plus').hidden=!list;$('contacts-plus').disabled=modal;
+  $('contact-background').toggleAttribute('inert',modal);$('contacts-back').disabled=pendingSave||s.kind==='contactsLoading'||modal;$('contacts-plus').hidden=!list||s.readOnly===true;$('contacts-plus').disabled=modal||s.readOnly===true;
   $('contact-own').hidden=!(modal||list&&!s.contacts.length);$('contact-own-label').textContent=s.kind==='contactRecovery'?'Последний список (не обновлён)':'Моя карточка недоступна';
   $('contacts-search').hidden=!list||!s.contacts.length;$('contact-search-help').hidden=$('contacts-search').hidden;$('contacts-list').hidden=!(list||modal);$('contacts-list').classList.toggle('modal-list',modal);
   $('contact-notice').hidden=true;$('contact-main-action').hidden=true;$('contact-main-action').disabled=false;$('contact-main-action').className='';$('contact-notice').className='';$('contact-dim').hidden=!modal;$('contact-sheet').hidden=!modal;
@@ -87,7 +87,7 @@
     else{contactNotice(pendingSave?'Сохраняем изменение…':'Не удалось изменить список',pendingSave?'Подождите. Не повторяйте действие.':'Обновите контакты перед новым действием.');$('contact-notice').className='operation';button.textContent=pendingSave?'Подождите':'Обновить';button.hidden=false;button.className='operation';button.disabled=pendingSave;}
   }
   if(s.kind==='contactRecovery'&&s.contacts.length)timer=setTimeout(()=>{if(state===s)render({...s,contacts:[]});},s.remainingMs);
-  if(list||s.kind==='contactConfirm')timer=setTimeout(()=>{if(state===s)render({kind:'contactUnavailable',seq:s.seq});},s.remainingMs);
+  if(list||s.kind==='contactConfirm')timer=setTimeout(()=>{if(state===s)render({kind:s.readOnly===true?'contactsError':'contactUnavailable',seq:s.seq});},s.remainingMs);
  }
  function fit(){phone.style.setProperty('--scale',String(Math.min(innerWidth/1920,innerHeight/1080)));}fit();window.addEventListener('resize',fit);
  function closeSettings(){$('settings-range').hidden=true;$('settings-range').disabled=true;$('settings-track').setAttribute('aria-disabled','true');if(settings){const old=settings;settings=null;old.view.close(old.lease);}}

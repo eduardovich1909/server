@@ -196,3 +196,225 @@ test('actual late station quote countdown cannot outlive its original lease; val
  assert.equal(frames.at(-1).snapshot.balance,'79');assert.equal(frames.at(-1).snapshot.tank.remainingMl,1500);
  assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,1);
 });
+
+test('quote after station lease expiry replaces read-only snapshot, never charges or issues a quote implicitly',async t=>{
+  const {createRefuelBridge}=require('../client_packages/regal/refuel/bridge');
+  const f=await fixture(t,{durableIntents:true}),frames=[];let now=100;
+  const bridge=createRefuelBridge({station:f.station,player:f.p,identity:()=>f.identity,now:()=>now,emit:s=>frames.push(s),durableRecovery:true});
+  assert.equal(await bridge.open(),true);
+  now=30100;f.time(now);
+  assert.equal(await bridge.command('quote','Regular',1000),false);
+  assert.equal(frames.at(-1).kind,'ready','expired server lease must reopen only a fresh read-only snapshot');
+  assert.equal(frames.at(-1).quote,undefined);
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');
+  assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,500);
+  assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuel_intents')).rows[0].n,0);
+  assert.equal(await bridge.command('quote','Regular',1000),true);
+  const q=frames.at(-1).quote;assert.equal(q.remainingMs,30000);
+  assert.equal(await bridge.command('pay',q.revision),true);
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');
+  assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);
+});
+test('refresh after confirmed payment and expired lease reads new tank with exactly one settlement',async t=>{
+  const {createRefuelBridge}=require('../client_packages/regal/refuel/bridge');
+  const f=await fixture(t,{durableIntents:true}),frames=[];let now=100;
+  const bridge=createRefuelBridge({station:f.station,player:f.p,identity:()=>f.identity,now:()=>now,emit:s=>frames.push(s),durableRecovery:true});
+  assert.equal(await bridge.open(),true);assert.equal(await bridge.command('quote','Regular',1000),true);
+  const q=frames.at(-1).quote;assert.equal(await bridge.command('pay',q.revision),true);
+  now=30100;f.time(now);
+  assert.equal(await bridge.command('refresh'),true,'expired lease must refresh using a new read-only session');
+  assert.equal(frames.at(-1).kind,'ready');assert.equal(frames.at(-1).snapshot.balance,'79');
+  assert.equal(frames.at(-1).snapshot.tank.remainingMl,1500);
+  assert.equal(await bridge.command('pay',q.revision),false);
+  assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,1);
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');
+});
+test('expired lease refresh cannot open a station for a replacement selected actor or a moved driver',async t=>{
+  const {createRefuelBridge}=require('../client_packages/regal/refuel/bridge');
+  const f=await fixture(t,{durableIntents:true}),frames=[];let now=100,selected=f.identity,replace=false,opens=0;
+  const station={...f.station,open:async(...a)=>{opens++;return f.station.open(...a);}};
+  const bridge=createRefuelBridge({station,player:f.p,identity:()=>selected,now:()=>now,emit:s=>{frames.push(s);if(replace&&s.kind==='closed'){selected={...f.identity};f.selected(selected);}},durableRecovery:true});
+  assert.equal(await bridge.open(),true);assert.equal(opens,1);
+  f.driver(null);assert.equal(await bridge.command('quote','Regular',1000),false);
+  assert.equal(frames.at(-1).kind,'unavailable');assert.equal(opens,2);
+  f.driver({identity:f.identity,generation:{},vehicleId:f.mine.vehicleId,position:{x:1,y:2,z:3},dimension:0});
+  assert.equal(await bridge.open(),true);assert.equal(opens,3);
+  now=30100;f.time(now);replace=true;
+  assert.equal(await bridge.command('quote','Regular',1000),false);
+  assert.equal(opens,3,'no new station open against a replacement selection');
+  assert.equal(frames.at(-1).kind,'closed');
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');
+  assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,500);
+});
+
+async function uiFixture(t){
+  const f=await fixture(t,{durableIntents:true});f.p.id=1;
+  const handlers=new Map(),lease={},endpoint={},frames=[],retired=[];let current=true,focus=lease;
+  const mp={players:{at:i=>i===1?f.p:null,exists:p=>p===f.p},events:{add:(n,fn)=>handlers.set(n,fn),remove:(n,fn)=>{if(handlers.get(n)===fn)handlers.delete(n);}}};
+  const transport={isCurrent:(p,l,e)=>p===f.p&&l===focus&&e===endpoint&&current,isReady:()=>true,
+    emit:(p,l,e,name,g,...args)=>{frames.push([name,g,...args]);return true;},retire:(...args)=>retired.push(args)};
+  const {createRefuelUiHost}=require('../packages/rp/vehicles/refuel-ui-host');
+  const host=createRefuelUiHost(mp,{...f.config,garage:{observeRefuelDriver:p=>p===f.p?f.d():null},getSelectedIdentity:f.config.getIdentity,transport,uiAccepted:true,nativeReadAccepted:true,now:()=>100});
+  t.after(()=>host.dispose());
+  return {...f,host,lease,endpoint,frames,retired,transport,mp,handlers,lose:()=>current=false,restore:()=>current=true,
+    open:()=>host.open(f.p,lease,endpoint),state:()=>JSON.parse(frames.filter(x=>x[0]==='regal:refuelUI:state').at(-1)[2])};
+}
+test('closed refuel UI host binds actual endpoint, reads and pays exactly once through real station and DB',async t=>{
+  const f=await uiFixture(t),b=f.open();assert.ok(b);const g=f.frames[0][1];
+  assert.equal(f.frames[0][0],'regal:refuelUI:bind');assert.equal(await b.ready({},g),false);
+  assert.equal(await b.command(f.endpoint,g,'quote','Regular',1000),false);
+  assert.equal(await b.ready(f.endpoint,g),true);assert.equal(f.state().kind,'ready');
+  assert.equal(await b.ready(f.endpoint,g),false);
+  assert.equal(await b.command(f.endpoint,g,'quote','Regular',1000,'surplus'),false);
+  assert.equal(await b.command(f.endpoint,g,'quote','Regular',1000),true);const q=f.state().quote;
+  assert.equal(await b.command({},g,'pay',q.revision),false);assert.equal(await b.command(f.endpoint,'a'.repeat(32),'pay',q.revision),false);
+  assert.equal(await b.command(f.endpoint,g,'pay',q.revision),true);assert.equal(f.state().kind,'settled');
+  assert.equal(await b.command(f.endpoint,g,'pay',q.revision),false);
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);
+  assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,1);
+  assert.ok(!JSON.stringify(f.frames).includes('typedrefuel:station:'));
+  assert.equal(b.close(f.endpoint),true);assert.equal(f.retired.length,1);assert.equal(f.open(),null);
+});
+test('refuel UI focus loss during actual cash insert rolls back and old endpoint cannot recover or reopen',async t=>{
+  const f=await uiFixture(t),b=f.open(),g=f.frames[0][1];assert.equal(await b.ready(f.endpoint,g),true);
+  assert.equal(await b.command(f.endpoint,g,'quote','Regular',1000),true);const q=f.state().quote;
+  const tx=f.db.tx;f.db.tx=fn=>tx(t=>fn({query:async(sql,args)=>{const r=await t.query(sql,args);if(sql.includes('INSERT INTO regal_cash_ledger'))f.lose();return r;}}));
+  assert.equal(await b.command(f.endpoint,g,'pay',q.revision),false);f.restore();
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,500);
+  assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,0);
+  assert.equal(f.retired.length,1);assert.equal(await b.command(f.endpoint,g,'recover',q.revision),false);assert.equal(f.open(),null);
+});
+test('native station lifecycle invalidates only its bound CEF generation and keeps production boot untouched',async t=>{
+  const f=await uiFixture(t),b=f.open(),g=f.frames[0][1];assert.equal(await b.ready(f.endpoint,g),true);
+  assert.equal(await b.command(f.endpoint,g,'quote','Regular',1000),true);const q=f.state().quote;
+  f.handlers.get('playerDeath')(f.p);assert.equal(f.retired.length,1);
+  assert.equal(await b.command(f.endpoint,g,'pay',q.revision),false);assert.equal(f.open(),null);
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');
+});
+test('closed duplex path runs real refuel CEF buttons through native owner, server binding and PGlite',async t=>{
+  const f=await uiFixture(t),{installRefuelBrowserOwner}=require('../client_packages/regal/refuel-browser-owner'),fs=require('node:fs'),vm=require('node:vm');
+  const V=require('../client_packages/regal/refuel/view'),elements={},cefEvents={},clientEvents={};
+  const element=()=>({children:[],listeners:{},style:{setProperty(){}},classList:{toggle(){}},append(...a){this.children.push(...a);},setAttribute(k,v){this[k]=v;},addEventListener(k,v){this.listeners[k]=v;},click(){if(!this.disabled)this.listeners.click?.();}});
+  const document={getElementById(id){return elements[id]||(elements[id]=element());},createElement:element,addEventListener(){}};
+  document.getElementById('panel').hidden=true;document.getElementById('quantity').hidden=true;
+  const cefMp={events:{add:(k,v)=>cefEvents[k]=v},trigger:(k,...a)=>{for(const fn of clientEvents[k]||[])fn(...a);}};
+  vm.runInNewContext(fs.readFileSync(require.resolve('../client_packages/regal/refuel/app.js'),'utf8'),{window:{RegalRefuelView:V,mp:cefMp,addEventListener(){}},mp:cefMp,document,innerWidth:1920,innerHeight:1080,setInterval(){},Date:{now:()=>1000}});
+  const b=f.endpoint;Object.assign(b,{destroyed:false,call:(name,...args)=>cefEvents[name](...args),destroy(){this.destroyed=true;}});
+  let focus=null;const clientMp={events:{add(n,fn){(clientEvents[n]??=[]).push(fn);}},browsers:{new:()=>b},gui:{cursor:{show(){}}}};
+  const owner=installRefuelBrowserOwner(clientMp,{now:()=>100,acquireFocus:()=>focus=f.lease,isCurrent:lease=>focus===lease,releaseFocus:lease=>{if(focus===lease)focus=null;},connect:input=>{
+    const emit=f.transport.emit;f.transport.emit=(p,l,e,n,g,...args)=>{emit(p,l,e,n,g,...args);return input.receive(n,g,...args);};
+    const cap=f.host.open(f.p,f.lease,input.endpoint);assert.ok(cap);
+    return {ready:g=>cap.ready(input.endpoint,g),command:(g,...args)=>cap.command(input.endpoint,g,...args),close:()=>cap.close(input.endpoint)};
+  }});
+  const wait=async pred=>{for(let i=0;i<200;i++){if(pred()){await new Promise(r=>setImmediate(r));return;}await new Promise(r=>setTimeout(r,10));}assert.fail('expected actual CEF state not received');};
+  assert.equal(owner.open({}),true);clientEvents.browserDomReady[0](b);
+  await wait(()=>f.frames.some(x=>x[0]==='regal:refuelUI:state'&&JSON.parse(x[2]).kind==='ready'));
+  assert.equal(elements.panel.hidden,false);elements.fuels.children[0].click();assert.equal(elements.quantity.hidden,false);
+  elements.primary.click();await wait(()=>f.state().kind==='quoted');assert.equal(elements.total.textContent,'$21');
+  elements.primary.click();await wait(()=>f.state().kind==='settled');assert.equal(elements.total.textContent,'$21');
+  assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);
+  elements.close.click();assert.equal(b.destroyed,true);assert.equal(f.retired.length,1);
+});
+test('same mutable identity reference cannot change selected owner or character inside refuel binding',async t=>{
+  const f=await uiFixture(t),identity={...f.identity};f.selected(identity);f.driver({...f.d(),identity});
+  const b=f.open(),g=f.frames[0][1];assert.equal(await b.ready(f.endpoint,g),true);
+  identity.owner=f.other.owner;identity.characterId=f.other.characterId;
+  assert.equal(await b.command(f.endpoint,g,'quote','Regular',1000),false);
+  assert.equal(f.retired.length,1);assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');
+});
+
+async function rageRefuelFixture(t){
+ const f=await fixture(t,{durableIntents:true});f.p.id=1;f.p.health=100;
+ const raw={catalog:JSON.parse(JSON.stringify(f.config.catalog)),locations:JSON.parse(JSON.stringify(f.config.locations)),policy:JSON.parse(JSON.stringify(f.config.policy)),liquidPolicy:{version:'fixture-v1',models:[{model:'sultan',storage:'liquid-ml',types:['Regular','Plus']}]}};
+ raw.catalog.stations[0].logoKey='fixture_station';raw.catalog.models[0].manufacturerLogoKey='fixture_maker';
+ const approved={version:'fixture-v1',stations:[{station:raw.catalog.stations[0],location:raw.locations[0]}],models:[{vehicle:raw.catalog.models[0],storage:'liquid-ml',types:['Regular','Plus']}],assets:[{key:'fixture_station',kind:'station-logo',sha256:'a'.repeat(64)},{key:'fixture_maker',kind:'manufacturer-logo',sha256:'b'.repeat(64)}],registeredModels:['sultan']};
+ const events=new Map(),out=[],focus=new Map();let now=100;
+ f.p.call=(name,args)=>out.push([name,...args]);
+ const mp={players:{at:i=>i===1?f.p:null,exists:p=>p===f.p},events:{add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),remove:(n,fn)=>{const a=(events.get(n)||[]).filter(x=>x!==fn);if(a.length)events.set(n,a);else events.delete(n);}}};
+ const opts={env:{REGAL_PRIVATE_REFUEL_ENABLED:'1',REGAL_AUTH_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_test'},runtimeConfig:{bind:'127.0.0.1',announce:false,port:22205},privateNativeTest:true,nativeReadAccepted:true,uiAccepted:true,db:f.db,raw,approved,garage:{observeRefuelDriver:p=>p===f.p?f.d():null},getSelectedIdentity:f.config.getIdentity,acquireFocus:p=>{if(focus.has(p))return null;const lease={};focus.set(p,lease);return lease;},getFocusLease:p=>focus.get(p),releaseFocus:(p,lease)=>{if(focus.get(p)===lease)focus.delete(p);},now:()=>now};
+ const {installRefuelRage,NS}=require('../packages/rp/vehicles/refuel-rage-transport');
+ const fire=async(name,...args)=>{let r;for(const cb of events.get(name)||[])r=await cb(f.p,...args);return r;};
+ const nonce=n=>n.toString(16).padStart(32,'0');
+ return {...f,opts,mp,events,out,focus,NS,install:patch=>installRefuelRage(mp,{...opts,...patch}),fire,nonce,advance:n=>now+=n,state:()=>JSON.parse(out.filter(x=>x[0]===NS+'state').at(-1)[3])};
+}
+test('closed RAGE refuel installer refuses primary port, missing authority and disabled flags; no remotes',async t=>{
+ const f=await rageRefuelFixture(t);assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_PRIVATE_REFUEL_ENABLED,false);
+ for(const patch of [{privateNativeTest:false},{runtimeConfig:{...f.opts.runtimeConfig,port:22005}},{uiAccepted:false},{nativeReadAccepted:false},{approved:null},{env:{...f.opts.env,REGAL_PRIVATE_REFUEL_ENABLED:'0'}}])assert.equal(f.install(patch),null);
+ assert.equal(f.events.size,0);
+});
+test('RAGE refuel nonce + generation maps exact private endpoint, checks actual driver and preserves single payment',async t=>{
+ const f=await rageRefuelFixture(t),h=f.install();assert.ok(h);t.after(()=>h.dispose());const {NS,nonce}=f;
+ assert.equal(h.announce(f.p),true);assert.equal(f.out.at(-1)[0],NS+'points');
+ const original=f.d();f.driver(null);assert.equal(await f.fire(NS+'interact',nonce(1)),false);assert.deepEqual(f.out.at(-1),[NS+'refused',nonce(1)]);f.driver(original);
+ assert.equal(await f.fire(NS+'cancel',nonce(2),null),true);assert.equal(await f.fire(NS+'interact',nonce(2)),false);
+ assert.equal(await f.fire(NS+'interact',nonce(3),'fixture'),false);assert.equal(await f.fire(NS+'interact',nonce(3)),true);
+ const g=f.out.at(-1)[2];assert.deepEqual(f.out.at(-1),[NS+'admitted',nonce(3),g]);assert.equal(await f.fire(NS+'ready',nonce(3),nonce(4)),false);
+ assert.equal(await f.fire(NS+'ready',nonce(3),g),true);assert.equal(f.state().kind,'ready');
+ assert.equal(await f.fire(NS+'command',nonce(3),g,'quote','Regular',1000),true);const q=f.state().quote;
+ assert.equal(await f.fire(NS+'command',nonce(4),g,'pay',q.revision),false);assert.equal(await f.fire(NS+'command',nonce(3),g,'pay',q.revision,'extra'),false);
+ assert.equal(await f.fire(NS+'command',nonce(3),g,'pay',q.revision),true);assert.equal(f.state().kind,'settled');
+ assert.equal(await f.fire(NS+'command',nonce(3),g,'pay',q.revision),false);assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');
+ assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);assert.equal(await f.fire(NS+'cancel',nonce(3),g),true);assert.equal(f.focus.size,0);
+ f.advance(1001);assert.equal(await f.fire(NS+'interact',nonce(5)),true);const g2=f.out.at(-1)[2];assert.notEqual(g2,g);
+ assert.equal(await f.fire(NS+'cancel',nonce(3),g),false);assert.equal(f.focus.size,1);
+ await f.fire('playerDeath');assert.equal(f.focus.size,0);assert.equal(await f.fire(NS+'interact',nonce(6)),false);
+});
+test('closed RAGE client adapter uses shared E admission and actual CEF payment via correlated remote events',async t=>{
+ const f=await rageRefuelFixture(t),server=f.install();assert.ok(server);t.after(()=>server.dispose());
+ const {installRefuelRageClient}=require('../client_packages/regal/refuel-rage-client'),fs=require('node:fs'),vm=require('node:vm');
+ const elements={},cefEvents={},events={},sent=[],browsers=[],menus=new Set();let serial=100;
+ const element=()=>({children:[],listeners:{},style:{setProperty(){}},classList:{toggle(){}},append(...a){this.children.push(...a);},setAttribute(k,v){this[k]=v;},addEventListener(k,v){this.listeners[k]=v;},click(){if(!this.disabled)this.listeners.click?.();}});
+ const document={getElementById(id){return elements[id]||(elements[id]=element());},createElement:element,addEventListener(){}};
+ document.getElementById('panel').hidden=true;document.getElementById('quantity').hidden=true;
+ const emit=(n,...args)=>{for(const cb of events[n]||[])cb(...args);};
+ const cefMp={events:{add:(k,v)=>cefEvents[k]=v},trigger:emit};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../client_packages/regal/refuel/app.js'),'utf8'),{window:{RegalRefuelView:require('../client_packages/regal/refuel/view'),mp:cefMp,addEventListener(){}},mp:cefMp,document,innerWidth:1920,innerHeight:1080,setInterval(){},Date:{now:()=>1000}});
+ const local={handle:1,dimension:0,position:{x:1,y:2,z:3},getHealth:()=>100,isDead:()=>false,isTypingInTextChat:false};
+ const car={handle:2,model:3,dimension:0,position:{x:1,y:2,z:3},getClass:()=>1,getPedInSeat:()=>1,getSpeed:()=>0,getIsEngineRunning:()=>false};local.vehicle=car;
+ const mp={players:{local},game:{vehicle:{getModelNumberOfSeats:()=>4},ui:{isPauseMenuActive:()=>false,isTextChatActive:()=>false}},gui:{chat:{active:false},cursor:{visible:false,show(a,b){this.visible=a&&b;}}},
+  events:{add(n,fn){(events[n]??=[]).push(fn);},callRemote(n,...args){sent.push([n,...args]);setImmediate(()=>f.fire(n,...args).catch(e=>assert.fail(e)));}},
+  browsers:{new(){const b={destroyed:false,call:(name,...args)=>cefEvents[name](...args),destroy(){this.destroyed=true;}};browsers.push(b);return b;}}};
+ const out=f.p.call;f.p.call=(n,args)=>{out(n,args);setImmediate(()=>emit(n,...args));};
+ const client=installRefuelRageClient(mp,{clientUiAccepted:true,focusMenu:(n,o)=>o?menus.add(n):menus.delete(n),isMenuOpen:()=>menus.size>0,ownsFocus:()=>menus.size===1&&menus.has('refuel'),now:()=>100,nextNonce:()=>f.nonce(++serial)});
+ const wait=async pred=>{for(let i=0;i<200;i++){if(pred()){await new Promise(r=>setImmediate(r));return;}await new Promise(r=>setTimeout(r,10));}assert.fail('expected RAGE remote CEF state');};
+ emit('regal:characters:state',JSON.stringify({status:'selected',characterId:f.mine.characterId}));assert.equal(server.announce(f.p),true);await wait(()=>client.interaction()==='fixture');
+ car.getIsEngineRunning=()=>true;assert.equal(client.interact('fixture'),false);car.getIsEngineRunning=()=>false;
+ assert.equal(client.interact('wrong'),false);assert.equal(client.interact('fixture'),true);assert.equal(sent.length,0);
+ emit('browserDomReady',{});assert.equal(sent.length,0);emit('browserDomReady',browsers[0]);
+ await wait(()=>f.out.some(x=>x[0]===f.NS+'state'&&JSON.parse(x[3]).kind==='ready'));await wait(()=>elements.panel.hidden===false);
+ assert.equal(sent[0].length,2,'no station or price supplied by client');
+ assert.equal(server.announce(f.p),true);await new Promise(r=>setImmediate(r));assert.equal(browsers[0].destroyed,false,'identical point announcement must preserve exact CEF owner');
+ elements.fuels.children[0].click();elements.primary.click();await wait(()=>f.state().kind==='quoted'&&elements.total.textContent==='$21');
+ elements.primary.click();await wait(()=>f.state().kind==='settled'&&elements['total-label'].textContent==='Списано наличными');
+ assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);
+ menus.add('inventory');emit('render');assert.equal(browsers[0].destroyed,true);assert.equal(mp.gui.cursor.visible,true);assert.deepEqual([...menus],['inventory']);await wait(()=>f.focus.size===0);
+ menus.clear();mp.gui.cursor.visible=false;local.isDead=()=>true;emit('playerDeath');assert.equal(client.interaction(),null);local.isDead=()=>false;assert.equal(client.interaction(),'fixture','same character can use station after respawn');
+});
+test('RAGE refuel admission must retain exact native driver generation through focus acquisition',async t=>{
+ const f=await rageRefuelFixture(t),h=f.install({acquireFocus:p=>{const lease=f.opts.acquireFocus(p);f.driver({...f.d(),generation:{}});return lease;}});assert.ok(h);t.after(()=>h.dispose());
+ assert.equal(await f.fire(f.NS+'interact',f.nonce(1)),false);assert.equal(f.focus.size,0);
+ assert.equal(f.out.at(-1)[0],f.NS+'refused');assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');
+});
+test('RAGE refuel remote loses focus during cash write, does not debit or release another modal',async t=>{
+ const f=await rageRefuelFixture(t),h=f.install();t.after(()=>h.dispose());const {NS,nonce}=f;
+ assert.equal(await f.fire(NS+'interact',nonce(1)),true);const g=f.out.at(-1)[2];assert.equal(await f.fire(NS+'ready',nonce(1),g),true);
+ assert.equal(await f.fire(NS+'command',nonce(1),g,'quote','Regular',1000),true);const q=f.state().quote;
+ const tx=f.db.tx,foreign={foreign:true};f.db.tx=fn=>tx(t=>fn({query:async(sql,args)=>{const r=await t.query(sql,args);if(sql.includes('INSERT INTO regal_cash_ledger'))f.focus.set(f.p,foreign);return r;}}));
+ assert.equal(await f.fire(NS+'command',nonce(1),g,'pay',q.revision),false);assert.equal(f.focus.get(f.p),foreign);
+ assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'100');assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,500);
+ assert.equal(await f.fire(NS+'cancel',nonce(1),g),false);
+});
+test('lost RAGE settled response recovers exact historical receipt after new admission without rebilling',async t=>{
+ const f=await rageRefuelFixture(t),h=f.install();t.after(()=>h.dispose());const {NS,nonce}=f;
+ assert.equal(await f.fire(NS+'interact',nonce(1)),true);let g=f.out.at(-1)[2];assert.equal(await f.fire(NS+'ready',nonce(1),g),true);
+ assert.equal(await f.fire(NS+'command',nonce(1),g,'quote','Regular',1000),true);const q=f.state().quote;
+ const send=f.p.call;f.p.call=(n,args)=>{if(n===NS+'state'&&JSON.parse(args[2]).kind==='settled')throw Error('lost response');return send(n,args);};
+ assert.equal(await f.fire(NS+'command',nonce(1),g,'pay',q.revision),false);f.p.call=send;
+ assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');assert.equal((await contents.readTypedContents(f.c,f.mine)).remainingMl,1500);
+ assert.equal(f.state().kind,'unknown');assert.equal(await f.fire(NS+'command',nonce(1),g,'recover',q.revision),true,'unknown display must retain exact read-only recovery even before reconnect');assert.equal(f.state().kind,'settled');
+ await f.fire(NS+'cancel',nonce(1),g);f.advance(1001);
+ assert.equal(await f.fire(NS+'interact',nonce(2)),true);g=f.out.at(-1)[2];assert.equal(await f.fire(NS+'ready',nonce(2),g),true);assert.equal(f.state().kind,'unknown');
+ const rev=f.state().quote.revision;assert.equal(await f.fire(NS+'command',nonce(2),g,'pay',rev),false);assert.equal(await f.fire(NS+'command',nonce(2),g,'recover',rev),true);
+ assert.equal(f.state().kind,'settled');assert.equal(f.state().historical,true);assert.equal(f.state().snapshot,null);assert.equal(await readCash(f.c,f.mine.owner,f.mine.characterId),'79');
+ assert.equal((await f.c.query('SELECT count(*)::int AS n FROM regal_typed_refuels')).rows[0].n,1);
+});

@@ -8,11 +8,11 @@ const REPO='eduardovich1909/server',BASE='/repos/'+REPO;
 const SHA=/^[a-f0-9]{40}$/,validSha=v=>typeof v==='string'&&SHA.test(v);
 const validId=v=>Number.isSafeInteger(v)&&v>0;
 const MAX_BYTES=4*1024*1024,HTTP_TIMEOUT=5000;
-// Exact reviewed Git blobs at main b4acb1701a20ed862b1d833b3d89e3e1b5476f44.
+// Exact reviewed Git blobs; standard workflow adds mandatory real-PG guards.
 // If any workflow contract changes, automatic proof fails closed until
 // these path filters/job requirements are reviewed against the new blob.
 const reviewedWorkflows=Object.freeze({
-  '.github/workflows/test.yml':Object.freeze({blob:'8bfda8b7a177ed22d2da714c8112a5a4bda4774f',jobs:Object.freeze(['checks']),paths:null}),
+  '.github/workflows/test.yml':Object.freeze({blob:'cd28f23cbe542d66d0b3a6017abf7130a7d7bb59',jobs:Object.freeze(['checks']),paths:null}),
   '.github/workflows/dealer-visual.yml':Object.freeze({blob:'0ad2573559ef4883a136f3dfce788d3cd6068842',jobs:Object.freeze(['browser']),
     paths:Object.freeze(['client_packages/regal/dealer/**','client_packages/regal/characters/fonts.css','client_packages/regal/theme-cinematic.css','tools/check-dealer-visual.py','.github/workflows/dealer-visual.yml'])}),
   '.github/workflows/private-ui-visual.yml':Object.freeze({blob:'976e6536c82a91181914bc1ad7314a73ce77517b',
@@ -97,11 +97,16 @@ function validJobs(body,run,p,target){
     if(!object(job)||!validId(job.id)||job.run_id!==run.id||job.head_sha!==target||
       job.status!=='completed'||job.conclusion!=='success'||!reviewedWorkflows[p].jobs.includes(job.name)||names.has(job.name))return false;
     names.add(job.name);
-    // Actual PostgreSQL step in the reviewed standard workflow must pass,
-    // not just an overall green run missing or skipping its required work.
+    // Every reviewed real PostgreSQL step must actually pass, not just an
+    // overall green run missing, skipping or duplicating required work.
     if(p==='.github/workflows/test.yml'){
-      const steps=Array.isArray(job.steps)&&job.steps.filter(s=>s?.name==='Check real PostgreSQL core, fuel and bank transactions');
-      if(!steps||steps.length!==1||steps[0].status!=='completed'||steps[0].conclusion!=='success')return false;
+      if(!Array.isArray(job.steps))return false;
+      for(const required of ['Check real PostgreSQL core, fuel and bank transactions',
+        'Check real PostgreSQL pre-COMMIT authorization revocation',
+        'Check real PostgreSQL courier and construction payout revocation']){
+        const steps=job.steps.filter(s=>s?.name===required);
+        if(steps.length!==1||steps[0].status!=='completed'||steps[0].conclusion!=='success')return false;
+      }
     }
   }
   return true;

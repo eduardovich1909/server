@@ -43,13 +43,14 @@ async function forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround)
           claimBag:(owner,id)=>backpack.claim(store.connection,owner,id),
           backpackEquipped:(owner,id)=>backpack.readEquipped(store.connection,owner,id),
           thirst:(owner,id)=>water.readThirst(store.connection,owner,id),
-          advanceThirst:(owner,id,active)=>water.advanceThirst(store.connection,owner,id,active)};
+          advanceThirst:(owner,id,active)=>water.advanceThirst(store.connection,owner,id,active),
+          withEmptyThirst:(owner,id,revision,active,apply)=>water.withEmptyThirst(store.connection,owner,id,revision,active,apply)};
       }).catch(error=>{byMode.delete(mode);throw error;});
     byMode.set(mode,ready);
   }
   return byMode.get(mode);
 }
-function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, canGroundPreview=()=>false, allowMove=false, allowDrink=false, allowBackpack=false, allowGround=false, allowGroundPreview=false, onThirst=()=>{}, onBackpack=()=>{},
+function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, canGroundPreview=()=>false, allowMove=false, allowDrink=false, allowDamage=false, allowBackpack=false, allowGround=false, allowGroundPreview=false, onThirst=()=>{}, onBackpack=()=>{},
   getInventory = () => forStore(getStore,allowMove,allowDrink,allowBackpack,allowGround),
   getGround = () => require('./ground').forStore(getStore), now = Date.now, onNotSelected = () => {}}) {
   if(allowGroundPreview===true&&(allowGround||typeof getIdentity!=='function'||typeof canGroundPreview!=='function'||typeof getStore!=='function'||
@@ -388,6 +389,12 @@ function install(mp, {getContext, getIdentity, getStore, canGround=()=>true, can
     async advanceThirst(owner,id,active) {
       const inventory=await getInventory();
       return active() ? inventory.advanceThirst(owner,id,active) : null;
+    },
+    // Private HUD timer only, never registered as a remote.
+    async withEmptyThirst(owner,id,revision,active,apply) {
+      if(allowDamage!==true||allowDrink!==true||typeof active!=='function'||typeof apply!=='function'||active()!==true)return null;
+      const inventory=await getInventory();
+      return active()===true?inventory.withEmptyThirst(owner,id,revision,active,apply):null;
     }
   };
 }

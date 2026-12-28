@@ -4,11 +4,55 @@ const {readOwned}=require('./ownership');
 
 // One instance per dedicated world process; never recreate it while its native
 // entities survive. Only a paired adapter can attest creation or removal.
-function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDriver,readOwnedLocation,readOwnedStoppedLocation,isSelected,limit=128}){
+function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDriver,readOwnedLocation,readOwnedStoppedLocation,isSelected,withVehicleAccess,closedCustomsStage,limit=128}){
   if(typeof isCurrent!=='function'||typeof spawn!=='function'||typeof destroy!=='function'||
-    !Number.isSafeInteger(limit)||limit<1)throw new TypeError('Invalid vehicle lifecycle adapter');
+    (withVehicleAccess!==undefined&&typeof withVehicleAccess!=='function')||!Number.isSafeInteger(limit)||limit<1)throw new TypeError('Invalid vehicle lifecycle adapter');
   const entries=new Map();
   const result=code=>({code});
+  const staged=closedCustomsStage;
+  if(staged&&(!withVehicleAccess||['stage','resolve','discard','createRestore'].some(k=>typeof staged[k]!=='function')))throw TypeError('Missing closed Customs lifecycle');
+  const currentStage=p=>{
+    const entry=entries.get(p.id);
+    return !!entry&&entry.state==='quarantined'&&entry.owner===p.owner&&entry.characterId===p.characterId&&entry.session===p.session&&isCurrent(p)===true?entry:null;
+  };
+  const restoration=staged?staged.createRestore(p=>{const e=currentStage(p);return e?staged.resolve(e.handle,p):null;}):null;
+  if(staged&&typeof restoration?.apply!=='function')throw TypeError('Missing closed Customs restore');
+
+  // Native allocation occurs under the existing durable gate. Restoration
+  // intentionally begins only after an affirmative result from that transaction.
+  // Never nest the separate restore transaction or release a staged handle.
+  async function stageOwned(claim){
+    let pinned;
+    const allocation=await authorize(claim,(p,vehicle)=>{
+      if(entries.size!==0)return result('busy'); // one isolated stage even on ambiguous creation
+      const entry={owner:p.owner,characterId:p.characterId,model:vehicle.model,state:'creating',session:p.session};
+      entries.set(vehicle.id,entry);
+      try{
+        const handle=staged.stage(Object.freeze(vehicle),p);
+        if(handle===null){entries.delete(vehicle.id);return result('unavailable');}
+        if(handle&&typeof handle==='object'){
+          entry.handle=handle;entry.state='quarantined';pinned=p;return result('staged');
+        }
+      }catch(_err){/* unknown creation, keep reservation */}
+      entry.state='uncertain';return result('unavailable');
+    });
+    if(allocation.code!=='staged'||!pinned||!currentStage(pinned))return allocation.code==='staged'?result('unavailable'):allocation;
+    const entry=currentStage(pinned);
+    try{
+      const answer=await restoration.apply(pinned);
+      if(entries.get(pinned.id)===entry&&answer.code==='uncertain')entry.restoreUncertain=true;
+      return {...answer,releaseEnabled:false};
+    }catch(_err){if(entries.get(pinned.id)===entry)entry.restoreUncertain=true;return result('unavailable');}
+  }
+  function discardStage(claim){return authorize(claim,(p,vehicle)=>{
+    const entry=entries.get(vehicle.id);
+    if(!entry||entry.owner!==p.owner||entry.characterId!==p.characterId)return result('denied');
+    if(entry.state!=='quarantined')return result('unavailable');
+    try{if(staged.discard(entry.handle,p)===true){entries.delete(vehicle.id);return result('discarded');}}
+    catch(_err){}
+    return result('unavailable');
+  });}
+
 
   async function authorize(claim,action){
     if(!claim||!claim.session)return result('denied');
@@ -21,6 +65,13 @@ function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDri
       vehicle=await readOwned(store,p.owner,p.characterId,p.id);
       if(!vehicle||isCurrent(p)!==true)return result('denied');
     }catch(_err){return result('unavailable');}
+    // Optional closed host only. Recheck the selected session after the
+    // durable lock wait, before any native side effect. Existing world
+    // generations remain authoritative even when the SQL result is unknown.
+    if(withVehicleAccess){
+      try{return await withVehicleAccess(p,Object.freeze(vehicle),()=>isCurrent(p)===true?action(p,vehicle):result('denied'));}
+      catch(_err){return result('unavailable');}
+    }
     return action(p,vehicle);
   }
 
@@ -40,11 +91,12 @@ function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDri
   }
 
   return {
+    ...(staged?{stageOwned,discardStage}:{}),
     // Internal projection for an already owner-scoped database row.
     stateForOwned(owner,characterId,id){
       const entry=entries.get(id);
       if(!entry)return 'stored';
-      if(entry.owner!==owner||entry.characterId!==characterId||entry.state==='uncertain')return 'unavailable';
+      if(entry.owner!==owner||entry.characterId!==characterId||(entry.state==='uncertain'||entry.restoreUncertain===true))return 'unavailable';
       return entry.state==='active'?'active':'busy';
     },
     // This is private and synchronous. Ownership was confirmed on spawn;
@@ -71,7 +123,7 @@ function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDri
         return Object.freeze({generation,model,position:Object.freeze({x,y,z}),dimension});
       }catch(_err){return null;}
     },
-    spawn:claim=>authorize(claim,async(p,vehicle)=>{
+    spawn:claim=>staged?Promise.resolve(result('unavailable')):authorize(claim,async(p,vehicle)=>{
       const entry=entries.get(vehicle.id);
       if(entry){
         if(entry.owner!==p.owner||entry.characterId!==p.characterId)return result('denied');
@@ -97,7 +149,7 @@ function createLifecycle(store,{isCurrent,spawn,destroy,readDriver,readRefuelDri
       creating.state='uncertain';
       return result('unavailable');
     }),
-    returnVehicle:claim=>authorize(claim,async(p,vehicle)=>{
+    returnVehicle:claim=>staged?Promise.resolve(result('unavailable')):authorize(claim,async(p,vehicle)=>{
       const entry=entries.get(vehicle.id);
       if(!entry)return result('stored');
       if(entry.owner!==p.owner||entry.characterId!==p.characterId)return result('denied');

@@ -349,3 +349,329 @@ Actual repository jobs client already invokes native `mp.game.ui.setNewWaypoint(
 ### Закрытая проверка области гаража
 
 Запросы гаража фиксируют исходный native numeric ID, точный объект игрока из pool.at/exists и стабильную выбранную identity, а не только одинаковые owner/character поля. После SQL и перед ответом/действием область проверяется повторно, наблюдаемая потеря области отзывает claim. Native/RAGE callables сохраняются до последней проверки; свободное место проверяется повторным ограниченным обходом, удаление требует текущей scope, того же автомобиля и пустой парковочной позиции. Это ограниченные проверки между native callbacks, не атомарная гарантия RAGE. Проверены автотестами с PGlite и native doubles; настоящая GTA-приёмка и флаг гаража по-прежнему не включены.
+
+### Private server indexed mod evidence (not native acceptance)
+
+`customs-native-read.js` adds only `createCustomsNativeReadProbe({mp,catalog,approved,nativeGetterAccepted:true,garage,getIdentity,db,now})` → `{read(player),invalidate(player)}`. The explicit acceptance is an operator gate for the actual server getter on the target RAGE build, not a default and not proof that this code has been exercised in GTA. [RAGE's server-side `Vehicle.getMod` example](https://wiki.rage.mp/wiki/Vehicle::getMod) documents the indexed getter; [the model `getNumMods` query](https://wiki.rage.mp/wiki/Vehicle::getNumMods) is documented on the client. The server API list does not establish a server-side toggle getter, compatibility enumeration or permanent modification revision: see [Vehicle functions](https://wiki.rage.mp/wiki/Vehicles). Do not use a client-supplied count or mod value as server authority, or guess compatibility from a stock integer.
+
+- Requires exact explicitly approved version/digest/model policy and station geometry from `createCustomsCatalog`, the real private garage observer with selected identity and opaque active generation, native player/entity pool identity, living sole driver seat, actual same-world station position, and stopped engine/zero velocity. Read-only owner/model is independently verified by the existing `readOwned` PostgreSQL query. Exact generation, model hash (signed/unsigned equivalence against `mp.joaat`), native object/id, station, position and selected owner are checked before/after SQL and each indexed native read; stale, moving, recycled, invalidated or foreign scope denies evidence. Eight seconds monotonic, one pending per player/character and four globally. Only the actual owning lifecycle may use `invalidate` on seat, death/spawn, quit, session, teleport, station or focus loss; no new native event registrations or public endpoint.
+- Calls documented `entity.getMod(nativeSlot)` only for the already approved model's indexed slots within the deliberately narrower ordinary [RAGE mod-type list](https://wiki.rage.mp/wiki/Vehicle_Mods) (0–16, 23–46, 48). Structural catalog slot bounds alone never authorize a native call. Toggles, unknown 47, and special/ambiguous extension types remain unread even if configured as index. Two equal bounded samples yield private `{code:'sampled',sample:{kind:'indexed-sample',model,catalogVersion,catalogDigest,values:[{slot,nativeValue,option}],unread}}`; unmatched valid integer is mapped to `option:null`, never default stock. Missing/malformed/throwing getter or inconsistent values gives no sample; no fallback to client or toggles. `unread` lists unsupported-by-this-probe slot types. The probe does not enumerate native compatibility, read or write money, expose raw entity handles, produce a quote, or assert a successful native installation.
+- Distinct shape with **no revision**, no `kind:'confirmed'` and no permanent proof. Equal discrete samples cannot rule out invisible ABA, preview or external transitions. Do not feed this directly to `createCustomsSession`/`createCustomsObservationStore`; their stricter accepted revision/complete-permanent-provider contracts remain unchanged. Actual GTA acceptance still needs separately measured station, operator model-slot-option and price evidence, verified target build/API semantics (including toggles), authoritative revision/lifecycle and preview restoration. Native installation, atomic debit/recovery and access to CEF remain deliberately closed.
+- `node --test test/vehicle-customs-native-read.test.cjs` uses real disposable PGlite ownership and the actual paired garage/native lifecycle with simulated native objects. These test numbers/coordinates are synthetic, not a real operator manifest. No flags, boot, production schema, setters or UI changes.
+
+### LS Customs: закрытый расчёт и восстановление незавершённой установки
+
+Отдельный доменный модуль `customs-settlement.js` и миграция 124
+не подсоединены к boot, клиентским событиям или CEF. Таблица
+`regal_customs_install_intents` не мигрируется при обычном старте.
+Текущий сервер и флаги не меняются.
+
+1. Принятый нативный хост проверяет выбранного владельца/водителя,
+   конкретную машину и станцию, точную утверждённую версию каталога,
+   текущую полную **постоянную**, не preview-наблюдаемую конфигурацию.
+   Серверный непрозрачный ключ и ожидаемые условия создаются до операции.
+   `begin` сохраняет отдельный pending intent, сериализует по владельцу
+   и машине, проверяет цену из каталога и наличие денег в момент запроса.
+   Списания или изменения машины нет. Повторный ключ либо другая попытка
+   при pending возвращает восстановление, а не новый нативный вызов.
+2. **Обязательная будущая интеграция:** с момента pending хост должен
+   удерживать именно эту машину в недоступном для обычной езды состоянии
+   до конечного результата, блокировать повторную установку/поездку,
+   а при реконнекте/перезапуске обнаруживать pending через `readPending`.
+   Перед восстановлением проверяется сохранённое состояние и актуальная
+   машина; нельзя повторять setMod вслепую. Пока такой lifecycle и
+   постоянное доказательство не приняты в GTA, нельзя включать расчёт
+   или публичную механику. Нативный вызов не входит в SQL-транзакцию.
+3. `settle` принимает лишь точное следующее сохранённое наблюдение
+   того же автомобиля, каталога и владельца, где изменена **ровно одна**
+   согласованная деталь и новая native revision отличается от исходной.
+   Хост обязан отзывать текущую операцию через invalidate при смерти, смене персонажа,
+   выходе или потере нативного владения. Ограничение ожидания 8 секунд
+   не отменяет durable pending. Хост синхронно подтверждает постоянную конфигурацию перед/после
+   критических запросов и перед COMMIT. Списание из существующего
+   денежного журнала и терминальная квитанция paid атомарны; SQL
+   запрещает квитанцию без точной проводки владельца, суммы и баланса.
+   Если после нативного изменения денег не хватает, остаётся pending
+   (не paid). Хост обязан безопасно компенсировать изменение и доказать
+   возврат исходного состояния. `cancel` допускает только такое
+   проверенное восстановление и не списывает/не возвращает деньги.
+4. Unknown ответ или разрыв связи не означают rollback либо повторную
+   покупку: `recover` и `readPending` читают точный результат только
+   выбранного владельца, даже после выхода из мастерской. История
+   терминальных квитанций неизменяема. Повторное settle exact key
+   возвращает квитанцию без повторной оплаты.
+
+Текущая проверка на реальном изолированном сервере RAGE:MP подтвердила
+один сырой round-trip getMod/setMod для временного Sultan, slot0:
+255 → 0 → 255; машина и отдельный сервер штатно удалены.
+Это **не** визуальная совместимость в GTA, не смысл значения 255
+(не утверждать «сток») и не подтверждение долговременной установки.
+Доменная изолированная PGlite проверка использует синтетический принятый
+host, не подменяет настоящую GTA и PostgreSQL. Следующая проверка:
+реальный клиент, отображение детали, восстановление после перезахода,
+подтверждённая привязка машины/станции/совместимости и карантин pending.
+
+### Закрытая защита гаража на время незавершённого тюнинга
+
+`customs-quarantine.js` предоставляет только приватный `createCustomsLifecycleGate(db)`
+для будущего доверенного хоста. Опциональный `withVehicleAccess` в `createLifecycle`
+оборачивает выдачу и возврат машины тем же порядком блокировок PostgreSQL,
+что и расчёт Customs: выбранный персонаж, принадлежащая ему машина,
+проверка pending. После ожидания повторно проверяется игровая сессия.
+Незавершённая запись блокирует операции с конкретным транспортом даже после
+перезапуска registry; ошибка БД или неподтверждённое владение не даёт разрешения.
+После подтверждённой терминальной квитанции гараж снова доступен. Ошибка
+подтверждения SQL после вызова не означает, что машина исчезла: существующий
+native generation остаётся в registry, автоматического повтора нет.
+
+Приватный gate не подключён к boot и не заменяет проверку владения/постоянной
+конфигурации при выдаче. Он **не блокирует уже начатую езду** и не заменяет
+нативный карантин существующей машины. До включения Customs также нужны
+доказанное ограничение управления живой машиной, восстановление после
+рестарта, проверка совместимости и фактическое состояние после нового spawn.
+`test/vehicle-customs-quarantine.test.cjs` использует disposable PGlite и
+native doubles; не считается реальным тестом GTA или PostgreSQL-сервера.
+
+Дополнительный изолированный PostgreSQL-прогон 27.12 подтвердил новую
+блокировку с двумя реальными соединениями: при занятой строке персонажа
+истекает lock_timeout, нативный callback (подмена) не вызывается; после
+снятия блокировки и закрытия pending возврат доступен. Ровно одна проводка,
+повторная авторизация и восстановление квитанции подтверждены, отдельная
+БД штатно завершена. Это проверка БД и доменной границы, не тест GTA.
+
+### Закрытое восстановление оплаченной комплектации
+
+`customs-restore.js` — приватная read-only проекция `createCustomsRestorePlan`.
+Владелец и выбранная сессия проверяются до и после транзакции с теми же
+блокировками персонажа/машины. Pending приостанавливает выдачу плана; без
+оплаченных квитанций результат `none` (это не утверждение о стоке).
+Для каждой позиции берётся только последняя paid-квитанция в утверждённом
+каталоге, с точной проводкой и двумя непротиворечивыми полными снимками,
+отличающимися ровно на купленную позицию. Cancelled и дополнительные
+наблюдения сами ничего не предоставляют. План содержит семантические
+`slot/option/revision`, а не raw native values; `current:false`,
+`applyEnabled:false`. Невалидная история, новый каталог без принятой
+миграции, таймаут БД или смена сессии закрывают доступ. План не запускает
+спавн и не предоставляет права на native setter; будущий хост должен
+повторять проверку под lifecycle lock, доказать совместимость модели,
+проверить фактическое состояние после нового spawn прежде чем выдать авто.
+
+Важно: официальная документация RAGE:MP для JS `Entity::freezePosition`
+и `Entity::isPositionFrozen` описывает **client-side** API, не серверную
+гарантию неподвижности. Не использовать клиентский ack как доказательство
+безопасности оплачиваемой установки. Пока нет фактически проверенного
+серверного карантина живой машины/штатного восстановления, тюнинг отключён.
+Ссылки: https://wiki.rage.mp/wiki/Entity%3A%3AfreezePosition и
+https://wiki.rage.mp/wiki/Entity%3A%3AisPositionFrozen.
+
+
+### Автосалон: отзыв предложения по нативному жизненному циклу (закрытая ветка)
+
+Серверный `dealer-adapter` отзывает точное поколение меню на фактических событиях `playerDeath`, `playerSpawn`, начала/завершения входа и выхода из транспорта и `playerQuit`. Не полагается только на совпадающие координаты/здоровье после SQL: произошедшая смерть или смена места в машине не позволяет старому предложению ожить. До завершённого native перехода или spawn новое открытие/покупка/подтверждение квитанции не допускаются даже при старых getters. Наблюдаемый отзыв во время списания или ACK откатывает транзакцию; отдельные свежие чтения квитанций и повторное явное открытие сохранены. Уже совершённый COMMIT не отменяется и не повторяется: его результат восстанавливается по существующему долговечному ключу. Не заявляется обнаружение ненаблюдаемого ABA или физическая приёмка GTA. Четыре RED/GREEN теста действительного серверного адаптера на отдельной PGlite воспроизвели ошибочное списание $100, подтверждение квитанции и открытие при отозванном контексте; после исправления подтверждены атомарный rollback и новый явный выбор. Продолжить действительный нативный тест только на проверенном профиле автосалона. Флаги, boot, координаты, цены и публичная сборка не изменены.
+
+### АЗС: изолированное подключение штатного boot и общего E (не включено)
+
+`refuel-private-boot.js` подключает настоящий RAGE-транспорт после установки настоящего Garage lifecycle только при `REGAL_PRIVATE_REFUEL_ENABLED=1`, `REGAL_PRIVATE_REFUEL_NATIVE_ACCEPTED=1`, `REGAL_PRIVATE_REFUEL_UI_ACCEPTED=1`, auth/garage, закрытом `127.0.0.1:22205`, `announce=false`, отдельной БД `regal_test`. По умолчанию флаг **false** и профиль не создан. Нужен операторский `REGAL_PRIVATE_REFUEL_PROFILE_JSON` (`{raw,approved}`), точный SHA-256 исходных UTF-8 байтов в `REGAL_PRIVATE_REFUEL_PROFILE_SHA256` и независимая проверка существующего approved-каталога. Пин защищает от случайного изменения согласованного профиля, не заменяет доверенный источник или нативную приёмку. Координаты dimension 0, отделены от настоящих точек гаража и спавна; прочие серверные модальные системы (инвентарь, телефон, работы, автошкола, автосалон, Fleeca, QA и др.) в этом **первом отдельном пилоте** должны быть выключены. Это не готовый общий диспетчер серверных модалей. Общее клиентское владение UI остаётся единственным: пассивные слушатели станции не открывают окно до подтверждённого объявления сервером. Только один общий E, существующий HUD показывает «АЗС» при подтверждённой остановке с выключенным двигателем; старые взаимодействия имеют прежний приоритет. Нормальный режим без объявления не показывает подсказку и не отправляет refuel-события.
+
+Серверный приватный lease привязан к фактическому зарегистрированному автомобилю, водителю, выбранному персонажу и станции; проверка и потеря scope наблюдаются при каждом использовании и тике 250 мс. Раздельные native lifecycle и закрытие отзывают точную сессию. При первом действительном обращении на отдельной БД идемпотентно готовятся миграции typed fuel/intent (114), без инициализации при старте или запросах без допуска. Владелец и точная сохранённая модель проверяются существующим гаражом и доменным SQL. Прямой E не передаёт цены/точки/объём до действительного меню и quote. Никакие начальные объёмы/типы/тестовые автомобили не создаются автоматически. Для реального первого пилота требуется реальный измеренный профиль станции, согласованная политика/ассеты, отдельный тестовый персонаж с фактически подготовленным тестовым транспортом и баком; затем нативная проверка в GTA входа, HUD/E, двигателя, интерфейса, оплаты/восстановления, выхода, сохранения. В этой ветке не установлен ни один из этих реальных профилей.
+
+RED/GREEN тесты используют настоящий `packages/rp/index.js`, действительный `garage`/native registry с подменой RAGE объектов, сгенерированный `client_packages/index.js`, реальный `refuel/app.js` и disposable PGlite. При подтверждённом тестовом баке 0.5 л и фиктивной цене $21/л реальная JS/SQL цепочка оплачивает 1 л один раз, сохраняет 1.5 л, отвергает повтор; закрытие выпускает HUD/курсор, наблюдённый запуск двигателя отзывает старый lease. В тесте явно фиктивные координаты, модель нативного транспорта и ассеты; не свидетельство реального GTA, реального тарифа или установки. Публичный флаг false, рабочий сервер не развёртывается. Electro остаётся недоступным для оплаты до отдельной принятой системы энергии.
+
+### Автосалон: последний серверный барьер перед COMMIT (закрытая ветка)
+
+Покупка и подтверждение квитанции используют `database.js` с синхронным `beforeCommit`-guard: проверка исходного контекста выполняется после завершения callback транзакции непосредственно перед вызовом сохранённого COMMIT. Наблюдаемые смерть/спавн при покупке или смена выбранного owner при ACK на этой границе дают ROLLBACK; деньги, запись владения, журнал оплаты и сама квитанция остаются согласованными. ACK не скрывает уже сохранённую неподтверждённую квитанцию. Новое явное открытие или точное восстановление квитанции после восстановления контекста штатно работают. Это не отмена уже отправленного/подтверждённого COMMIT и не мониторинг ненаблюдаемого ABA после проверки. Два RED/GREEN теста используют настоящий `dealer-adapter`, настоящий `database.js` и одноразовую PGlite через локальный pg-driver double; флаги, boot, клиентский вход, реальные координаты и цены неизменны. Игровая отдельная приёмка предшествует активации.
+
+### Закрытый нативный шаг восстановления после спавна
+
+`customs-native-restore.js` — приватный `createCustomsNativeRestore`, без
+boot, переключения флагов и удалённых событий. Использует только официальные
+серверные `getMod(type)` и `setMod(type,index)` для консервативного набора
+индексных позиций. `nativeRestorationAccepted:true` означает, что доверенный
+хост заранее принял **точный каталог, модель и значения** в приватном
+сценарии; существующий серверный round-trip Sultan slot0 сам по себе такого
+принятия не предоставляет. Нет числового значения или физической
+совместимости по умолчанию. При наличии оплаченного toggle либо неясного
+индекса весь набор закрывается до первого setter, включая остальные позиции.
+
+`apply({owner,characterId,id,session})` принимает лишь серверный claim. Хост
+должен создать новый, недоступный для игроков автомобиль и удерживать его
+в отдельном заранее зарезервированном измерении (не 0), с выключенным мотором,
+без движения и пассажиров. `resolveQuarantined(claim)` возвращает один точный
+серверный объект `{generation,entity,owner,characterId,vehicleId,model,state}`
+со `state:'quarantined'`; он не должен быть обычной активной записью гаража.
+`isCurrent(claim)` обязан подтверждать действующую сессию владельца.
+Приватный адаптер сверяет этот объект, generation, native pool ID/object,
+хэш модели, положение, отсутствие игроков в измерении и пассажиров дважды
+при каждом критическом чтении. Он не создаёт, не двигает, не разблокирует и
+не объявляет автомобиль активным; ни один публичный модуль не вызывает его.
+
+План оплаченных квитанций рассчитывается заново через `withLockedPlan` под
+тем же character/vehicle PostgreSQL lock, до первого native вызова; detached
+read-only план или данные клиента не принимаются. Все позиции проверяются
+до первой записи. Пропущенный срок 8 секунд или потеря сессии прекращают
+допуск, без повторного запуска. Сверяются утверждённые readback значения и сохранённые
+покупки, а после каждого вызова — полный набор оплаченных индексных позиций.
+Неизвестный результат, потеря точного объекта, изменение generation,
+ошибка setter или COMMIT не разрешают автомобиль. При попытке записи именно
+этот объект и generation выводятся из повторного применения до конца
+процесса; переиздание экземпляра адаптера запрет не снимает. Никаких
+повторных списаний, автоматического повтора или компенсационного setter.
+`sampled` с `releaseEnabled:false` — только совпавшее серверное наблюдение,
+**не** доказательство постоянства, визуальной корректности или безопасности
+выдачи. После перезапуска необходима новая точная проекция оплаченных
+квитанций. Будущему lifecycle всё ещё необходимо отдельно подтвердить
+удержание изолированного измерения, проверенное создание/уничтожение,
+модельную совместимость, отображение в GTA, повторный вход и безопасную
+активацию. Нельзя считать клиентский freeze серверной гарантией.
+
+Официальные API: [setMod](https://wiki.rage.mp/wiki/Vehicle%3A%3AsetMod),
+[getMod](https://wiki.rage.mp/wiki/Vehicle%3A%3AgetMod),
+[Vehicle Mods](https://wiki.rage.mp/wiki/Vehicle_Mods),
+[getOccupants](https://wiki.rage.mp/wiki/Vehicle%3A%3AgetOccupants),
+[Pool::toArray](https://wiki.rage.mp/wiki/Pool%3A%3AtoArray),
+[Pool::length](https://wiki.rage.mp/wiki/Pool%3A%3Alength),
+[Entity::dimension](https://wiki.rage.mp/wiki/Entity%3A%3Adimension).
+`test/vehicle-customs-native-restore.test.cjs` использует реальную доменную
+запись paid в disposable PGlite и подмену RAGE native pool/vehicle. Это не
+проверка в GTA и не фактическая приёмка карантина. Все флаги остаются прежними.
+
+### Закрытая подготовка транспорта в карантине LS Customs
+
+Опциональный серверный путь существующего `vehicles/session.js::install`
+принимает **только доверенный** `customsStage` от будущего приватного host:
+`privateNativeTest:true`, `runtimeConfig:{bind:'127.0.0.1',announce:false,port:22205}`,
+`databaseUrl` выделенной `regal_test`, `nativeIsolationAccepted:true`,
+`nativeRestorationAccepted:true`, заранее измеренные оператором точка
+`point:{x,y,z}`, heading [-180,180], выделенный ненулевой dimension (отличный
+от гаража), утвержденные `catalog,approved`. Точка/параметры отсутствуют
+по умолчанию. Host обязан независимо подтвердить, что реальный store
+относится к изолированной тестовой БД, миграции подготовлены и dimension
+зарезервирован, исключает переход туда другими системами. Ни основной порт,
+ни общий игровой мир, ни обычный QA профиль не допускаются. В `index.js`
+этот режим **не подключён**, manifest не менялся, штатная обычная
+парковка без установки этой опции не меняется.
+
+Методы приватного объекта гаража `stageOwnedForCustoms(player,identity,id)`
+и `discardOwnedCustomsStage(player,identity,id)` не remotes, не CEF, не
+принимают координаты/модель от клиента. В режиме подготовки обычные
+spawn/return закрыты, registry та же, отдельный публичный fleet не
+создаётся. Привязан текущий выбранный владелец, kiosk, подтвержденная
+модель из каталога, один staging во всём runtime. Повторный запуск
+гаража на том же native event bus запрещён для этого режима.
+
+Native adapter в одной транзакции проверяет durable ownership/отсутствие
+pending intent; только затем создаёт **новый** объект непосредственно в
+выделенном dimension через документированное
+[Vehicle::Vehicle](https://wiki.rage.mp/wiki/Vehicle%3A%3AVehicle)
+с `locked:true,engine:false`. Проверяет целостные ограниченные
+native pool snapshots до/после, отсутствие чужого транспорта и
+игроков в этом dimension, exact object/ID/model, позицию,
+locked/off/zero velocity/no occupants, отсутствие streaming для
+каждого текущего игрока
+([Vehicle::isStreamedFor](https://wiki.rage.mp/wiki/Vehicle%3A%3AisStreamedFor),
+ожидается строго boolean false; документированный пример использует
+его как predicate). Эти проверки — ограниченный readback, **не доказательство**
+атомарной изоляции в конкретном RAGE runtime; это ещё нужно подтвердить
+живым локальным тестом. Если native API отсутствует, создаёт в другом
+dimension, возвращает ранее существовавший объект, изменяет состояние
+или невозможно доказать отсутствие streaming, не устанавливать тюнинг,
+не выдавать машину, не повторять allocation: карантин/неопределенность
+удерживает registry slot. При известном именно созданном пустом объекте
+допустима точная защитная попытка уничтожения; она не доказывает,
+что ранее не было видимости.
+
+Только после положительного acknowledgement первой транзакции запускается
+существующий `customs-native-restore` **во второй** транзакции под теми же
+ownership locks; нет вложенного SQL lock, новой оплаты, выдачи транспорта
+или публичной проекции. `sampled` означает исключительно подтверждение
+native getter в приватном scope, `releaseEnabled:false`; `none` означает
+отсутствие платного плана, а не доступность автомобиля. Неопределенная
+запись/видимость не повторяется, отображаемый registry status unavailable.
+Точная ручная серверная операция discard в актуальном owner scope разрешена
+лишь после свежей проверки изоляции/пустоты/ownership/no pending и
+подтвержденного отсутствия того же entity после destruction. Потеря
+scope, появление игрока/streaming, потеря ACK, foreign/recycled ID
+не авторизуют выдачу. Неизвестный stage может требовать контролируемого
+восстановления оператора на отдельном стенде. Публичный release намеренно
+не реализован; **не активировать** до отдельного нативного принятия
+фактической изоляции, внешнего вида деталей, жизненного цикла и
+проверенного контракта безопасного transfer/release.
+
+Репродукция: `node --test test/vehicle-customs-stage.test.cjs` через реальный
+garage install/registry/native adapter/settlement+restore с PGlite и
+подменами RAGE pool, не GTA. Стимулы: единственный платный индекс,
+отсутствие повторной оплаты, отказ чужого/занятого dimension/pending,
+ошибка visibility и неопределенный ACK, неверный профиль/повторная
+регистрация, потеря streaming при native setter. Native game proof
+пока отсутствует.
+
+
+### Закрытый ordinary bootstrap LS Customs (не опубликован и не активирован)
+
+`customs-stage-private-boot.js` подключён к настоящему ordinary
+`packages/rp/index.js` и использует ровно один существующий garage session,
+lifecycle и native handles. Новый manifest flag
+`REGAL_PRIVATE_CUSTOMS_STAGE_ENABLED=false`. Для отдельного будущего
+профиля оператор должен явно передать значение 1, auth/garage,
+`REGAL_PRIVATE_CUSTOMS_STAGE_NATIVE_ISOLATION_ACCEPTED=1` и
+`REGAL_PRIVATE_CUSTOMS_STAGE_NATIVE_RESTORATION_ACCEPTED=1`. Принимаются
+только `127.0.0.1:22205`, `announce=false`, отдельная заранее
+подготовленная PostgreSQL `regal_test`, обычная авторизация; QA DB,
+monitor и любые другие активные `REGAL_*_ENABLED` отклоняются (кроме
+`REGAL_AUTH_ENABLED`, `REGAL_GARAGE_ENABLED`, самой опции stage и
+выбора внешности до выбора персонажа). Не использовать профиль основного
+сервера и не передавать его БД. Совмещённые Fleeca/АЗС и обычная выдача
+гаража не запускаются из stage-запроса, даже если его конфигурация неверна.
+
+`REGAL_PRIVATE_CUSTOMS_STAGE_PROFILE_JSON` — точный UTF-8 JSON
+(до 131072 байт), SHA-256 исходных байтов —
+`REGAL_PRIVATE_CUSTOMS_STAGE_PROFILE_SHA256`. Корневые ключи строго
+`{bay, stage, catalog, approved, target}`:
+
+- `bay`: `{kiosk:{x,y,z},slot:{x,y,z},dimension:0,heading}`, строго
+  совпадает с нормализованным отдельно заданным `REGAL_GARAGE_BAY`;
+  точка выдачи и kiosk разнесены, оба вне спавнов;
+- `stage`: `{dimension,point:{x,y,z},heading}`, измеренный оператором
+  закрытый point в отдельном nonzero dimension (не обычный мир);
+- `catalog,approved`: существующий проверяемый Customs catalog/digest,
+  модели из approved, физические места dimension 0 разнесены с гаражом и
+  спавнами; никаких guessed значений;
+- `target`: `{owner,characterId,vehicleId,model}`, один **существующий
+  выделенный тестовый** `account:<id>`, действительный персонаж,
+  конкретный собственный durable vehicle id и модель approved catalog.
+  Не использовать настоящие аккаунты игроков. Не публиковать профиль
+  или реальные идентификаторы.
+
+На boot не инициализируется БД и не создаётся NPC/машина.
+При первом допущенном private stage проверяются существующие миграции
+46,47,102,124 на уже подготовленной отдельной БД; adapter не выполняет DDL
+или создание paid/order/vehicle fixture. Обычные `regal:garage:*`
+remotes, подсказка и доступ к меню не регистрируются в данном профиле.
+Приватный допуск повторно проверяет selected identity reference и
+замороженные owner/character/vehicle/model; смерть, spawn, начало/конец
+seat transition отзывают точный pending claim, даже если состояние успело
+вернуться к прежнему до окончания SQL. Не допускается повтор ambiguous
+создания, списание, публичная выдача, снятие карантина, установка
+неоплаченных деталей или автоматический retry.
+
+Проверенный server-local объект из `install(mp,...)` содержит
+`stageOwnedForCustoms(player,identity,id)` и
+`discardOwnedCustomsStage(player,identity,id)`; вход хранит объект
+локально, не публикует его в `mp.events`, chat, CEF, HTTP или глобальном
+объекте. Существующий ordinary monitor предназначен для 22005 и не имеет
+игрового stage-действия; прежние QA diagnostics — отдельный профиль
+22105/regal_qa и не совместимы с этим обычным закрытым запуском. Поэтому
+пока отсутствует подтверждённый совместимый авторизованный управляющий
+канал из Windows/QA: реальную игру нельзя автоматически выдать за
+выполненную проверку. Будущий доверенный server-local контроллер должен
+явно принять эту capability в изолированном тесте; публичный remote,
+обход защиты или автоматическое снятие карантина недопустимы.
+
+`node --test test/vehicle-customs-stage-boot.test.cjs` — настоящий
+bootstrap и garage lifecycle с native doubles и отдельной PGlite:
+отказ неверного профиля, pinned actor/vehicle, отсутствие доступа через
+публичные события, отказ незаготовленной схемы, восстановление оплаченного
+индекса без второй оплаты, lifecycle ABA и запрет публичного выпуска.
+`sampled` только серверное наблюдение readback, `releaseEnabled:false`;
+нативная изоляция, actual visibility/модель деталей, внешний управляющий
+канал и реальные скриншоты GTA ещё требуют отдельной проверки.

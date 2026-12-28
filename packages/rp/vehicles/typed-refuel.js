@@ -68,6 +68,7 @@ async function typedRefuelAt(c,input,current,attemptToken){
   const revoked=new Error('Typed refuel authorization revoked');
   const live=()=>{try{return current()===true;}catch(_err){return false;}};
   const check=()=>{if(!live())throw revoked;};
+  let changed=false;
   try{
     check();
     const result=await c.tx(async raw=>{
@@ -106,7 +107,11 @@ async function typedRefuelAt(c,input,current,attemptToken){
         const settled=(await t.query("UPDATE regal_typed_refuel_intents SET state='settled',settled_key=operation_key WHERE operation_key=$1 AND attempt_token=$2 AND state='pending' RETURNING operation_key",[operationKey,attemptToken])).rows;
         if(settled.length!==1)throw Error('Typed refuel intent settlement lost');
       }
-      check();return {code:'applied',receipt:receipt(row)};
+      check();changed=true;return {code:'applied',receipt:receipt(row)};
+    },()=>{
+      // Scope may be revoked after the business callback returns, before
+      // the driver submits COMMIT. Roll back every actual settlement then.
+      if(changed)check();
     });
     return live()?result:{code:'unknown'};
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}

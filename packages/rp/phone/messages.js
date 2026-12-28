@@ -97,7 +97,8 @@ async function listConversations(c,p,before){
   const {items,nextCursor}=page(rows,r=>({phoneId:r.phoneId,nickname:r.nickname,message:message(r)}));return {conversations:items,nextCursor};
 }
 // Guard the existing transaction without duplicating persistence or replay.
-// Revocation inside callback aborts the transaction; revocation observed only
+// Revocation inside callback or the synchronous pre-COMMIT guard aborts the
+// transaction; revocation observed only
 // after COMMIT has an unknown outcome from the former session's perspective.
 async function sendMessageAt(c,input,current,attemptToken){
   if(typeof current!=='function')return {code:'invalid'};
@@ -110,7 +111,7 @@ async function sendMessageAt(c,input,current,attemptToken){
       check();
       const out=await fn({query:async(...args)=>{check();const rows=await t.query(...args);check();return rows;}});
       check();return out;
-    })},input,attemptToken);
+    },check)},input,attemptToken);
   }catch(err){if(err===revoked)return {code:'denied'};throw err;}
   try{check();return result;}catch(err){if(err===revoked)return {code:'unknown'};throw err;}
 }

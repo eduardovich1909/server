@@ -47,9 +47,13 @@ module.exports=function makeDealerPreview(mp,{getContext=()=>null,now=Date.now,n
    const old=camera;
    try{
     if(handle(old.handle)&&mp.game.cam.getRendering()===old.handle){
-     // Deactivate our camera and restore gameplay only while it is ours.
-     try{old.setActive(false);}catch(_){}
-     try{if(mp.game.cam.getRendering()===old.handle)mp.game.cam.renderScriptCams(false,false,0,true,false);}catch(_){}
+     // Restore the gameplay renderer while the native rendering handle
+     // still belongs to this preview. Deactivation can change that handle.
+     // A throw or a silent no-op must retain the camera for bounded cleanup,
+     // rather than destroying it and losing our proof of ownership.
+     mp.game.cam.renderScriptCams(false,false,0,true,false);
+     if(mp.game.cam.getRendering()===old.handle)throw Error('camera restore pending');
+     old.setActive(false);
     }
     old.destroy();camera=null;
    }catch(_){}

@@ -187,7 +187,9 @@ test('combined server boot with native doubles and disposable PostgreSQL: builde
    }};
    return real;
  }});
- assert.deepEqual(warnings,[]);assert.equal(events.get('playerEnterVehicle').length,1);assert.equal(peds.size,15);
+ assert.deepEqual(warnings,[]);// One shared fleet enforcement handler and one independent dealer-session
+ // retirement handler; no second fleet or dealer install.
+ assert.equal(events.get('playerEnterVehicle').length,2);assert.equal(events.get('playerStartEnterVehicle').length,1);assert.equal(peds.size,15);
  for(const name of ['regal:jobs:request','regal:jobs:officeStart','regal:delivery:batchStart','regal:delivery:batchFinish','regal:school:officeStart','regal:inventory:requestOpen','regal:construction:start','regal:construction:pickup','regal:construction:build','regal:dealer:open'])assert.ok(events.has(name),name);
  let request=0;
  const invoke=async(ns,action,...args)=>{clock+=1200;const key='t'+(++request);for(const cb of events.get(ns+action)||[])await cb(p,key,...args);
@@ -404,9 +406,10 @@ test('restored narrow ordinary boot shares a lease and durable exclusion between
  for(const k of Object.keys(f.env))if(/^REGAL_(DRIVING_SCHOOL|SHARED_ACTIVITIES|DELIVERY_(TRANSPORT|CITY|FRAGILE|BATCH|PRICING|RECIPIENT_NPC|EMBEDDED_MAP|UNIFORM|ROAD_LAYER))/.test(k))delete f.env[k];
  const building=builder(f);f.env.REGAL_WALKING_CONSTRUCTION_ENABLED='1';f.env.REGAL_DELIVERY_WAREHOUSE_ROUTES=JSON.stringify(f.routes.slice(0,1));f.env.REGAL_DELIVERY_RANK_THRESHOLDS='{"courier":5,"senior":10,"forwarder":20}';
  const {PGlite}=require('@electric-sql/pglite'),{Store}=require('../packages/rp/characters/store'),db=new PGlite();t.after(()=>db.close());
- const c={query:(...args)=>db.query(...args),tx:fn=>db.transaction(fn)};
+ let onPaidBeforeCommit=null;
+ const c={query:(...args)=>db.query(...args),tx:(fn,guard)=>db.transaction(async t=>{const out=await fn(t);if(out?.code==='paid'&&onPaidBeforeCommit){const hook=onPaidBeforeCommit;onPaidBeforeCommit=null;await hook();}guard?.();return out;})};
  await require('../packages/rp/jobs/courier').prepareCourier(c);const store=new Store(c),id=(await store.create('walk','walk-profile','Анна','Север')).id;
- const events=new Map(),out=[],warnings=[],npc={};let clock=1000;
+ const events=new Map(),out=[],warnings=[],npc={};let clock=1000,onPause=null;
  let generation=Object.freeze({owner:'walk',characterId:id});const p={id:1,health:100,dimension:0,position:f.office,call:(name,args)=>out.push({name,args}),playAnimation(){return true;},stopAnimation(){return true;}};
  const mp={events:{add:(n,fn)=>events.set(n,[...(events.get(n)||[]),fn]),addCommand(){}},players:{at:i=>i===1?p:null,exists:q=>q===p},Vector3:class{constructor(x,y,z){Object.assign(this,{x,y,z})}},joaat:()=>102,peds:{new:(model,position,o)=>Object.assign(npc,{id:1,model,position,dimension:o.dimension}),at:i=>i===1?npc:null,exists:p=>p===npc}};
  vm.runInNewContext(fs.readFileSync(path.join(base,'index.js'),'utf8'),{mp,process:{env:f.env},console:{warn:m=>warnings.push(m),error:m=>warnings.push(m)},require:k=>{
@@ -415,7 +418,7 @@ test('restored narrow ordinary boot shares a lease and durable exclusion between
    if(k==='./accounts/store')return {loader:()=>({})};if(k==='./accounts/session')return {installAuth:()=>({ready(){}})};
    if(k==='./characters/database')return {connect:()=>({store:async()=>store})};
    const real=require(path.join(base,k));
-   if(['./jobs/directory','./jobs/warehouse','./jobs/construction-session','./inventory'].includes(k))return {...real,install:(m,o)=>real.install(m,{...o,now:()=>clock,schedule:()=>{},pause:async ms=>{clock+=ms;}})};
+   if(['./jobs/directory','./jobs/warehouse','./jobs/construction-session','./inventory'].includes(k))return {...real,install:(m,o)=>real.install(m,{...o,now:()=>clock,schedule:()=>{},pause:async ms=>{clock+=ms;if(onPause)await onPause();}})};
    return real;
  }});
  let sequence=0;
@@ -436,7 +439,22 @@ test('restored narrow ordinary boot shares a lease and durable exclusion between
  generation=Object.freeze({...generation});assert.equal((await build('start')).code,'activityBusy');
  p.position=f.pickup;const job=await delivery('start','docs');assert.equal(job.code,'started');
  await c.query("UPDATE regal_courier_jobs SET started_at=clock_timestamp()-interval '40 seconds' WHERE job_id=$1",[job.job.jobId]);
- p.position=job.job.destination;assert.equal((await delivery('finish',job.job.jobId)).code,'paid');
+ p.position=job.job.destination;
+ // A real native death and spawn can leave the very same selected character
+ // and wrapper alive before the next 100ms handoff sample.
+ onPause=async()=>{onPause=null;p.health=0;for(const cb of events.get('playerDeath')||[])await cb(p);p.health=100;for(const cb of events.get('playerSpawn')||[])await cb(p);};
+ assert.equal(await delivery('finish',job.job.jobId),undefined,'retired handoff must not reply or settle across respawn');
+ const {readCash}=require('../packages/rp/economy/cash'),{snapshot}=require('../packages/rp/inventory/move');
+ assert.equal(await readCash(c,'walk',id),'0');assert.equal((await snapshot(c,'walk',id)).items[0].parcelJobId,job.job.jobId);
+ assert.equal((await delivery('sync')).job.jobId,job.job.jobId);
+ onPaidBeforeCommit=async()=>{p.health=0;for(const cb of events.get('playerDeath')||[])await cb(p);p.health=100;for(const cb of events.get('playerSpawn')||[])await cb(p);};
+ assert.equal(await delivery('finish',job.job.jobId),undefined,'revoked exact handoff before commit cannot report a stale payout');
+ assert.equal(await readCash(c,'walk',id),'0','pre-COMMIT revocation must roll back cash');
+ assert.equal((await snapshot(c,'walk',id)).items[0].parcelJobId,job.job.jobId);
+ assert.equal((await delivery('sync')).job.jobId,job.job.jobId);
+ const paid=await delivery('finish',job.job.jobId);assert.equal(paid.code,'paid');assert.equal(paid.receipt.reward,'100');
+ const replay=await delivery('finish',job.job.jobId);assert.equal(replay.code,'replayed');assert.deepEqual(replay.receipt,paid.receipt);
+ assert.equal(await readCash(c,'walk',id),'100');assert.equal((await snapshot(c,'walk',id)).items.length,0);
  p.position=f.office;const ended=await office('officeEnd',shift.shift.shiftId);
  assert.equal(ended.code,'ended');assert.equal(ended.report.xp,'10');assert.equal(ended.service.rank.id,'senior');assert.equal(ended.service.xp,'10');assert.equal(ended.service.transportAvailable,false);
  assert.equal((await c.query('SELECT version FROM regal_migrations WHERE version=52')).rows.length,0);assert.deepEqual(warnings,[]);
@@ -524,8 +542,8 @@ test('closed mixed dealer install only registers contract and publishes confirme
  const env=dealerEnv(f.env,safe),handlers=new Map(),calls=[];
  const player={call:(...args)=>calls.push(args)},stranger={call(){throw Error('not authorized');}};
  const view=dealer.install({events:{add:(name,fn)=>handlers.set(name,fn)}},{env,config:f.config,getStore:()=>{reads++;throw Error('must not initialize');},getContext:p=>p===player?{owner:'fixture',characterId:'1'}:null});
- assert.ok(view);assert.deepEqual([...handlers.keys()],['regal:dealer:open','regal:dealer:buy','regal:dealer:settle','regal:dealer:recover','regal:dealer:ack','regal:dealer:close','playerQuit']);
- view.announce(stranger);view.announce(player);assert.deepEqual(calls,[['regal:dealer:points',[JSON.stringify([{id:'premium',point:safe}])]]]);assert.equal(reads,0);
+ assert.ok(view);assert.deepEqual([...handlers.keys()],['regal:dealer:open','regal:dealer:buy','regal:dealer:settle','regal:dealer:recover','regal:dealer:ack','regal:dealer:close','playerStartEnterVehicle','playerStartExitVehicle','playerEnterVehicle','playerExitVehicle','playerDeath','playerSpawn','playerQuit']);
+ view.announce(stranger);for(const n of ['playerStartEnterVehicle','playerEnterVehicle','playerStartExitVehicle','playerExitVehicle','playerDeath','playerSpawn'])handlers.get(n)(player);view.announce(player);assert.deepEqual(calls,[['regal:dealer:points',[JSON.stringify([{id:'premium',point:safe}])]]]);assert.equal(reads,0);
  assert.equal(dealer.options(dealerEnv(f.env,xyz(2708,1000)),f.config),null);
  assert.equal(dealer.options(dealerEnv(f.env,xyz(2730,1000)),f.config),null);
  assert.ok(dealer.options(dealerEnv(f.env,xyz(2730.01,1000)),f.config));

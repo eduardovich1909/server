@@ -28,7 +28,7 @@ const rollbackConflict=Symbol('batch issue conflict');
 const rollbackMonitor=Symbol('fragile observation unavailable');
 function proven(check,...args){try{return typeof check==='function'&&check(...args)===true;}catch(_){return false;}}
 const intact=(check,order)=>{try{return typeof check==='function'&&check(order.jobId,order.shiftId)==='intact';}catch(_){return false;}};
-async function guardedTransaction(c,fn){try{return await c.tx(fn);}catch(e){if(e===rollbackPosition)return {code:'position'};if(e===rollbackTransport)return {code:'transportRequired'};if(e===rollbackConflict)return {code:'conflict'};if(e===rollbackMonitor)return {code:'monitorRequired'};throw e;}}
+async function guardedTransaction(c,fn,beforeCommit){try{return await c.tx(fn,beforeCommit);}catch(e){if(e===rollbackPosition)return {code:'position'};if(e===rollbackTransport)return {code:'transportRequired'};if(e===rollbackConflict)return {code:'conflict'};if(e===rollbackMonitor)return {code:'monitorRequired'};throw e;}}
 async function prepareParcels(c){
   await prepareShifts(c);
   // Prepare existing containers (not their gameplay flags) for explicit DB constraints.
@@ -172,6 +172,7 @@ async function markFragileDamaged(c,input,proof){
 }
 async function finishParcelInternal(c,input,current,fragileCheck,batchId){
   if(!valid(input)||typeof current!=='function')return {code:'invalid'};
+  let commitGuard;
   return guardedTransaction(c,async t=>{
     const checked=await checkHandoffLocked(t,input,current,batchId);
     if(checked.code!=='ready')return checked;
@@ -187,8 +188,12 @@ async function finishParcelInternal(c,input,current,fragileCheck,batchId){
     if(!at(current,order.destination))throw rollbackPosition;
     if(!monitored())throw rollbackMonitor;
     if(batchId){await closeBatchesLocked(t,id);if(!at(current,order.destination))throw rollbackPosition;}
+    // The real database adapter executes this synchronous guard after the
+    // transaction callback and immediately before submitting COMMIT. A
+    // lifecycle transition in that gap still rolls back the exact payout.
+    commitGuard=()=>{if(!at(current,order.destination)||!current())throw rollbackPosition;if(!monitored())throw rollbackMonitor;if(!at(current,order.destination)||!current())throw rollbackPosition;};
     return {code:'paid',receipt:receipt({...order,balanceAfter:paid.receipt.balanceAfter})};
-  });
+  },()=>{commitGuard?.();});
 }
 const validBatch=i=>i&&identity(i.owner,i.characterId)&&hex(i.shiftId)&&hex(i.batchId);
 const prepareHandoff=(c,input,current,fragileCheck)=>prepareHandoffInternal(c,input,current,fragileCheck,null);

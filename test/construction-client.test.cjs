@@ -92,3 +92,14 @@ test('receipt retry has a strict three-read / 30 second bound and never repeats 
  advance(10000);advance(1600);assert.equal(requests.at(-1)[0],NS+'sync');
  assert.equal(requests.filter(a=>a[0]===NS+'receipt').length,3);assert.equal(requests.filter(a=>a[0]===NS+'build').length,1);
 });
+
+test('construction other actor death cannot retire local build; local death/spawn recovers exact receipt without payout replay',()=>{
+ const f=setup(),{s,p,requests,reply,advance,fire}=f;reply(carrying);p.position=site;assert.equal(s.interact(),true);const old=requests.at(-1)[1];
+ fire('playerDeath',{id:99});assert.equal(s.sample().pending,'build');fire('playerSpawn',{id:99});assert.equal(s.sample().pending,'build');
+ p.health=0;fire('playerDeath',p);assert.equal(s.sample(),undefined);p.health=100;fire('playerSpawn',p);reply({code:'paid',receipt:{taskId:task.taskId,reward:'150',xp:10,balanceAfter:'150'},next:ready},old);assert.notEqual(s.sample().kind,'paid');
+ advance(2000);assert.deepEqual(requests.at(-1).slice(0,1),[NS+'receipt']);assert.deepEqual(requests.at(-1).slice(2),[shift.shiftId,task.taskId]);reply({code:'receipt',status:'carrying',shiftId:shift.shiftId,taskId:task.taskId});advance(1200);assert.equal(requests.at(-1)[0],NS+'sync');reply(carrying);assert.equal(s.interact(),true);assert.equal(requests.filter(a=>a[0]===NS+'build').length,2);
+});
+test('construction same-wrapper local respawn without observed death suppresses old result and reconciles exact original receipt',()=>{
+ const f=setup(),{s,p,requests,reply,advance,fire}=f;reply(carrying);p.position=site;assert.equal(s.interact(),true);const old=requests.at(-1)[1];fire('playerSpawn',p);
+ reply({code:'paid',receipt:{taskId:task.taskId,reward:'150',xp:10,balanceAfter:'150'},next:ready},old);assert.notEqual(s.sample().kind,'paid');advance(2000);assert.equal(requests.at(-1)[0],NS+'receipt');assert.deepEqual(requests.at(-1).slice(2),[shift.shiftId,task.taskId]);reply({code:'receipt',status:'paid',shiftId:shift.shiftId,taskId:task.taskId,receipt:{taskId:task.taskId,reward:'150',xp:10,balanceAfter:'150'}});assert.equal(s.sample().kind,'paid');assert.equal(requests.filter(a=>a[0]===NS+'build').length,1);
+});

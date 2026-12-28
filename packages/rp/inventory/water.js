@@ -62,6 +62,22 @@ async function advanceThirst(c,owner,id,active=()=>true) {
     return state.thirst===0 ? state : setThirst(t,id,state.thirst-1);
   });
 }
+// Private read-only proof for a native consequence. The character lock is
+// the SAME lock as drink/advance, so a committed drink cannot be bypassed
+// by a stale HUD zero. No SQL health write or replay after native attempt.
+async function withEmptyThirst(c,owner,id,expectedRevision,active,apply){
+  if(typeof expectedRevision!=='string'||!/^[1-9][0-9]{0,18}$/.test(expectedRevision)||/\s/.test(expectedRevision)||
+    expectedRevision.length===19&&expectedRevision>'9223372036854775807'||typeof active!=='function'||typeof apply!=='function')return null;
+  return guardedTransaction(c,active,null,async t=>{
+    const row=(await t.query('SELECT id FROM regal_characters WHERE id=$1 AND owner_id=$2 FOR UPDATE',[id,owner])).rows[0];
+    if(!row)return null;
+    const state=await readThirst(t,owner,id);
+    if(state?.thirst===0&&state.revision===expectedRevision&&active()===true){
+      const result=apply();if(result&&typeof result.then==='function')throw TypeError('Native dehydration callback must be synchronous');
+    }
+    return state;
+  });
+}
 function validDrink(key,version,slot) {
   return typeof key==='string' && /^[a-zA-Z0-9_-]{1,32}$/.test(key) &&
     typeof version==='string' && /^(?:0|[1-9][0-9]{0,18})$/.test(version) &&
@@ -90,4 +106,4 @@ async function drink(c,owner,id,key,version,slot,active=()=>true) {
     return {code:'drank',...next};
   });
 }
-module.exports={migrateWater,readThirst,advanceThirst,drink,validDrink,MINUTE};
+module.exports={migrateWater,readThirst,advanceThirst,withEmptyThirst,drink,validDrink,MINUTE};

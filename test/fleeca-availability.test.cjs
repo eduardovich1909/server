@@ -66,3 +66,13 @@ test('stale observation revocation cannot retire a later generation; reinstall c
  f.p.dimension=1;observer.pulse();assert.deepEqual(f.last(),{...b,available:false,ttlMs:0,sequence:b.sequence+1});
  observer.dispose();
 });
+test('read-only refresh rotates only the exact current fresh branch generation, rate limits and denies stale or missing native scope',()=>{
+ const f=fixture(),o=install(f.mp,f.opts);assert.equal(o.refresh(f.p,1),false);assert.equal(o.sample(f.p),true);
+ assert.equal(o.refresh(f.p,2),false);assert.equal(o.refresh(f.other,1),false);assert.equal(o.refresh(f.p,1,'extra'),false);
+ assert.equal(o.refresh(f.p,1),true);assert.deepEqual(f.out.slice(-2).map(x=>[x[2].available,x[2].generation]),[[false,1],[true,2]]);
+ assert.equal(o.refresh(f.p,1),false);assert.equal(o.refresh(f.p,2),false);
+ f.advance(1000);assert.equal(o.sample(f.p),true);assert.equal(o.refresh(f.p,2),true);assert.equal(f.last().generation,3);
+ f.advance(1000);f.p.position.x=100;assert.equal(o.refresh(f.p,3),false);assert.equal(f.last().available,false);
+ f.p.position.x=0;assert.equal(o.sample(f.p),true);const newer=f.last().generation;f.advance(TTL_MS);assert.equal(o.refresh(f.p,newer),false);
+ assert.equal(f.last().available,false);o.dispose();
+});

@@ -3,11 +3,28 @@ const {isLocalPlayerAlive}=require('./phone/native-client');
 // Native-only route for the isolated practical acceptance profile. No remote
 // requests, no fabricated checkpoints or CEF. Server owns every route point.
 module.exports=function installSchoolRoute(mp,now=Date.now){
-  let selected=false,attempt=null,retiredAttempt=null,sequence=0,state=null,blip=null,routeSet=false,retry=-Infinity;
+  let selected=false,attempt=null,retiredAttempt=null,sequence=0,state=null,blip=null,routeSet=false,retry=-Infinity,retiring=null;
+  function presence(b){
+    try{const present=mp.blips.exists(b);return typeof present==='boolean'?present:null;}catch(_){return null;}
+  }
+  function cleanBlip(){
+    const r=retiring;if(!r)return true;
+    const t=now();if(!Number.isFinite(t)||t<r.next)return false;
+    r.next=t+(r.tries<3?250:1000);
+    // Inspect the exact created object, never a looked-up/recycled handle.
+    const before=presence(r.blip);
+    if(before===false){retiring=null;return true;}
+    if(before!==true||r.tries>=3)return false;
+    r.tries++;
+    try{if(r.blip.handle>0)r.blip.setRoute?.(false);}catch(_){}
+    try{if(presence(r.blip)===true)r.blip.destroy();}catch(_){}
+    // A native call can throw after succeeding, or silently do nothing.
+    if(presence(r.blip)===false){retiring=null;return true;}
+    return false;
+  }
   function dropBlip(){
-    const old=blip;blip=null;routeSet=false;
-    try{old?.setRoute?.(false);}catch(_){}
-    try{old?.destroy();}catch(_){}
+    if(blip){retiring={blip,tries:0,next:-Infinity};blip=null;}
+    routeSet=false;cleanBlip();
   }
   function forget(){state=null;attempt=null;retry=-Infinity;dropBlip();}
   function reset(){selected=false;sequence=0;retiredAttempt=null;forget();}
@@ -46,16 +63,20 @@ module.exports=function installSchoolRoute(mp,now=Date.now){
     sequence=d.seq;attempt=d.attempt;retiredAttempt=null;state={point:p,expires:now()+6000};
   });
   function sample(){
+    // Retirement continues even without an exam, after death or auth reset.
+    cleanBlip();
     if(!state)return;
     const p=state.point,local=mp.players?.local,t=now();
     if(!selected||!local||!isLocalPlayerAlive(local)||local.dimension!==p.dimension){forget();return;}
     if(!Number.isFinite(t)||t>=state.expires){state=null;dropBlip();retry=-Infinity;return;}
+    if(retiring)return;
     if(!blip){
-      if(t-retry<2000)return;
+      if(typeof mp.blips?.exists!=='function'||t-retry<2000)return;
       retry=t;
       try{blip=mp.blips.new(1,new mp.Vector3(p.x,p.y,p.z),{name:'Контрольная точка автошколы',color:5,shortRange:false,dimension:p.dimension});}
       catch(_){dropBlip();return;}
     }
+    if(blip&&presence(blip)!==true){dropBlip();return;}
     if(!routeSet&&blip?.handle>0)try{
       if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}
     }catch(_){dropBlip();}

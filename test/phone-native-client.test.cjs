@@ -94,7 +94,7 @@ function cefFixture(){
  sandbox.window=sandbox;vm.createContext(sandbox);
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  for(const [,src] of html.matchAll(/<script[^>]+src="([^"]+)"/g))vm.runInContext(fs.readFileSync(path.join(root,src),'utf8'),sandbox,{filename:src});
- return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,filter:id=>get(id).style.filter,hidden:id=>get(id).hidden,children:id=>get(id).children,scroll:(id,v)=>{if(v!==undefined)get(id).scrollTop=v;return get(id).scrollTop;},disabled:id=>get(id).disabled,click:id=>get(id).onclick(),change:(id,v)=>{get(id).value=v;get(id).onchange();},expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
+ return {call:(event,...args)=>events.get(event)(...args),visible:()=>!get('phone').hidden,text:id=>get(id).textContent,filter:id=>get(id).style.filter,hidden:id=>get(id).hidden,children:id=>get(id).children,scroll:(id,v)=>{if(v!==undefined)get(id).scrollTop=v;return get(id).scrollTop;},disabled:id=>get(id).disabled,click:id=>get(id).onclick(),change:(id,v)=>{get(id).value=v;get(id).onchange();},input:(id,v)=>{get(id).value=v;get(id).oninput();},expireWorld:()=>{for(const [id,t] of timers)if(t.ms===2500){timers.delete(id);t.f();}},escape:()=>keys.get('keydown')({key:'Escape',preventDefault(){}}),commands};
 }
 test('malformed exact-generation initial or subsequent state retires owner before CEF can hide and strand focus',()=>{
  const bad=[{kind:'list'}, {kind:'detail',vehicle:null,remainingMs:100}, {kind:'threads',threads:[{}],remainingMs:100,hasOlder:false}, {kind:'dialogueUnknown',nickname:'Анна',messages:[],draft:'',remainingMs:100}, {kind:'contacts',contacts:[''],remainingMs:100}, {kind:'home',contactsEnabled:false},{kind:'home',weatherEnabled:false},{kind:'weather',temperature:20}];
@@ -430,4 +430,34 @@ test('accepted fresh lock brightness is display-only across the handset; ordinar
  cef.call(NS+'state','b'.repeat(32),'{"kind":"lock","seq":1,"appearanceBrightness":50}');
  assert.equal(cef.filter('screen'),'brightness(0.75)');
  ui.close(a.lease,a.endpoint);assert.equal(cef.filter('screen'),'');assert.equal(cef.visible(),false);
+});
+
+test('closed message reader executes real CEF navigation, cooldown, expiry and cancellation (native/DOM doubles)',async t=>{
+ const {PGlite}=require('@electric-sql/pglite'),db=new PGlite();t.after(()=>db.close());const c={query:(...a)=>db.query(...a),tx:f=>db.transaction(f)};
+ const {Store}=require('../packages/rp/characters/store'),{prepareMessages,sendMessage}=require('../packages/rp/phone/messages'),{issueIdentity}=require('../packages/rp/phone/identity');await prepareMessages(c);const store=new Store(c);
+ const a=Object.freeze({owner:'account:7',characterId:(await store.create('account:7','a','Анна','Зорина')).id}),b={owner:'account:8',characterId:(await store.create('account:8','b','Борис','Денисов')).id};
+ const phoneId=n=>'phone:12345678-9abc-4def-8abc-'+String(n).padStart(12,'0');await issueIdentity(c,{...a,phoneId:phoneId(7)});await issueIdentity(c,{...b,phoneId:phoneId(8)});
+ await sendMessage(c,{...b,recipientPhoneId:phoneId(7),operationKey:'message:12345678-9abc-4def-8abc-000000000001',text:'Привет из изолированной базы'});
+ const P='regal:phonePreview:',se=new Map(),ce=new Map(),keys=new Map(),modals=new Set(),pending=[],remotes=[],browsers=[];let now=1000;
+ const player={id:1,health:100,call:(n,args)=>ce.get(n)?.(...args)};
+ require('../packages/rp/phone/preview-session').install({events:{add:(n,f)=>se.set(n,f)},players:{at:i=>i===1?player:null,exists:p=>p===player}},{env:{REGAL_AUTH_ENABLED:'1',REGAL_PHONE_PREVIEW_ENABLED:'1',REGAL_TEST_DATABASE_URL:'postgres://fixture@127.0.0.1/regal_test',REGAL_PRIVATE_PHONE_MESSAGES_ENABLED:'1',REGAL_PRIVATE_PHONE_MESSAGES_NATIVE_ACCEPTED:'1',REGAL_PRIVATE_PHONE_MESSAGES_TEST_OWNER:a.owner,REGAL_PRIVATE_PHONE_MESSAGES_TEST_CHARACTER:a.characterId},config:{bind:'127.0.0.1',announce:false,port:22205},getStore:()=>store,getIdentity:()=>a,now:()=>now});
+ const cursor={visible:false,show:v=>cursor.visible=v},mp={events:{add:(n,f)=>ce.set(n,f),callRemote:(n,...args)=>{remotes.push([n,...args]);pending.push(Promise.resolve(se.get(n)?.(player,...args)));}},keys:{bind:(k,d,f)=>keys.set(k,f)},players:{local:{getHealth:()=>200,isDead:()=>false}},gui:{cursor},game:{ui:{isPauseMenuActive:()=>false}},browsers:{new:()=>{const cef=cefFixture(),browser={cef,inputEnabled:false,mouseInputEnabled:false,call:(...args)=>cef.call(...args),destroy(){this.destroyed=true;}};browsers.push(browser);return browser;}}};
+ require('../client_packages/regal/phone/preview-client')(mp,{focusMenu:(n,o)=>o?modals.add(n):modals.delete(n),isMenuOpen:()=>modals.size>0,ownsFocus:()=>modals.size===1&&modals.has('phone'),now:()=>now});
+ const drain=async()=>{while(pending.length)await Promise.all(pending.splice(0));};keys.get(0x26)();await drain();const browser=browsers[0],cef=browser.cef;ce.get('browserDomReady')(browser);
+ const dispatch=async()=>{while(cef.commands.length){const [n,...args]=cef.commands.shift();ce.get(n)(...args);await drain();}};
+ const click=async id=>{cef.click(id);await dispatch();};
+ await click('unlock');assert.equal(cef.disabled('open-messages'),false);assert.equal(cef.disabled('open-contacts'),true);
+ await click('open-messages');assert.equal(cef.children('message-threads').length,1);assert.equal(cef.children('message-threads')[0].children[1].textContent,'Борис Денисов');assert.equal(cef.disabled('open-compose'),true);
+ const firstRead=remotes.length;cef.children('message-threads')[0].onclick();await dispatch();assert.equal(remotes.length,firstRead,'queued thread read waits for cooldown');
+ now+=250;ce.get('render')();await drain();assert.equal(cef.hidden('messages-dialogue'),false);assert.equal(cef.children('message-history')[0].children[1].textContent,'Привет из изолированной базы');assert.equal(cef.disabled('message-input'),true);assert.equal(cef.disabled('message-send'),true);
+ now+=8001;ce.get('render')();assert.equal(cef.hidden('messages-refresh'),false);await click('messages-refresh');assert.equal(cef.children('message-threads').length,1);
+ const before=remotes.length;cef.children('message-threads')[0].onclick();await dispatch();cef.escape();await dispatch();now+=250;ce.get('render')();await drain();assert.equal(remotes.length,before);assert.equal(browser.destroyed,true);assert.equal(cursor.visible,false);assert.equal(modals.size,0);
+ assert.equal((await c.query('SELECT count(*)::int AS n FROM regal_phone_messages')).rows[0].n,1);
+});
+
+test('read-only contacts wire shows preserved names and local search without add or destructive row',()=>{
+ const cef=cefFixture();cef.call(NS+'bind',G);const draw=(s)=>cef.call(NS+'state',G,JSON.stringify(s));
+ draw({kind:'home',seq:1,contactsEnabled:true});cef.click('open-contacts');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,1,'contacts']);
+ draw({kind:'contacts',seq:2,readOnly:true,contacts:['Анна Зорина','Борис Денисов'],remainingMs:8000});assert.equal(cef.visible(),true);assert.equal(cef.hidden('contacts-app'),false);assert.equal(cef.hidden('contacts-plus'),true);assert.equal(cef.disabled('contacts-plus'),true);assert.equal(cef.children('contacts-list').length,2);assert.equal(cef.children('contacts-list')[0].onclick,undefined);assert.equal(cef.children('contacts-list')[0].children[1].textContent,'Анна Зорина');const before=cef.commands.length;cef.input('contacts-search','борис');assert.equal(cef.children('contacts-list').length,1);assert.equal(cef.children('contacts-list')[0].children[1].textContent,'Борис Денисов');assert.equal(cef.children('contacts-list')[0].onclick,undefined);assert.equal(cef.commands.length,before);cef.click('contacts-back');assert.deepEqual(cef.commands.at(-1),[NS+'action',G,2,'back']);
+ draw({kind:'contacts',seq:3,contacts:['Анна Зорина'],remainingMs:8000});assert.equal(cef.hidden('contacts-plus'),false);assert.equal(typeof cef.children('contacts-list')[0].onclick,'function','older trusted contact UI unchanged');
 });

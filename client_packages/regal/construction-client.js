@@ -13,10 +13,10 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  const xp=v=>integer(v,1,100000);
  const statuses=(d)=>({uniformStatus:['worn','available','unavailable'].includes(d.uniformStatus)?d.uniformStatus:undefined,materialStatus:['published','inactive','hidden','unavailable'].includes(d.materialStatus)?d.materialStatus:undefined});
  let office=null,selected=false,selectedId=null,unknownBuild=null,pending=null,state=null,offer=null,notice=null,report=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOffice=-Infinity,lastMutation=-Infinity;
- let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,presentation=true;
+ let blip=null,blipPoint=null,routeSet=false,retry=-Infinity,wasAlive=false,suspended=false,presentation=true;
  const parse=raw=>{try{return typeof raw==='string'&&raw.length<=4096?JSON.parse(raw):null;}catch(_){return null;}};
  const distance=t=>{try{const p=mp.players.local,v=p.position;return t&&p.dimension===t.dimension&&[v.x,v.y,v.z].every(Number.isFinite)?Math.hypot(v.x-t.x,v.y-t.y,v.z-t.z):Infinity;}catch(_){return Infinity;}};
- const alive=()=>{try{return selected&&!!office&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
+ const alive=()=>{try{return selected&&!!office&&!suspended&&isLocalPlayerAlive(mp.players.local)&&mp.players.local.dimension===office.dimension;}catch(_){return false;}};
  const at=t=>alive()&&!mp.players.local.vehicle&&distance(t)<=3;
  const free=()=>{try{const p=mp.players.local,t=p.isTypingInTextChat;return !isMenuOpen()&&!mp.gui.cursor.visible&&(typeof t==='function'?t.call(p):t)===false&&mp.gui.chat?.active!==true&&!mp.game.ui.isPauseMenuActive()&&mp.game.ui.isTextChatActive?.()!==true;}catch(_){return false;}};
  function shiftOf(s,ended=false){
@@ -57,7 +57,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
   }
   recover();
  }
- function reset(){office=null;selected=false;selectedId=null;unknownBuild=null;wasAlive=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
+ function reset(){office=null;selected=false;selectedId=null;unknownBuild=null;wasAlive=false;suspended=false;pending=null;offer=null;notice=null;report=null;change(null);clearRoute();nextSync=Infinity;lastSync=lastOffice=lastMutation=retry=-Infinity;}
  function route(){
   const target=state?.task?.site||state?.pickup;
   if(!presentation||!target||!alive()||state?.task&&seconds(state.task)<=0||notice?.kind==='paid'){clearRoute();return;}
@@ -80,7 +80,7 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
  }
  function tick(){
   if(!alive()){
-   if(wasAlive){unknownBuild=null;recover(0);report=null;clearRoute();}wasAlive=false;return false;
+   if(wasAlive){recoverBuild(pending);report=null;clearRoute();}wasAlive=false;return false;
   }
   if(!wasAlive){wasAlive=true;nextSync=now();}
   if(pending&&now()>=pending.deadline)recoverBuild(pending);
@@ -110,7 +110,11 @@ module.exports=function installConstruction(mp,isMenuOpen=()=>false,now=Date.now
 
  for(const n of ['regal:auth:open','regal:characters:open'])mp.events.add(n,reset);
  mp.events.add('regal:appearance:open',()=>{offer=null;});
- mp.events.add('playerDeath',()=>{unknownBuild=null;recover(0);report=null;wasAlive=false;clearRoute();});
+ // Reject stale responses even if respawn reuses the same selected wrapper.
+ // Keep only the exact pending settlement for a bounded read-only check.
+ function retireLife(dead,actor){if(actor&&actor!==mp.players?.local)return;suspended=dead;recoverBuild(pending);report=null;wasAlive=false;clearRoute();}
+ mp.events.add('playerDeath',actor=>retireLife(true,actor));
+ mp.events.add('playerSpawn',actor=>retireLife(false,actor));
  mp.events.add(NS+'building',(key,raw)=>{
   if(!alive()||pending?.action!=='build'||pending.key!==key||now()>=pending.deadline||pending.build||state?.kind!=='carrying')return;
   const d=parse(raw),t=state.task;

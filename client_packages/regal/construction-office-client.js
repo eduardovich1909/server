@@ -60,7 +60,8 @@ module.exports=function installOffice(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
  mp.events.add(UI+'start',(...args)=>action('start',args));
  mp.events.add(UI+'end',(...args)=>action('end',args));
  mp.events.add(UI+'close',(...args)=>{if(!args.length&&browser)close();});
- for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open','playerDeath'])mp.events.add(n,close);
+ for(const n of ['regal:auth:open','regal:characters:open','regal:appearance:open'])mp.events.add(n,close);
+ for(const n of ['playerDeath','playerSpawn'])mp.events.add(n,actor=>{if(!actor||actor===mp.players?.local)close();});
  mp.events.add('browserLoadingFailed',which=>{if(which===browser)close();});
  // Native HUD sampling continues to be the caller's job. While this modal
  // owns focus, keep result/readiness/expiry live with a bounded 10Hz check.

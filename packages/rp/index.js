@@ -39,8 +39,19 @@ function showIdentity(player, character, context) {
       sampleHud(player,state,readOnline());
       try {player.call('regal:inventory:thirst',[state.hydration.value]);} catch (_) { /* Optional display. */ }
     },current);
+    if(dehydrationProfile?.allows(context.owner,character.id)){
+      const owner=context.owner,id=character.id;
+      const damageScope=selectedScope(mp,player,state.sessionId,p=>selectedIdentity(p),owner,id,{deferInitialPool:true});
+      state.dehydration=require('./inventory/dehydration-session').createTracker({
+        player,readHydration:()=>state.hydration.sample,
+        isCurrent:()=>hudPlayers.get(player)===state&&damageScope()===true&&hudPlayers.get(player)===state,
+        withEmptyThirst:(revision,active,apply)=>inventory.withEmptyThirst(owner,id,revision,active,apply),
+        observeHydration:next=>state.hydration.observe(id,next)
+      });
+    }
   }
   hudPlayers.get(player)?.hydration?.close();
+  hudPlayers.get(player)?.dehydration?.close();
   hudPlayers.set(player, state);
   sampleHud(player, state, readOnline());
   if (hudTimer === null && typeof setInterval === 'function') {
@@ -49,13 +60,15 @@ function showIdentity(player, character, context) {
       for (const [current, previous] of hudPlayers) {
         sampleHud(current, previous, online);
         if(previous.hydration)void previous.hydration.pulse();
+        if(previous.dehydration)void previous.dehydration.pulse();
       }
     }, 500);
   }
 }
-for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,player=>hudPlayers.get(player)?.hydration?.interrupt());
+for(const event of ['playerDeath','playerSpawn'])mp.events.add(event,player=>{const s=hudPlayers.get(player);s?.hydration?.interrupt();s?.dehydration?.interrupt();});
 mp.events.add('playerQuit', player => {
   hudPlayers.get(player)?.hydration?.close();
+  hudPlayers.get(player)?.dehydration?.close();
   hudPlayers.delete(player);
   backpackLook?.drop(player);
   if (hudPlayers.size === 0 && hudTimer !== null) {
@@ -63,7 +76,7 @@ mp.events.add('playerQuit', player => {
     hudTimer = null;
   }
 });
-let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView, trialJobsView;
+let appearance, welcome, garageView, courierView, jobsView, warehouseView, serviceView, schoolView, constructionView, dealerView, trialJobsView, refuelView, fleecaView;
 function spawn(player, character, context) {
   const SPAWN=require('./characters/spawns').position(context?.spawnPoint);
   backpackLook?.nativeReset(player);
@@ -87,6 +100,8 @@ function spawn(player, character, context) {
     if(schoolView)schoolView.announce(player);
     if(constructionView)constructionView.announce(player);
     if(dealerView)dealerView.announce(player);
+    if(refuelView)refuelView.announce(player);
+    if(fleecaView)fleecaView.sample(player);
     if(appearance)await appearance.selected(player,character,context.owner);
     await jobsView?.refreshUniform?.(player);
     const fresh=selectedContext(player);
@@ -132,6 +147,11 @@ const jobsRequested=accountsEnabled && process.env.REGAL_DELIVERY_OFFICE_ENABLED
 const schoolRequested=accountsEnabled && process.env.REGAL_DRIVING_SCHOOL_ENABLED==='1';
 const constructionRequested=accountsEnabled && process.env.REGAL_CONSTRUCTION_ENABLED==='1';
 const thirstEnabled=inventoryEnabled && process.env.REGAL_THIRST_ENABLED==='1';
+let dehydrationProfile=null;
+if(thirstEnabled&&process.env.REGAL_THIRST_DAMAGE_ENABLED==='1')try{
+  const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+  dehydrationProfile=require('./inventory/dehydration-session').options(process.env,config);
+}catch(_){ /* No private profile, no native consequence. */ }
 // The release manifest is authoritative even when an older launcher still requests the starter grant.
 const welcomeEnabled=inventoryEnabled && process.env.REGAL_WELCOME_SUPPLY_ENABLED==='1' && require('./gameplay-flags.json').REGAL_WELCOME_SUPPLY_ENABLED===true;
 const chatReplies=new WeakMap();
@@ -196,16 +216,44 @@ if(testUrl) {
       if(!settings)throw new Error('Shared activity profile not configured');
       sharedActivities=combined.install(mp,{settings,getStore,getContext:selectedContext});
     }catch(_){console.warn('[Regal] Общая работа и автошкола выключены: нужны проверенные раздельные площадки и закрытый профиль.');}
-    if(garageRequested&&(!walkingRequested||walkingConstruction)) {
+    const customsStageRequested=process.env.REGAL_PRIVATE_CUSTOMS_STAGE_ENABLED==='1';
+    const mixedModalRequested=process.env.REGAL_PRIVATE_SHARED_MODAL_ENABLED==='1';
+    let mixedModal=null,mixedModalConfig;
+    if(mixedModalRequested&&!customsStageRequested)try{
+      mixedModalConfig=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      mixedModal=require('./vehicles/private-modal-pilot').createPrivateModalPilot(mp,{env:process.env,config:mixedModalConfig,getIdentity:flow.selectedIdentity});
+      if(!mixedModal)throw Error('Private mixed modal profile not ready');
+    }catch(_){console.warn('[Regal] Совмещённый профиль АЗС/Fleeca выключен: нужен закрытый согласованный профиль.');}
+    if(customsStageRequested)try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      garageView=require('./vehicles/customs-stage-private-boot').install(mp,{env:process.env,config,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity});
+      if(!garageView)throw Error('Private Customs stage not ready');
+    }catch(_){console.warn('[Regal] Карантин LS Customs выключен: нужен закрытый согласованный профиль.');}
+    // An invalid explicit stage request must never fall back to ordinary live spawn.
+    if(!customsStageRequested&&garageRequested&&(!walkingRequested||walkingConstruction)&&(!mixedModalRequested||mixedModal)) {
       try {
         const garage=require('./vehicles/session');
         const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
         const bay=walkingConstruction?.settings.garage||garage.options(process.env,config);
         if(!bay)throw new Error('Garage not configured');
-        garageView=garage.install(mp,{bay,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity});
+        garageView=garage.install(mp,{bay,getStore,getContext:selectedContext,getIdentity:flow.selectedIdentity,interactionAllowed:mixedModal?.garageAllowed});
       } catch(_) {
         console.warn('[Regal] Гараж отключён: нужна локальная тестовая конфигурация и настроенная площадка.');
       }
+    }
+    if(!customsStageRequested&&process.env.REGAL_PRIVATE_REFUEL_ENABLED==='1'&&(!mixedModalRequested||mixedModal))try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      refuelView=require('./vehicles/refuel-private-boot').install(mp,{env:process.env,config:mixedModalConfig||config,garage:garageView,getStore,getIdentity:flow.selectedIdentity,shared:mixedModal,schedule:setInterval,cancel:clearInterval});
+      if(!refuelView)throw Error('Private refuel not ready');
+    }catch(_err){console.warn('[Regal] АЗС выключены: нужен согласованный отдельный тестовый профиль.');}
+    if(!customsStageRequested&&process.env.REGAL_FLEECA_READ_ENABLED==='1'&&(!mixedModalRequested||mixedModal))try{
+      const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
+      fleecaView=require('./economy/fleeca-private-boot').install(mp,{env:process.env,config:mixedModalConfig||config,getStore,getIdentity:flow.selectedIdentity,shared:mixedModal,schedule:setInterval,cancel:clearInterval});
+      if(!fleecaView)throw Error('Private Fleeca not ready');
+    }catch(_err){console.warn('[Regal] Fleeca выключен: нужен согласованный отдельный тестовый профиль.');}
+    if(mixedModalRequested&&mixedModal&&(!refuelView||!fleecaView||!garageView)){
+      try{refuelView?.dispose();}catch(_){}try{fleecaView?.dispose();}catch(_){}mixedModal.dispose();refuelView=null;fleecaView=null;
+      console.warn('[Regal] Совмещённый профиль остановлен: один из обязательных участников недоступен.');
     }
     if(courierRequested&&!walkingRequested) {
       try {
@@ -294,7 +342,7 @@ if(testUrl) {
     if(inventoryEnabled) {
       const inventoryOptions={getStore,getContext:selectedContext};
       inventory=require('./inventory').install(mp,{...inventoryOptions,allowMove:process.env.REGAL_INVENTORY_MOVE_ENABLED==='1',
-        allowDrink:thirstEnabled,allowBackpack:backpackEnabled,allowGround:groundEnabled,allowGroundPreview:groundPreviewEnabled,canGroundPreview:(p,c)=>qaGroundPreview?.allows(c?.owner)===true,getIdentity:flow.selectedIdentity,canGround:(p,c)=>!qaUrl||qaGround?.allows(c?.owner)===true,
+        allowDrink:thirstEnabled,allowDamage:!!dehydrationProfile,allowBackpack:backpackEnabled,allowGround:groundEnabled,allowGroundPreview:groundPreviewEnabled,canGroundPreview:(p,c)=>qaGroundPreview?.allows(c?.owner)===true,getIdentity:flow.selectedIdentity,canGround:(p,c)=>!qaUrl||qaGround?.allows(c?.owner)===true,
         onBackpack:(p,id,next)=>backpackLook?.observe(p,id,next),
         onThirst:(p,id,next)=>{
           const hydration=hudPlayers.get(p)?.hydration;

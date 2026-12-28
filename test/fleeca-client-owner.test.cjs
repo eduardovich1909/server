@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {createFleecaClientOwner}=require('../client_packages/regal/fleeca/native-client');
 const UI='regal:fleecaUI:',gen='a'.repeat(32),other='b'.repeat(32);
 function fixture(){
- let time=1000,selection={},availability={},modal=null,paused=false,alive=true,serial=0;
+ let time=1000,selection={},availability={},modal=null,paused=false,alive=true,serial=0,clockHook=()=>{};
  const browsers=[],calls=[],cursor={visible:false,show(_,v){this.visible=v;}};
  const p={getHealth:()=>alive?200:0,isDead:()=>!alive,vehicle:null,isTypingInTextChat:false};
  const mp={players:{local:p},game:{ui:{isPauseMenuActive:()=>paused}},gui:{cursor},browsers:{new(url){
@@ -11,10 +11,10 @@ function fixture(){
  const options={clientUiAccepted:true,focusMenu:(name,on)=>{modal=on?name:null;},isMenuOpen:()=>modal!==null,ownsFocus:()=>modal==='fleeca',
  getSelectedGeneration:()=>selection,getAvailability:()=>availability,nextNonce:()=>String(++serial).padStart(32,'0'),
  requestAdmission:(nonce)=>{calls.push(['request',nonce]);return true;},forwardReady:(...a)=>{calls.push(['ready',...a]);return true;},
- forwardCommand:(...a)=>{calls.push(['command',...a]);return true;},onRetire:(...a)=>calls.push(['retire',...a]),now:()=>time};
+ forwardCommand:(...a)=>{calls.push(['command',...a]);return true;},onRetire:(...a)=>calls.push(['retire',...a]),now:()=>{clockHook();return time;}};
  const owner=createFleecaClientOwner(mp,options);
  return {mp,owner,options,p,browsers,calls,cursor,advance:n=>time+=n,availability:v=>availability=v,selection:v=>selection=v,
- modal:v=>modal=v,paused:v=>paused=v,alive:v=>alive=v};
+ modal:v=>modal=v,paused:v=>paused=v,alive:v=>alive=v,clockHook:v=>clockHook=v};
 }
 function admit(f,g=gen){const request=f.owner.interact(f.owner.interaction());assert.ok(request);const a=f.owner.admit(request.nonce,g);assert.ok(a);return a;}
 function ready(f,a,g=gen){assert.equal(f.owner.browserDomReady(a.browser),true);assert.equal(f.owner.ready(a.lease,a.browser,g),true);}
@@ -94,4 +94,55 @@ test('first positive native readiness observed after the deadline never binds or
  assert.equal(f.owner.pulse(),false);assert.equal(a.browser.destroyed,true);
  assert.equal(a.browser.calls.some(x=>x[0]===UI+'bind'),false);
  assert.equal(f.owner.ready(a.lease,a.browser,gen),false);
+});
+
+test('read command waits for server interval from preceding state, sends once, and never retries a lost reply',()=>{
+ const f=fixture(),a=admit(f);ready(f,a);
+ const unknown=rev=>frame(rev,{kind:'unknown',balance:null,canRecover:true});
+ const sent=()=>f.calls.filter(x=>x[0]==='command');
+ assert.equal(f.owner.deliver(a.lease,a.browser,UI+'state',gen,unknown(1)),true);
+ assert.equal(f.owner.command(a.lease,a.browser,gen,'recover',1),true);
+ assert.equal(sent().length,0,'immediate CEF click must not send into rate limit');
+ f.advance(999);assert.equal(f.owner.pulse(),true);assert.equal(sent().length,0);
+ f.advance(1);assert.equal(f.owner.pulse(),true);assert.deepEqual(sent(),[['command',f.calls[0][1],gen,'recover',1]]);
+ assert.equal(f.owner.pulse(),true);assert.equal(sent().length,1);
+ f.advance(10);assert.equal(f.owner.deliver(a.lease,a.browser,UI+'state',gen,unknown(2)),true);
+ assert.equal(f.owner.command(a.lease,a.browser,gen,'recover',2),true);
+ assert.equal(sent().length,1);
+ f.advance(999);assert.equal(f.owner.pulse(),true);assert.equal(sent().length,1);
+ f.advance(1);assert.equal(f.owner.pulse(),true);assert.equal(sent().length,2);
+ f.advance(14999);assert.equal(f.owner.pulse(),true);
+ f.advance(1);assert.equal(f.owner.pulse(),false,'missing response must release unusable UI');
+ assert.equal(a.browser.destroyed,true);assert.equal(f.cursor.visible,false);assert.equal(sent().length,2);
+});
+test('queued read cannot escape exact focus/selection and closing remains immediate',()=>{
+ for(const lose of [f=>f.modal('inventory'),f=>f.selection({}),f=>f.alive(false)]){
+  const f=fixture(),a=admit(f);ready(f,a);
+  assert.equal(f.owner.deliver(a.lease,a.browser,UI+'state',gen,frame(1,{kind:'unknown',balance:null,canRecover:true})),true);
+  assert.equal(f.owner.command(a.lease,a.browser,gen,'recover',1),true);lose(f);f.advance(1000);
+  assert.equal(f.owner.pulse(),false);assert.equal(a.browser.destroyed,true);
+  assert.equal(f.calls.some(x=>x[0]==='command'),false);
+ }
+ const f=fixture(),a=admit(f);ready(f,a);
+ f.owner.deliver(a.lease,a.browser,UI+'state',gen,frame(1,{kind:'unknown',balance:null,canRecover:true}));
+ assert.equal(f.owner.command(a.lease,a.browser,gen,'recover',1),true);
+ assert.equal(f.owner.command(a.lease,a.browser,gen,'close',1),true);
+ f.advance(1000);assert.equal(f.owner.pulse(),false);
+ assert.deepEqual(f.calls.filter(x=>x[0]==='command').map(x=>x[3]),['close']);
+});
+test('expired queued read cannot be dispatched after long render stall',()=>{
+ const f=fixture(),a=admit(f);ready(f,a);
+ f.owner.deliver(a.lease,a.browser,UI+'state',gen,frame(1,{kind:'unknown',balance:null,canRecover:true}));
+ assert.equal(f.owner.command(a.lease,a.browser,gen,'recover',1),true);
+ f.advance(15000);assert.equal(f.owner.pulse(),false);
+ assert.equal(f.calls.some(x=>x[0]==='command'),false);assert.equal(a.browser.destroyed,true);
+});
+
+test('last clock callback must not dispatch queued read after exact selection changes',()=>{
+ const f=fixture(),a=admit(f);ready(f,a);
+ f.owner.deliver(a.lease,a.browser,UI+'state',gen,frame(1,{kind:'unknown',balance:null,canRecover:true}));
+ assert.equal(f.owner.command(a.lease,a.browser,gen,'recover',1),true);
+ f.advance(1000);let clocks=0;f.clockHook(()=>{if(++clocks===3)f.selection({});});
+ assert.equal(f.owner.pulse(),false);assert.equal(a.browser.destroyed,true);
+ assert.equal(f.calls.some(x=>x[0]==='command'),false,'final clock changed selection before dispatch');
 });

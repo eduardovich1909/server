@@ -19,6 +19,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const unpackBatch=b=>({batchId:b.batchId,total:b.total,paid:b.paid,expired:b.expired,jobs:b.jobs.map(unpack)});
   const counts=b=>({total:b.total,paid:b.paid,expired:b.expired});
   let initialSync=false,enabled=false,embeddedMap=false,roadLayer=null,selected=false,state=null,pending=null,nextSync=Infinity,seq=0,lastSync=-Infinity,lastOpen=-Infinity,lastMutation=-Infinity;
+  let suspended=false;
   let unknownFinish=null; // one bounded, session-local read-only reconciliation
   let inventoryWatch=null; // native inventory only, never a CEF request or authoritative slot list
   let blip=null,blipPoint=null,routeSet=false,blipRetry=-Infinity,notice=null,mapPending=null;
@@ -55,7 +56,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     try{old?.destroy();}catch(_){}finally{focusMenu('delivery-warehouse',false);if(ownsCursor)mp.gui.cursor.show(false,false);ownsCursor=false;}
   }
   function cancelLookup(){const lookup=pending?.lookup;pending=null;if(lookup)lookup.callback(null);}
-  function reset(){inventoryWatch=null;close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
+  function reset(){suspended=false;inventoryWatch=null;close();clearBlip();enabled=false;embeddedMap=false;roadLayer=null;selected=false;initialSync=false;state=null;cancelLookup();unknownFinish=null;notice=null;mapPending=null;nextSync=Infinity;lastSync=lastOpen=lastMutation=blipRetry=-Infinity;}
   function recover(req=pending){
     if(req?.settlement&&unknownFinish){
       if(unknownFinish.attempts>=3)unknownFinish=null;else unknownFinish.nextAt=now()+2000;
@@ -73,7 +74,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
     if(!routeSet&&blip?.handle>0)try{if(typeof blip.setRoute==='function'){blip.setRoute(true);routeSet=true;}}catch(_){clearBlip();blipRetry=now();}
   }
   function request(action,arg,line,batchId){
-    if(!enabled||!selected||pending||(action==='settlement'?!unknownFinish:!!unknownFinish))return false;
+    if(!enabled||!selected||suspended||!isLocalPlayerAlive(mp.players?.local)||pending||(action==='settlement'?!unknownFinish:!!unknownFinish))return false;
     const read=action==='sync'||action==='settlement';
     const time=now(),last=read?lastSync:action==='open'?lastOpen:lastMutation;
     if(time-last<1150)return false;
@@ -112,6 +113,15 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   mp.events.add('regal:characters:state',raw=>{try{if(typeof raw==='string'&&raw.length<=8192&&JSON.parse(raw)?.status==='selected'){if(!selected)initialSync=true;selected=true;if(enabled)nextSync=now();}}catch(_){}});
   for(const name of ['regal:auth:open','regal:characters:open'])mp.events.add(name,reset);
   mp.events.add('regal:appearance:open',close);
+  // Local native death/spawn is a distinct interaction lifetime even when
+  // the character does not change. Retain only the exact pending settlement
+  // terms for a read-only reconciliation, never an old result or route.
+  function retireLife(dead,actor){
+    if(actor&&actor!==mp.players?.local)return;
+    suspended=dead;inventoryWatch=null;recover();notice=null;
+  }
+  mp.events.add('playerDeath',actor=>retireLife(true,actor));
+  mp.events.add('playerSpawn',actor=>retireLife(false,actor));
   mp.events.add('regal:jobs:officeResult',(_key,raw)=>{const d=decode(raw);if(enabled&&d&&['started','active','restored','ended','replayed'].includes(d.code))nextSync=now();});
   mp.events.add(NS+'handoff',(key,raw)=>{
     if(!enabled||!selected||!['finish','batchFinish'].includes(pending?.action)||pending.key!==key||pending.handoff||state?.kind!=='delivery')return;
@@ -125,7 +135,7 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   }
   mp.events.add(NS+'damaged',id=>{if(hex(id)&&showDamage(id))inventoryWatch?.(null);});
   mp.events.add(NS+'result',(key,raw)=>{
-    if(!pending||pending.key!==key||!selected||!enabled)return;
+    if(!pending||pending.key!==key||!selected||!enabled||suspended||!isLocalPlayerAlive(mp.players?.local))return;
     const req=pending;pending=null;const d=decode(raw);
     if(req.action==='settlement'){
       const u=unknownFinish;
@@ -280,7 +290,8 @@ module.exports=function installOrders(mp,focusMenu=()=>{},isMenuOpen=()=>false,n
   const canChoose=()=>!!state?.batch&&(!notice||notice.kind==='batchRestored')&&!pending&&!browser&&free()&&onFoot()&&(state.kind==='batchSelect'||!at(state.point));
   const near=()=>!hasExpired()&&(canChoose()||resumeAvailable()||!!state&&!notice&&!pending&&!browser&&(state.kind!=='delivery'||seconds(state.job)>0)&&free()&&at(state.point));
   function sample(){
-    if(!enabled||!selected)return undefined;tick();
+    if(!enabled||!selected)return undefined;
+    if(suspended||!isLocalPlayerAlive(mp.players?.local)){clearBlip();return undefined;}tick();
     if(unknownFinish){
       if(!pending&&!browser&&!isMenuOpen()&&now()>=unknownFinish.nextAt)
         request('settlement',unknownFinish.shiftId,unknownFinish.jobId,unknownFinish.batchId);

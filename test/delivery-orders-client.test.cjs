@@ -304,3 +304,15 @@ test('method-only local entity routes real confirmed parcel; dead or missing get
  f.player.getHealth=()=>200;delete f.player.health;
  assert.equal(f.sample.near(),true);f.sample.interact();assert.equal(f.requests.at(-1)[0],NS+'finish');
 });
+
+test('native local death/respawn retires the handoff reply and recovers only the original settlement before sync',()=>{
+ const f=fixture();f.ready();f.reply({code:'active',job});f.advance(9000);f.player.position=dropoff;f.sample();f.sample.interact();
+ const old=f.requests.at(-1),key=old[1];assert.equal(old[0],NS+'finish');
+ const remote={};f.fire('playerDeath',remote);f.fire(NS+'handoff',key,JSON.stringify({jobId:job.jobId,durationMs:1400}));assert.equal(f.sample().kind,'handoff');
+ f.player.isDead=()=>true;f.fire('playerDeath',f.player);f.player.isDead=()=>false;f.fire('playerSpawn',f.player);
+ f.fire(NS+'result',key,JSON.stringify({code:'paid',receipt:{jobId:job.jobId,reward:'150',xp:5,balanceAfter:'150'},pickup}));
+ assert.equal(f.sample(),undefined,'old payout frame cannot reappear after spawn');
+ f.advance(2100);f.sample();const recovery=f.requests.at(-1);assert.deepEqual([recovery[0],recovery[2],recovery[3]],[NS+'settlement',job.shiftId,job.jobId]);
+ f.reply({code:'settlement',shiftId:job.shiftId,jobId:job.jobId,batchId:null,status:'active'});
+ f.advance(1200);f.sample();assert.equal(f.requests.at(-1)[0],NS+'sync');f.reply({code:'active',job});assert.equal(f.sample().jobId,job.jobId);
+});

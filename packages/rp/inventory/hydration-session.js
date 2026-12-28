@@ -177,7 +177,8 @@ function tracker(service,getContext,p,owner,id,now=Date.now,onChange=()=>{},sele
       if(value!==undefined)due=now()+MINUTE;
     },
     close(){closed=true;},
-    get value(){return value;}
+    get value(){return value;},
+    get sample(){return value===undefined?null:Object.freeze({thirst:value,revision:revision.toString()});}
   };
 }
 module.exports={tracker,selectedScope};

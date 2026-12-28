@@ -140,6 +140,39 @@ jobs:
           phone_contacts REGAL_DISPOSABLE_CONTACTS_PG_URL test/phone-contacts-postgres.test.cjs
           phone_messages REGAL_DISPOSABLE_MESSAGES_PG_URL test/phone-messages-postgres.test.cjs
           SUITES
+      - name: Check real PostgreSQL pre-COMMIT authorization revocation
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          REGAL_DISPOSABLE_COMMIT_GUARD_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Preserve the last phone fixture and use a new empty database.
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_core_phone_messages_fixture'
+          docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
+          log="$(mktemp)"
+          node --test --test-reporter=tap test/portable-commit-postgres.test.cjs | tee "$log"
+          # The parent and all three domain subtests must actually execute.
+          grep -q '^# pass 4$' "$log"
+          grep -q '^# fail 0$' "$log"
+          grep -q '^# skipped 0$' "$log"
+          rm -f "$log"
+      - name: Check real PostgreSQL courier and construction payout revocation
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+          REGAL_DISPOSABLE_JOBSGUARD_PG_URL: postgresql://regal_ci:local-workflow-fixture@127.0.0.1:35432/regal_test
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Preserve the previous authorization regression fixture.
+          docker exec "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U regal_ci -d postgres -c 'ALTER DATABASE regal_test RENAME TO regal_commit_guard_fixture'
+          docker exec "$POSTGRES_CONTAINER" createdb -U regal_ci regal_test
+          log="$(mktemp)"
+          node --test --test-reporter=tap test/jobs-commit-postgres.test.cjs | tee "$log"
+          grep -q '^# pass 3$' "$log"
+          grep -q '^# fail 0$' "$log"
+          grep -q '^# skipped 0$' "$log"
+          rm -f "$log"
       - name: Check iPhone development widget
         run: node --test widgets/iphone/check-iPhone.cjs
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
