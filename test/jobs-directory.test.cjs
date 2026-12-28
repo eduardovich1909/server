@@ -43,8 +43,8 @@ test('boot skips the directory without its flag and only announces a configured 
  const bad=go(env,{...config,announce:true});assert.equal(bad.installed,0);
  const on=go(env,config);assert.equal(on.installed,1);assert.equal(on.npcs,1);assert.equal(on.output.length,0);await on.select();assert.ok(on.output.some(([name])=>name==='regal:jobs:available'));
 });
-test('embedded map flag is false by default and opt-in directory advertises only the capability',()=>{
- assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_EMBEDDED_MAP_ENABLED,false);
+test('embedded coordinate map is released by default and explicit directory advertises only the capability',()=>{
+ assert.equal(require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_EMBEDDED_MAP_ENABLED,true);
  const events=new Map(),output=[],npc={};const p={health:100,dimension:0,call:(...a)=>output.push(a)};
  const mp={events:{add:(n,f)=>events.set(n,f)},joaat:()=>5,Vector3:class{},peds:{new:()=>npc,exists:q=>q===npc}};
  install(mp,{office,getContext:()=>({owner:'fixture',characterId:'1'}),embeddedMap:true});
@@ -71,4 +71,12 @@ test('installed trial courier exposes exact configured pickup only through fallb
  events.get('regal:jobs:request')(p,'two');assert.deepEqual(JSON.parse(out[0][1][1]),{status:'ready',jobs:[{id:'trial-courier',pickup:route.pickup}]});
  assert.equal(events.has('regal:jobs:officeOpen'),false);assert.equal(installTrialListing(mp,{courier,getContext}),null);
  p.dimension=1;assert.equal(courier.directory(p),null);p.dimension=0;p.health=0;assert.equal(courier.directory(p),null);
+});
+
+test('released trial listing can opt into a real coordinate map and never attaches an unverified road layer',()=>{
+ const events=new Map(),output=[],pickup={x:7,y:8,z:9,dimension:0};const p={health:100,call:(...a)=>output.push(a)};
+ const mp={events:{add:(n,f)=>events.set(n,f)}},courier={directory:()=>({id:'trial-courier',pickup})};
+ const {installTrialListing}=require('../packages/rp/jobs/directory');
+ installTrialListing(mp,{courier,getContext:()=>({owner:'fixture',characterId:'1'}),embeddedMap:true,roadLayer:{fixture:true}});
+ events.get('regal:jobs:request')(p,'id1');assert.deepEqual(JSON.parse(output[0][1][1]),{status:'ready',jobs:[{id:'trial-courier',pickup}],embeddedMap:true});
 });

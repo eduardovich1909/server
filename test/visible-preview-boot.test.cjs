@@ -53,11 +53,12 @@ test('closed actual trial courier is reachable through generated F3 directory an
  for(const [e,conf] of [[{...trial,REGAL_COURIER_ENABLED:'0'},config],[trial,{...config,announce:true}],[{...trial,REGAL_COURIER_ROUTE:'invalid'},config]]){
   const b=boot(e,conf,null);assert.equal(b.events.has('regal:jobs:request'),false);
  }
- const b=boot(trial,config,store);b.startClient();assert.equal(b.events.get('regal:jobs:request')?.length,1);
+ const b=boot({...trial,REGAL_DELIVERY_EMBEDDED_MAP_ENABLED:require('../packages/rp/gameplay-flags.json').REGAL_DELIVERY_EMBEDDED_MAP_ENABLED?'1':'0'},config,store);b.startClient();assert.equal(b.events.get('regal:jobs:request')?.length,1);
  b.keys.get(0x72)();await b.drain();assert.equal(b.browsers.some(x=>x.url.includes('/jobs/')),false);
  await b.fire('playerReady');await b.fire('regal:auth:submit','login','fixture','fixture-pass-123');b.emit('regal:ui:ready');await b.drain();await b.fire('regal:characters:select','select',id);b.emit('render');await b.drain();const hud=b.browsers.find(x=>x.url.includes('/hud/'));assert.ok(hud);b.emit('browserDomReady',hud);await b.drain();b.advance(1500);
  b.keys.get(0x72)();await b.drain();const jobs=b.browsers.find(x=>x.url.includes('/jobs/'));assert.ok(jobs,'real installed trial directory creates browser');b.emit('regal:jobsUI:ready');
  assert.ok(jobs.calls.some(x=>x[0]==='regal:jobsUI:state'),'directory sends real state');
+ const snapshot=JSON.parse(jobs.calls.filter(x=>x[0]==='regal:jobsUI:state').at(-1)[1]); const realPickup=require('../packages/rp/characters/spawns').position('airport');assert.deepEqual(snapshot.mapPoints,[{id:'courier',label:'Выдача посылки',x:realPickup.x,y:realPickup.y,z:realPickup.z,dimension:0}]);assert.equal(snapshot.roadLayer,undefined);
  b.emit('regal:jobsUI:mark');const p=require('../packages/rp/characters/spawns').position('airport');assert.deepEqual(b.waypoints,[[p.x,p.y]]);assert.equal(jobs.destroyed,true);assert.equal(b.cursor.visible,false);assert.equal(b.events.has('regal:jobs:officeStart'),false);
 });
 
