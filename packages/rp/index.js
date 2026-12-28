@@ -193,11 +193,13 @@ if(testUrl) {
     auth=require('./accounts/session').installAuth(mp,accounts,player=>flow.ready(player));
     rawSelectedContext=flow.selectedContext;rawSelectedIdentity=flow.selectedIdentity;
     selectedContext=p=>testTools?.blocks(p)?null:flow.selectedContext(p);
-    selectedIdentity=p=>testTools?.blocks(p)?null:flow.selectedIdentity(p);
-    if(!qaUrl)try{
+    selectedIdentity=typeof flow.selectedIdentity==='function'?p=>testTools?.blocks(p)?null:flow.selectedIdentity(p):flow.selectedIdentity;
+    if(!qaUrl&&process.env.REGAL_AUTH_ENABLED==='1')try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
-      const tools=require('./admin/test-tools'),profile=tools.options(process.env,config);
-      if(profile)testTools=tools.install(mp,{profile,getStore,getIdentity:flow.selectedIdentity});
+      if(config.port===22005&&typeof flow.selectedIdentity==='function'){
+        const tools=require('./admin/test-tools'),profile=tools.options(process.env,config);
+        if(profile)testTools=tools.install(mp,{profile,getStore,getIdentity:flow.selectedIdentity});
+      }
     }catch(_){console.warn('[Regal] Инструменты тестового аккаунта не активированы.');}
     if(qaUrl?Boolean(qaCash):process.env.REGAL_CASH_HUD_ENABLED==='1')try{
       const config=JSON.parse(require('fs').readFileSync(require('path').resolve('conf.json'),'utf8').replace(/^\uFEFF/,''));
